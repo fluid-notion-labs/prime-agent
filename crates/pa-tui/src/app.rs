@@ -222,6 +222,24 @@ fn handle_key(
         view.scroll_to_bottom();
         return;
     }
+    // Transcript message navigation (ctrl+up/ctrl+down)
+    let (nav_older, nav_newer) = {
+        let kb = view.editor.keybindings();
+        (
+            kb.matches(&id, "app.message.navigateOlder"),
+            kb.matches(&id, "app.message.navigateNewer"),
+        )
+    };
+    if nav_older {
+        // Navigate to previous user message
+        view.navigate_to_prev_user_message();
+        return;
+    }
+    if nav_newer {
+        // Navigate to next user message
+        view.navigate_to_next_user_message();
+        return;
+    }
     let is_paste_marker_key = false;
     let _ = is_paste_marker_key;
     view.editor.handle_input(&id);
