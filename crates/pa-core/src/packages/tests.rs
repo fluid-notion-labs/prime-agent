@@ -391,3 +391,23 @@ fn readme_path_names_a_shipped_release_asset() {
         "readme_path target {file_name:?} must be listed in RELEASE_ASSETS"
     );
 }
+
+#[test]
+fn resolve_bundled_skills_dir_falls_back_to_xdg_data_home() {
+    let dir = tempfile::tempdir().unwrap();
+    // Neither packaged nor source-checkout paths exist.
+    let fake_package = dir.path().join("pkg");
+    let fake_source = dir.path().join("src");
+    // XDG data home with the expected subdirectory.
+    let xdg = dir.path().join("xdg");
+    let skills = xdg.join("prime-agent/skills");
+    std::fs::create_dir_all(&skills).unwrap();
+
+    let result = crate::packages::resolve_bundled_skills_dir(
+        &fake_package,
+        Some(&fake_source),
+        &xdg,
+    );
+    assert_eq!(result, skills);
+}
+
