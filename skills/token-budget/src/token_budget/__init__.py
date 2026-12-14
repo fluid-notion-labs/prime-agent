@@ -8,7 +8,6 @@ from typing import Any
 _DIRS = [Path.home() / ".prime" / "agent" / "sessions",
          Path.home() / ".prime" / "agent" / "session-artifacts"]
 _WINDOW_H = 5
-_MIN_GAP_H = 5
 _MAX_AGE_DAYS = 8
 _HISTORY_DAYS = 7
 
@@ -50,14 +49,10 @@ def _load() -> list[dict[str, Any]]:
 def _window(msgs: list[dict]) -> dict:
     """Analyze current 5-hour window."""
     ws = None
-    for i in range(1, len(msgs)):
-        gap_h = (datetime.fromisoformat(msgs[i]["ts"].replace("Z", "+00:00")) -
-                 datetime.fromisoformat(msgs[i-1]["ts"].replace("Z", "+00:00"))).total_seconds() / 3600
-        if gap_h > _MIN_GAP_H:
-            ws = datetime.fromisoformat(msgs[i]["ts"].replace("Z", "+00:00"))
-            break
-    if ws is None:
-        ws = datetime.fromisoformat(msgs[-1]["ts"].replace("Z", "+00:00"))
+    for m in msgs:
+        t = datetime.fromisoformat(m["ts"].replace("Z", "+00:00"))
+        if ws is None or t >= ws + timedelta(hours=_WINDOW_H):
+            ws = t
     we = ws + timedelta(hours=_WINDOW_H)
     by_model, totals = {}, [0]*5
     for m in msgs:
