@@ -207,3 +207,20 @@ legacy-upgrade-gates:
 	python3 scripts/release/test_npm_bridge.py
 
 .PHONY: legacy-upgrade-gates
+
+# Remote Rust build via cloudrust providers (local-server ssh or Cloudflare Containers).
+# Default: local-server against mbpro.local. Set CLOUDRUST_PROVIDER, CLOUDRUST_HOST,
+# CLOUDRUST_REPO, CLOUDRUST_OUT to override.
+CLOUDRUST_PROVIDER ?= local-server
+CLOUDRUST_HOST     ?= mbpro.local
+CLOUDRUST_REPO     ?= $(shell pwd)
+CLOUDRUST_OUT      ?= ./dist
+
+cloudrust-build:
+	python3 scripts/cloudrust_build.py \
+		--provider $(CLOUDRUST_PROVIDER) \
+		--host $(CLOUDRUST_HOST) \
+		--repo $(CLOUDRUST_REPO) \
+		--out $(CLOUDRUST_OUT)
+
+.PHONY: cloudrust-build
