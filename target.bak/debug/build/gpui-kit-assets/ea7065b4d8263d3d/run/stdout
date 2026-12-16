@@ -1,0 +1,4 @@
+cargo:icons-dir=/home/nick/.cargo/git/checkouts/gpui-kit-9fb0571ceb2fcd4f/f05617b/crates/assets/assets/icons
+cargo:rerun-if-changed=assets/icons
+cargo:rerun-if-changed=build.rs
+cargo:rerun-if-changed=default-icons.txt

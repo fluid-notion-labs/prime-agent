@@ -1,0 +1,11 @@
+/mnt/sdb1/projects/nursery/prime-agent/target/release/build/naga-types/ee598b84e934cea9/out/naga_types-ee598b84e934cea9.d: /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/naga-types-30.0.2/src/lib.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/naga-types-30.0.2/src/glsl.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/naga-types-30.0.2/src/hlsl.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/naga-types-30.0.2/src/msl.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/naga-types-30.0.2/src/spv.rs
+
+/mnt/sdb1/projects/nursery/prime-agent/target/release/build/naga-types/ee598b84e934cea9/out/libnaga_types-ee598b84e934cea9.rlib: /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/naga-types-30.0.2/src/lib.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/naga-types-30.0.2/src/glsl.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/naga-types-30.0.2/src/hlsl.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/naga-types-30.0.2/src/msl.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/naga-types-30.0.2/src/spv.rs
+
+/mnt/sdb1/projects/nursery/prime-agent/target/release/build/naga-types/ee598b84e934cea9/out/libnaga_types-ee598b84e934cea9.rmeta: /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/naga-types-30.0.2/src/lib.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/naga-types-30.0.2/src/glsl.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/naga-types-30.0.2/src/hlsl.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/naga-types-30.0.2/src/msl.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/naga-types-30.0.2/src/spv.rs
+
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/naga-types-30.0.2/src/lib.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/naga-types-30.0.2/src/glsl.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/naga-types-30.0.2/src/hlsl.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/naga-types-30.0.2/src/msl.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/naga-types-30.0.2/src/spv.rs:

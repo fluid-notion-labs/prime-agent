@@ -1,0 +1,1 @@
+FilterMap<std::vec::IntoIter<serde_json::Value>, for<'a> fn(&'a serde_json::Value) -> std::option::Option<RosterEntry> {RosterEntry::from_daemon_entry}>

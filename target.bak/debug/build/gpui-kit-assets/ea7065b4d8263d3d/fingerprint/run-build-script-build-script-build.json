@@ -1,0 +1,1 @@
+{"rustc":11801783704926852642,"features":"","declared_features":"","target":0,"profile":0,"path":0,"deps":[[5426120537824391104,"build_script_build",false,17925942778709343419]],"local":[{"RerunIfChanged":{"output":"debug/build/gpui-kit-assets/ea7065b4d8263d3d/run/stdout","paths":["assets/icons","build.rs","default-icons.txt"]}}],"rustflags":[],"config":0,"compile_kind":0}

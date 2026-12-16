@@ -1,0 +1,3 @@
+cargo:rustc-env=GPUI_KIT_DEFAULT_ICONS_DIR=/home/nick/.cargo/git/checkouts/gpui-kit-9fb0571ceb2fcd4f/f05617b/crates/assets/assets/icons
+cargo:rerun-if-changed=/home/nick/.cargo/git/checkouts/gpui-kit-9fb0571ceb2fcd4f/f05617b/crates/assets/assets/icons
+cargo:rerun-if-changed=build.rs

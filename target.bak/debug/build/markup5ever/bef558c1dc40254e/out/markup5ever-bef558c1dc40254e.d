@@ -1,0 +1,15 @@
+/mnt/sdb1/projects/nursery/prime-agent/target/debug/build/markup5ever/bef558c1dc40254e/out/markup5ever-bef558c1dc40254e.d: /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/markup5ever-0.12.1/lib.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/markup5ever-0.12.1/data/mod.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/markup5ever-0.12.1/interface/mod.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/markup5ever-0.12.1/interface/tree_builder.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/markup5ever-0.12.1/serialize.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/markup5ever-0.12.1/util/buffer_queue.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/markup5ever-0.12.1/util/smallcharset.rs /mnt/sdb1/projects/nursery/prime-agent/target/debug/build/markup5ever/63df8fe043001551/out/generated.rs /mnt/sdb1/projects/nursery/prime-agent/target/debug/build/markup5ever/63df8fe043001551/out/named_entities.rs
+
+/mnt/sdb1/projects/nursery/prime-agent/target/debug/build/markup5ever/bef558c1dc40254e/out/libmarkup5ever-bef558c1dc40254e.rmeta: /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/markup5ever-0.12.1/lib.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/markup5ever-0.12.1/data/mod.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/markup5ever-0.12.1/interface/mod.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/markup5ever-0.12.1/interface/tree_builder.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/markup5ever-0.12.1/serialize.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/markup5ever-0.12.1/util/buffer_queue.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/markup5ever-0.12.1/util/smallcharset.rs /mnt/sdb1/projects/nursery/prime-agent/target/debug/build/markup5ever/63df8fe043001551/out/generated.rs /mnt/sdb1/projects/nursery/prime-agent/target/debug/build/markup5ever/63df8fe043001551/out/named_entities.rs
+
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/markup5ever-0.12.1/lib.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/markup5ever-0.12.1/data/mod.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/markup5ever-0.12.1/interface/mod.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/markup5ever-0.12.1/interface/tree_builder.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/markup5ever-0.12.1/serialize.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/markup5ever-0.12.1/util/buffer_queue.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/markup5ever-0.12.1/util/smallcharset.rs:
+/mnt/sdb1/projects/nursery/prime-agent/target/debug/build/markup5ever/63df8fe043001551/out/generated.rs:
+/mnt/sdb1/projects/nursery/prime-agent/target/debug/build/markup5ever/63df8fe043001551/out/named_entities.rs:
+
+# env-dep:OUT_DIR=/mnt/sdb1/projects/nursery/prime-agent/target/debug/build/markup5ever/63df8fe043001551/out

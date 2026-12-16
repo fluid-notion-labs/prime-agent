@@ -1,0 +1,10 @@
+/mnt/sdb1/projects/nursery/prime-agent/target/release/build/notify-types/a1ba48228883e806/out/notify_types-a1ba48228883e806.d: /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/notify-types-2.2.0/src/lib.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/notify-types-2.2.0/src/debouncer_full.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/notify-types-2.2.0/src/debouncer_mini.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/notify-types-2.2.0/src/event.rs
+
+/mnt/sdb1/projects/nursery/prime-agent/target/release/build/notify-types/a1ba48228883e806/out/libnotify_types-a1ba48228883e806.rlib: /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/notify-types-2.2.0/src/lib.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/notify-types-2.2.0/src/debouncer_full.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/notify-types-2.2.0/src/debouncer_mini.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/notify-types-2.2.0/src/event.rs
+
+/mnt/sdb1/projects/nursery/prime-agent/target/release/build/notify-types/a1ba48228883e806/out/libnotify_types-a1ba48228883e806.rmeta: /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/notify-types-2.2.0/src/lib.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/notify-types-2.2.0/src/debouncer_full.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/notify-types-2.2.0/src/debouncer_mini.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/notify-types-2.2.0/src/event.rs
+
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/notify-types-2.2.0/src/lib.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/notify-types-2.2.0/src/debouncer_full.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/notify-types-2.2.0/src/debouncer_mini.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/notify-types-2.2.0/src/event.rs:

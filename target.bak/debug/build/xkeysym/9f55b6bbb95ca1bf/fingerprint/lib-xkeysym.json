@@ -1,0 +1,1 @@
+{"rustc":11801783704926852642,"features":"[]","declared_features":"[\"bytemuck\", \"serde\"]","target":17950568939072669192,"profile":18199095659240758160,"path":2542861348277772578,"deps":[],"local":[{"CheckDepInfo":{"dep_info":"debug/build/xkeysym/9f55b6bbb95ca1bf/fingerprint/dep-lib-xkeysym","fingerprint":"mtime"}}],"rustflags":[],"config":9396254390672932401,"compile_kind":0}

@@ -1,0 +1,11 @@
+/mnt/sdb1/projects/nursery/prime-agent/target/debug/build/async-task/7c2efe4606de65ca/out/async_task-7c2efe4606de65ca.d: /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/async-task-4.8.0/src/lib.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/async-task-4.8.0/src/header.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/async-task-4.8.0/src/raw.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/async-task-4.8.0/src/runnable.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/async-task-4.8.0/src/state.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/async-task-4.8.0/src/task.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/async-task-4.8.0/src/utils.rs
+
+/mnt/sdb1/projects/nursery/prime-agent/target/debug/build/async-task/7c2efe4606de65ca/out/libasync_task-7c2efe4606de65ca.rmeta: /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/async-task-4.8.0/src/lib.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/async-task-4.8.0/src/header.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/async-task-4.8.0/src/raw.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/async-task-4.8.0/src/runnable.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/async-task-4.8.0/src/state.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/async-task-4.8.0/src/task.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/async-task-4.8.0/src/utils.rs
+
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/async-task-4.8.0/src/lib.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/async-task-4.8.0/src/header.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/async-task-4.8.0/src/raw.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/async-task-4.8.0/src/runnable.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/async-task-4.8.0/src/state.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/async-task-4.8.0/src/task.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/async-task-4.8.0/src/utils.rs:

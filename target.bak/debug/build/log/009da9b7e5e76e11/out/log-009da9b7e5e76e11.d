@@ -1,0 +1,13 @@
+/mnt/sdb1/projects/nursery/prime-agent/target/debug/build/log/009da9b7e5e76e11/out/log-009da9b7e5e76e11.d: /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35/src/lib.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35/src/macros.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35/src/serde.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35/src/kv/mod.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35/src/kv/error.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35/src/kv/key.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35/src/kv/source.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35/src/kv/value.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35/src/__private_api.rs
+
+/mnt/sdb1/projects/nursery/prime-agent/target/debug/build/log/009da9b7e5e76e11/out/liblog-009da9b7e5e76e11.rmeta: /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35/src/lib.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35/src/macros.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35/src/serde.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35/src/kv/mod.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35/src/kv/error.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35/src/kv/key.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35/src/kv/source.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35/src/kv/value.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35/src/__private_api.rs
+
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35/src/lib.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35/src/macros.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35/src/serde.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35/src/kv/mod.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35/src/kv/error.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35/src/kv/key.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35/src/kv/source.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35/src/kv/value.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35/src/__private_api.rs:

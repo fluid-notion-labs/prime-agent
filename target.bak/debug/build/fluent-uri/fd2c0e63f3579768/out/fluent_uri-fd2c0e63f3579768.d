@@ -1,0 +1,12 @@
+/mnt/sdb1/projects/nursery/prime-agent/target/debug/build/fluent-uri/fd2c0e63f3579768/out/fluent_uri-fd2c0e63f3579768.d: /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fluent-uri-0.1.4/src/lib.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fluent-uri-0.1.4/src/enc/mod.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fluent-uri-0.1.4/src/enc/table.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fluent-uri-0.1.4/src/enc/imp.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fluent-uri-0.1.4/src/fmt.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fluent-uri-0.1.4/src/view.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fluent-uri-0.1.4/src/parser.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fluent-uri-0.1.4/src/internal.rs
+
+/mnt/sdb1/projects/nursery/prime-agent/target/debug/build/fluent-uri/fd2c0e63f3579768/out/libfluent_uri-fd2c0e63f3579768.rmeta: /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fluent-uri-0.1.4/src/lib.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fluent-uri-0.1.4/src/enc/mod.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fluent-uri-0.1.4/src/enc/table.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fluent-uri-0.1.4/src/enc/imp.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fluent-uri-0.1.4/src/fmt.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fluent-uri-0.1.4/src/view.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fluent-uri-0.1.4/src/parser.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fluent-uri-0.1.4/src/internal.rs
+
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fluent-uri-0.1.4/src/lib.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fluent-uri-0.1.4/src/enc/mod.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fluent-uri-0.1.4/src/enc/table.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fluent-uri-0.1.4/src/enc/imp.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fluent-uri-0.1.4/src/fmt.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fluent-uri-0.1.4/src/view.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fluent-uri-0.1.4/src/parser.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fluent-uri-0.1.4/src/internal.rs:

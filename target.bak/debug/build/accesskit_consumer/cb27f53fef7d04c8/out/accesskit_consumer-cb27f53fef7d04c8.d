@@ -1,0 +1,10 @@
+/mnt/sdb1/projects/nursery/prime-agent/target/debug/build/accesskit_consumer/cb27f53fef7d04c8/out/accesskit_consumer-cb27f53fef7d04c8.d: /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_consumer-0.38.0/src/lib.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_consumer-0.38.0/src/tree.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_consumer-0.38.0/src/node.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_consumer-0.38.0/src/filters.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_consumer-0.38.0/src/iterators.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_consumer-0.38.0/src/text.rs
+
+/mnt/sdb1/projects/nursery/prime-agent/target/debug/build/accesskit_consumer/cb27f53fef7d04c8/out/libaccesskit_consumer-cb27f53fef7d04c8.rmeta: /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_consumer-0.38.0/src/lib.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_consumer-0.38.0/src/tree.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_consumer-0.38.0/src/node.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_consumer-0.38.0/src/filters.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_consumer-0.38.0/src/iterators.rs /home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_consumer-0.38.0/src/text.rs
+
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_consumer-0.38.0/src/lib.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_consumer-0.38.0/src/tree.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_consumer-0.38.0/src/node.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_consumer-0.38.0/src/filters.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_consumer-0.38.0/src/iterators.rs:
+/home/nick/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_consumer-0.38.0/src/text.rs:

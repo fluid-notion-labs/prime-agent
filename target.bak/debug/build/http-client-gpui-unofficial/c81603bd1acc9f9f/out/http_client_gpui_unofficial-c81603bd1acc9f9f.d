@@ -1,0 +1,7 @@
+/mnt/sdb1/projects/nursery/prime-agent/target/debug/build/http-client-gpui-unofficial/c81603bd1acc9f9f/out/http_client_gpui_unofficial-c81603bd1acc9f9f.d: /home/nick/.cargo/git/checkouts/gpui-unofficial-1554cefd30602556/f621106/crates/http-client-gpui-unofficial/src/http_client.rs /home/nick/.cargo/git/checkouts/gpui-unofficial-1554cefd30602556/f621106/crates/http-client-gpui-unofficial/src/async_body.rs /home/nick/.cargo/git/checkouts/gpui-unofficial-1554cefd30602556/f621106/crates/http-client-gpui-unofficial/src/github.rs
+
+/mnt/sdb1/projects/nursery/prime-agent/target/debug/build/http-client-gpui-unofficial/c81603bd1acc9f9f/out/libhttp_client_gpui_unofficial-c81603bd1acc9f9f.rmeta: /home/nick/.cargo/git/checkouts/gpui-unofficial-1554cefd30602556/f621106/crates/http-client-gpui-unofficial/src/http_client.rs /home/nick/.cargo/git/checkouts/gpui-unofficial-1554cefd30602556/f621106/crates/http-client-gpui-unofficial/src/async_body.rs /home/nick/.cargo/git/checkouts/gpui-unofficial-1554cefd30602556/f621106/crates/http-client-gpui-unofficial/src/github.rs
+
+/home/nick/.cargo/git/checkouts/gpui-unofficial-1554cefd30602556/f621106/crates/http-client-gpui-unofficial/src/http_client.rs:
+/home/nick/.cargo/git/checkouts/gpui-unofficial-1554cefd30602556/f621106/crates/http-client-gpui-unofficial/src/async_body.rs:
+/home/nick/.cargo/git/checkouts/gpui-unofficial-1554cefd30602556/f621106/crates/http-client-gpui-unofficial/src/github.rs:

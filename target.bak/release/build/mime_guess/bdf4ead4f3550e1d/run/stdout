@@ -1,0 +1,1 @@
+cargo:rustc-env=MIME_TYPES_GENERATED_PATH=/mnt/sdb1/projects/nursery/prime-agent/target/release/build/mime_guess/bdf4ead4f3550e1d/out/mime_types_generated.rs
