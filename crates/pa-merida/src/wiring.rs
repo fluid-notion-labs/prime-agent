@@ -242,7 +242,7 @@ fn assistant_text(event: &Value) -> Option<(String, String)> {
 }
 
 /// Demux one wire event into UI updates; empty when nothing the UI
-/// renders happened. An assistant message ends the busy state.
+/// renders happened. `agent_start` and `agent_end` bracket the busy state.
 fn wire_update(model: &mut TranscriptModel, event: &DaemonEvent) -> Vec<UiUpdate> {
     match event {
         DaemonEvent::SnapshotChunk { messages, .. } => {
@@ -253,17 +253,14 @@ fn wire_update(model: &mut TranscriptModel, event: &DaemonEvent) -> Vec<UiUpdate
             }
         }
         DaemonEvent::SessionEvent { event, .. } => {
-            let assistant_message = matches!(
-                event.get("type").and_then(Value::as_str),
-                Some("message_start" | "message")
-            ) && event.pointer("/message/role").and_then(Value::as_str)
-                == Some("assistant");
             let mut updates = Vec::new();
             if model.apply_event(event) {
                 updates.push(UiUpdate::Rows(rows(model)));
             }
-            if assistant_message {
-                updates.push(UiUpdate::Busy(false));
+            match event.get("type").and_then(Value::as_str) {
+                Some("agent_start") => updates.push(UiUpdate::Busy(true)),
+                Some("agent_end") => updates.push(UiUpdate::Busy(false)),
+                _ => {}
             }
             updates
         }
@@ -440,10 +437,15 @@ mod tests {
             "event": { "type": "message", "message": { "role": "assistant",
                 "content": [{ "type": "text", "text": "hello" }] } }
         });
+        let agent_end = json!({
+            "type": "session_event",
+            "activeSessionId": "abc",
+            "event": { "type": "agent_end" }
+        });
         let (socket_path, _prompts) = serve_scripted(
             dir.path(),
             json!({ "sessions": [{ "id": "s1", "activeSessionId": "abc" }] }),
-            vec![snapshot, event],
+            vec![snapshot, event, agent_end],
             false,
         )
         .await;
@@ -495,11 +497,7 @@ mod tests {
                 },
             ]
         );
-        assert_eq!(
-            busy,
-            vec![false],
-            "an assistant message ends the busy state"
-        );
+        assert_eq!(busy, vec![false], "agent_end ends the busy state");
     }
 
     #[tokio::test]

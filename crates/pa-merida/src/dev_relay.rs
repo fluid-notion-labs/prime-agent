@@ -64,7 +64,8 @@ impl DevRelay {
         let millis = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_millis());
-        let session = format!("m{:x}{:x}", std::process::id(), millis % 0xfff_ffff);
+        let session = std::env::var("PA_RELAY_SESSION")
+            .unwrap_or_else(|_| format!("m{:x}{:x}", std::process::id(), millis % 0xfff_ffff));
         let (tree_tx, tree_rx) = mpsc::channel::<String>();
         let (actions_tx, actions_rx) = mpsc::channel();
 

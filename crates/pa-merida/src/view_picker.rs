@@ -63,7 +63,7 @@ impl Render for ViewPicker {
             let label = filter.label();
             let group = filter.group();
             let aria = format!(
-                "{label}, {}{}",
+                "{}{}",
                 if is_active { "current, " } else { "" },
                 if group.is_empty() {
                     String::new()
@@ -85,7 +85,8 @@ impl Render for ViewPicker {
                 .when(!is_sel, |r| {
                     r.border_l_2().border_color(rgb(0x00_00_00_u32))
                 })
-                .aria_label(aria)
+                .aria_label(label)
+                .aria_description(aria)
                 // Group badge
                 .child(
                     div()
