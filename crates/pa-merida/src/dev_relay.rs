@@ -213,7 +213,20 @@ fn dispatch_key_action(
     let key_action = action
         .key_action
         .ok_or("key_action (down/up) required for key action")?;
-    let keystroke = Keystroke::parse(key_str).map_err(|e| format!("invalid keystroke: {e}"))?;
+    let mut keystroke = Keystroke::parse(key_str).map_err(|e| format!("invalid keystroke: {e}"))?;
+    // A parsed keystroke carries no typed character; give plain printable keys
+    // the one a real keyboard would, so text input works.
+    let printable = !keystroke.modifiers.control
+        && !keystroke.modifiers.alt
+        && !keystroke.modifiers.platform
+        && !keystroke.modifiers.function;
+    if printable && keystroke.key_char.is_none() {
+        keystroke.key_char = match keystroke.key.as_str() {
+            "space" => Some(" ".to_owned()),
+            key if key.chars().count() == 1 => Some(key.to_owned()),
+            _ => None,
+        };
+    }
     match key_action {
         KeyAction::Down => {
             window.dispatch_keystroke(keystroke, cx);
