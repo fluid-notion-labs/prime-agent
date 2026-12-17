@@ -209,7 +209,8 @@ legacy-upgrade-gates:
 .PHONY: legacy-upgrade-gates
 
 # Run interaction-story scenarios against a live pa-merida + dev-relay.
-# Requires: dev-relay running (http://127.0.0.1:8642) and pa-merida with PA_RELAY_URL set.
+# Requires: dev-relay running (http://127.0.0.1:8642) and a debug pa-merida started with
+# PA_RELAY_URL and PA_RELAY_SESSION set (export the same PA_RELAY_SESSION for this target).
 merida-stories:
 	python3 scripts/merida_stories.py $(STORIES_ARGS)
 
