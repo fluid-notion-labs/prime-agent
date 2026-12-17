@@ -158,6 +158,7 @@ class RelayClient:
             return self._session
         try:
             result = self.call_tool("sessions", {"bin": BIN})
+            result = result.get("structuredContent", result)
             sessions = result if isinstance(result, list) else result.get("sessions", [])
             if not sessions:
                 return None
@@ -169,7 +170,9 @@ class RelayClient:
 
     def a11y_tree(self) -> Optional[dict]:
         try:
-            raw = self._get(f"/data/a11y?bin={BIN}&last=1", timeout=3.0).decode()
+            session = self.session()
+            query = f"bin={BIN}&last=1" + (f"&session={session}" if session else "")
+            raw = self._get(f"/data/a11y?{query}", timeout=3.0).decode()
             if not raw.strip():
                 return None
             lines = raw.strip().split("\n")
@@ -396,6 +399,12 @@ class StepExecutor:
             res.duration_s = time.monotonic() - t0
             return res
 
+        m = re.match(r'no (\w+) "([^"]+)"(?: in (\w+) "([^"]+)")? is visible', t, re.I)
+        if m:
+            res = self._assert_named_absent(m.group(1), m.group(2), m.group(3), m.group(4))
+            res.duration_s = time.monotonic() - t0
+            return res
+
         m = re.match(r'no (\w+) is visible', t, re.I)
         if m:
             res = self._assert_role_absent(m.group(1))
@@ -466,6 +475,16 @@ class StepExecutor:
         if result is None:
             return StepResult(False, f"{role} '{name}' still present after {timeout:.1f}s")
         return StepResult(True, f"{role} '{name}' gone")
+
+    def _assert_named_absent(self, role: str, name: str,
+                             parent_role: Optional[str] = None,
+                             parent_name: Optional[str] = None) -> StepResult:
+        tree = self.relay.a11y_tree()
+        if tree is None:
+            return StepResult(False, "no a11y tree")
+        if self.relay.find_node(tree, role, name, parent_role, parent_name) is not None:
+            return StepResult(False, f"{role} '{name}' still visible")
+        return StepResult(True, f"no {role} '{name}' visible")
 
     def _assert_role_absent(self, role: str) -> StepResult:
         tree = self.relay.a11y_tree()
