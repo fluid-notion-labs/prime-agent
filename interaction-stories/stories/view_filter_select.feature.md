@@ -9,5 +9,6 @@
 * When I press Ctrl-P
 * And I press Down
 * And I press Enter
-* Then the list_item "UserOnly" in list "vp-results" exists within 2s
-* And no group "view-picker" is visible
+* Then no group "view-picker" is visible
+* When I press Ctrl-P
+* Then the list_item "Chat" in list "vp-results" exists within 2s

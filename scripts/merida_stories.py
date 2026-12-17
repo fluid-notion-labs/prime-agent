@@ -156,6 +156,9 @@ class RelayClient:
     def session(self) -> Optional[str]:
         if self._session:
             return self._session
+        self._session = os.environ.get("PA_RELAY_SESSION")
+        if self._session:
+            return self._session
         try:
             result = self.call_tool("sessions", {"bin": BIN})
             result = result.get("structuredContent", result)
@@ -330,6 +333,11 @@ class StepExecutor:
 
         # Setup
         if re.search(r"merida is attached to", t, re.I):
+            # Escape leaves any view-picker or tasklist mode a previous scenario left open.
+            # Ctrl-E then Ctrl-U empty any draft a previous scenario left in the composer.
+            for key in ("Escape", "Ctrl-E", "Ctrl-U"):
+                self.relay.send_key(key)
+            time.sleep(0.7)
             tree = self.relay.a11y_tree()
             elapsed = time.monotonic() - t0
             if tree is None:
@@ -479,22 +487,23 @@ class StepExecutor:
     def _assert_named_absent(self, role: str, name: str,
                              parent_role: Optional[str] = None,
                              parent_name: Optional[str] = None) -> StepResult:
-        tree = self.relay.a11y_tree()
-        if tree is None:
-            return StepResult(False, "no a11y tree")
-        if self.relay.find_node(tree, role, name, parent_role, parent_name) is not None:
-            return StepResult(False, f"{role} '{name}' still visible")
+        def check(tree):
+            found = self.relay.find_node(tree, role, name, parent_role, parent_name)
+            return True if found is None else None
+        if self._poll(DEFAULT_TIMEOUT, check) is None:
+            return StepResult(False, f"{role} '{name}' still visible after {DEFAULT_TIMEOUT:.0f}s")
         return StepResult(True, f"no {role} '{name}' visible")
 
     def _assert_role_absent(self, role: str) -> StepResult:
-        tree = self.relay.a11y_tree()
-        if tree is None:
-            return StepResult(False, "no a11y tree")
         ak_role = ROLE_MAP.get(role.lower(), role)
-        for node in tree.get("nodes", {}).values():
-            if node.get("aria", {}).get("role") == ak_role:
-                label = node["aria"].get("label", "")
-                return StepResult(False, f"role '{role}' still visible (label={label!r})")
+
+        def check(tree):
+            for node in tree.get("nodes", {}).values():
+                if node.get("aria", {}).get("role") == ak_role:
+                    return None
+            return True
+        if self._poll(DEFAULT_TIMEOUT, check) is None:
+            return StepResult(False, f"role '{role}' still visible after {DEFAULT_TIMEOUT:.0f}s")
         return StepResult(True, f"no {role} visible")
 
     def _save_snapshot(self, label: str) -> StepResult:
