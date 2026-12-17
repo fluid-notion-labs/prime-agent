@@ -275,3 +275,12 @@ fn busy_shows_thinking_and_send_error_shows_an_alert_with_dismiss(cx: &mut TestA
     );
     assert_eq!(found, (true, true, true), "tree: {nodes:#?}");
 }
+
+#[gpui::test]
+fn relay_key_presses_type_into_the_composer_and_send(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    for key in ["h", "i", "enter"] {
+        press(&app, cx, key);
+    }
+    assert_eq!(*app.sent.borrow(), vec!["hi".to_owned()]);
+}
