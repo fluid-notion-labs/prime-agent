@@ -23,6 +23,7 @@ chronicle-tree = { workspace = true }
 devforge-core = { workspace = true, default-features = false }
 
 [dev-dependencies]
+gpui = { package = "gpui-unofficial", git = "https://github.com/fluid-notion-labs/gpui-unofficial", rev = "d062d8637454787f3264a0ae300b5ea54bed98ce", features = ["wgpu", "test-support"] }
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
 
