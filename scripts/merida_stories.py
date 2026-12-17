@@ -334,9 +334,12 @@ class StepExecutor:
         # Setup
         if re.search(r"merida is attached to", t, re.I):
             # Escape leaves any view-picker or tasklist mode a previous scenario left open.
-            # Ctrl-E then Ctrl-U empty any draft a previous scenario left in the composer.
-            for key in ("Escape", "Ctrl-E", "Ctrl-U"):
-                self.relay.send_key(key)
+            # Ctrl-E, Ctrl-U and Backspace empty any draft (up to 8 lines) a previous
+            # scenario left in the composer.
+            self.relay.send_key("Escape")
+            for _ in range(8):
+                for key in ("Ctrl-E", "Ctrl-U", "Backspace"):
+                    self.relay.send_key(key)
             time.sleep(0.7)
             tree = self.relay.a11y_tree()
             elapsed = time.monotonic() - t0
