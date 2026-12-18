@@ -75,6 +75,19 @@ fn main() {
                     let mut sidebar_db = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
                     sidebar_db.push("tmp/merida-sidebar.db");
                     let sidebar = cx.new(|cx| {
+                        #[cfg(debug_assertions)]
+                        let store = if let Ok(fixture) =
+                            std::env::var("PA_MERIDA_CHRONICLE_PATH")
+                        {
+                            pa_merida::project_tree::open_or_seed_fixture(
+                                std::path::Path::new(&fixture),
+                            )
+                            .expect("opening or seeding the fixture sidebar db")
+                        } else {
+                            LocalChronicle::open_or_seed(&sidebar_db)
+                                .expect("opening or seeding the sidebar db")
+                        };
+                        #[cfg(not(debug_assertions))]
                         let store = LocalChronicle::open_or_seed(&sidebar_db)
                             .expect("opening or seeding the sidebar db");
                         SidebarView::new(&store, cx).expect("building the project sidebar")

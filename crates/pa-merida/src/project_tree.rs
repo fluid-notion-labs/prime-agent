@@ -186,6 +186,36 @@ fn seed_demo_project(chronicle: &mut Chronicle) -> Result<()> {
     Ok(())
 }
 
+/// Seed a fixture project "prime-agent" with child "src" for story testing.
+/// Only compiled in debug builds (cfg(debug_assertions)).
+#[cfg(debug_assertions)]
+fn seed_fixture_project(chronicle: &mut Chronicle) -> Result<()> {
+    let mut op = chronicle.op("merida-fixture", "seed fixture project");
+    let root = op.create(NodeType::Task, "prime-agent")?;
+    op.create_under(root, NodeType::Task, "src")?;
+    op.commit()?;
+    Ok(())
+}
+
+/// Open (or create) a LocalChronicle at `db_path` seeded with the fixture
+/// project instead of the demo project.  Only available in debug builds.
+#[cfg(debug_assertions)]
+pub fn open_or_seed_fixture(db_path: &Path) -> Result<LocalChronicle> {
+    if let Some(parent) = db_path.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("creating sidebar db directory {}", parent.display()))?;
+    }
+    let mut chronicle = Chronicle::open(db_path)
+        .with_context(|| format!("opening sidebar db {}", db_path.display()))?;
+    if chronicle.max_seq()? == 0 {
+        seed_fixture_project(&mut chronicle)?;
+    }
+    Ok(LocalChronicle {
+        chronicle,
+        db_path: db_path.to_owned(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
