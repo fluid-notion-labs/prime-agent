@@ -26,6 +26,11 @@ fn main() {
         .build()
         .expect("pa-merida: tokio runtime");
     let runtime_handle = runtime.handle().clone();
+    #[cfg(debug_assertions)]
+    let socket_path: std::path::PathBuf = std::env::var_os("PA_MERIDA_SOCKET")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(default_daemon_socket_path);
+    #[cfg(not(debug_assertions))]
     let socket_path = default_daemon_socket_path();
 
     let app = move |cx: &mut App| {
