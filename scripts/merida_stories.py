@@ -16,7 +16,10 @@ import argparse
 import json
 import os
 import re
+import signal
+import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -27,6 +30,10 @@ from typing import Callable, Optional
 
 DEFAULT_RELAY = os.environ.get("PA_RELAY_URL", "ws://localhost:8642/relay")
 BIN = "pa-merida"
+STUBD_BIN = os.environ.get("PA_MERIDA_STUBD_BIN", "")
+MERIDA_BIN = os.environ.get("PA_MERIDA_BIN", "")
+STUB_READY_TIMEOUT = 5.0   # seconds to wait for stubd to print "ready"
+MERIDA_READY_TIMEOUT = 8.0  # seconds to wait for pa-merida to print "pa-merida ready"
 POLL_INTERVAL = 0.25
 DEFAULT_TIMEOUT = 5.0
 DISAPPEAR_TIMEOUT = 10.0
@@ -104,6 +111,179 @@ def check_existing_binaries() -> list[Path]:
         Path(os.path.expanduser("~/.local/bin/prime-agent")),
     ]
     return [p for p in candidates if p.exists()]
+
+
+
+
+def _find_session_by_pid(relay_base: str, bin_name: str, pid: int, max_wait: float = 5.0) -> Optional[str]:
+    """Find a relay session ID for a process by its PID prefix, polling until found or timeout."""
+    pid_prefix = f"m{pid:x}"
+    deadline = time.monotonic() + max_wait
+    while time.monotonic() < deadline:
+        try:
+            mcp_body = json.dumps({"jsonrpc":"2.0","id":1,"method":"tools/call",
+                                   "params":{"name":"data_buckets","arguments":{"bin":bin_name}}}).encode()
+            req = urllib.request.Request(
+                relay_base + "/mcp", data=mcp_body, method="POST",
+                headers={"Content-Type":"application/json"},
+            )
+            with urllib.request.urlopen(req, timeout=3) as r:
+                result = json.loads(r.read())
+            files_text = result.get("result", {}).get("content", [{}])[0].get("text", "[]")
+            buckets = json.loads(files_text)
+            a11y = next((b for b in buckets if b.get("bucket") == "a11y"), {})
+            for f in a11y.get("files", []):
+                sid = f.get("session", "")
+                if sid.startswith(pid_prefix) and f.get("bytes", 0) > 100:
+                    return sid
+        except Exception:
+            pass
+        time.sleep(0.3)
+    return None
+
+# ---------------------------------------------------------------------------
+# Stub daemon session management
+# ---------------------------------------------------------------------------
+
+class StubSession:
+    """Manages a stubd process and an optional pa-merida process for one scenario."""
+
+    def __init__(
+        self,
+        stubd_bin: str,
+        script_path: str,
+        merida_bin: str = "",
+        relay_url: str = DEFAULT_RELAY,
+        merida_extra_env: Optional[dict] = None,
+    ):
+        self.stubd_bin = stubd_bin
+        self.script_path = script_path
+        self.merida_bin = merida_bin
+        self.relay_url = relay_url
+        self.merida_extra_env = merida_extra_env or {}
+        self._tmpdir: Optional[tempfile.TemporaryDirectory] = None
+        self._stubd_proc: Optional[subprocess.Popen] = None
+        self._merida_proc: Optional[subprocess.Popen] = None
+        self.socket_path: str = ""
+        self.log_path: str = ""
+        self.session_id: str = ""
+
+    def start(self, relay: Optional["RelayClient"] = None) -> bool:
+        """Start stubd (and optionally pa-merida). Returns True on success."""
+        self._tmpdir = tempfile.TemporaryDirectory(prefix="merida-stubd-")
+        tmpdir = self._tmpdir.name
+        self.socket_path = os.path.join(tmpdir, "daemon.sock")
+        self.log_path = os.path.join(tmpdir, "events.jsonl")
+
+        cmd = [self.stubd_bin, "--script", self.script_path,
+               "--socket", self.socket_path, "--log", self.log_path]
+        self._stubd_proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        # Wait for stubd to print "ready"
+        deadline = time.monotonic() + STUB_READY_TIMEOUT
+        ready = False
+        while time.monotonic() < deadline:
+            line = self._stubd_proc.stdout.readline()
+            if line and line.strip() == "ready":
+                ready = True
+                break
+        if not ready:
+            self.stop()
+            return False
+
+        if self.merida_bin:
+            # Kill any existing pa-merida so the new one can claim the relay slot.
+            subprocess.run(
+                ["pkill", "-TERM", "-x", os.path.basename(self.merida_bin)],
+                capture_output=True,
+            )
+            time.sleep(0.5)
+
+            env = dict(os.environ)
+            env["PA_MERIDA_SOCKET"] = self.socket_path
+            # Convert ws:// to http:// for PA_RELAY_URL (dev_relay.rs uses TCP HTTP, not WS).
+            relay_http = self.relay_url
+            if relay_http.startswith("ws://"):
+                relay_http = "http://" + relay_http[5:]
+            elif relay_http.startswith("wss://"):
+                relay_http = "https://" + relay_http[6:]
+            env["PA_RELAY_URL"] = relay_http
+            self.session_id = f"stub{os.getpid()}x{int(time.time())}"
+            env["PA_RELAY_SESSION"] = self.session_id
+            env.update(self.merida_extra_env)
+            self._merida_proc = subprocess.Popen(
+                [self.merida_bin],
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            # Wait for pa-merida to print "pa-merida ready"
+            deadline2 = time.monotonic() + MERIDA_READY_TIMEOUT
+            merida_ready = False
+            while time.monotonic() < deadline2:
+                line = self._merida_proc.stdout.readline()
+                if line and "pa-merida ready" in line:
+                    merida_ready = True
+                    break
+            if not merida_ready:
+                print("  WARN: pa-merida did not print 'pa-merida ready' in time")
+            # Find the new pa-merida's relay session ID and set it explicitly.
+            # (The relay only lists sessions with keyboard/mouse inputs, so relay.session()
+            # won't find a fresh pa-merida that just connected.)
+            if relay is not None:
+                relay._session = self.session_id
+            time.sleep(0.5)
+
+        return True
+
+    def stop(self):
+        """Kill pa-merida and stubd."""
+        for proc in [self._merida_proc, self._stubd_proc]:
+            if proc is not None:
+                try:
+                    proc.send_signal(signal.SIGTERM)
+                    proc.wait(timeout=3)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+        self._merida_proc = None
+        self._stubd_proc = None
+        if self._tmpdir is not None:
+            self._tmpdir.cleanup()
+            self._tmpdir = None
+
+    def read_log(self) -> list[dict]:
+        """Return all JSONL records from the stub log."""
+        if not self.log_path or not os.path.exists(self.log_path):
+            return []
+        records = []
+        try:
+            with open(self.log_path) as f:
+                for line in f:
+                    line = line.strip()
+                    if line:
+                        try:
+                            records.append(json.loads(line))
+                        except Exception:
+                            pass
+        except Exception:
+            pass
+        return records
+
+    def received_events(self) -> list[dict]:
+        """Return all event frames that the stub *received* from pa-merida."""
+        return [r["frame"] for r in self.read_log() if r.get("direction") == "received"]
+
+    def sent_events(self) -> list[dict]:
+        """Return all event frames that the stub *sent* to pa-merida."""
+        return [r["frame"] for r in self.read_log() if r.get("direction") == "sent"]
 
 
 # ---------------------------------------------------------------------------
@@ -323,9 +503,10 @@ class StepResult:
 
 
 class StepExecutor:
-    def __init__(self, relay: RelayClient, out_dir: Path):
+    def __init__(self, relay: RelayClient, out_dir: Path, stub: Optional["StubSession"] = None):
         self.relay = relay
         self.out_dir = out_dir
+        self.stub = stub
 
     def run(self, step: Step, scenario_name: str) -> StepResult:
         t0 = time.monotonic()
@@ -428,9 +609,26 @@ class StepExecutor:
             res.duration_s = time.monotonic() - t0
             return res
 
-        # Daemon events — skipped
-        if re.search(r"the daemon (receives|did not receive)", t, re.I):
-            return StepResult(True, f"SKIP daemon-event: {t}", time.monotonic() - t0, skipped=True)
+        # Daemon events
+        m = re.match(r"the daemon receives a? ?(\S+) event(?: within (\d+)s)?", t, re.I)
+        if m:
+            event_type = m.group(1)
+            timeout = float(m.group(2)) if m.group(2) else DEFAULT_TIMEOUT
+            if self.stub is None:
+                return StepResult(True, f"SKIP daemon-event (no stub): {t}", time.monotonic() - t0, skipped=True)
+            res = self._assert_stub_event(event_type, timeout, want_present=True)
+            res.duration_s = time.monotonic() - t0
+            return res
+
+        m = re.match(r"the daemon did not receive a? ?(\S+) event(?: within (\d+)s)?", t, re.I)
+        if m:
+            event_type = m.group(1)
+            timeout = float(m.group(2)) if m.group(2) else DEFAULT_TIMEOUT
+            if self.stub is None:
+                return StepResult(True, f"SKIP daemon-event (no stub): {t}", time.monotonic() - t0, skipped=True)
+            res = self._assert_stub_event(event_type, timeout, want_present=False)
+            res.duration_s = time.monotonic() - t0
+            return res
 
         return StepResult(False, f"unrecognised step: {t!r}", time.monotonic() - t0)
 
@@ -509,6 +707,47 @@ class StepExecutor:
             return StepResult(False, f"role '{role}' still visible after {DEFAULT_TIMEOUT:.0f}s")
         return StepResult(True, f"no {role} visible")
 
+    def _assert_stub_event(self, event_type: str, timeout: float, want_present: bool) -> StepResult:
+        """Poll the stub log for a session_event whose inner type matches event_type."""
+        def find_event() -> bool:
+            if self.stub is None:
+                return False
+            sent = self.stub.sent_events()
+            if not sent:
+                return False
+            for frame in sent:
+                inner = frame.get("event", {})
+                if inner.get("type") == event_type:
+                    return True
+                # Also check for prompt_error (turn_end with error) or prompt_queued
+                if event_type == "prompt_error" and inner.get("type") == "turn_end" and inner.get("error"):
+                    return True
+                if event_type == "prompt_queued" and inner.get("type") == "turn_started":
+                    return True
+            return False
+
+        deadline = time.monotonic() + timeout
+        while True:
+            found = find_event()
+            if want_present and found:
+                return StepResult(True, f"daemon sent {event_type} event")
+            if not want_present and not found:
+                return StepResult(True, f"daemon did not send {event_type} event")
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(POLL_INTERVAL)
+
+        # Debug: show what was in the stub log
+        log_records = self.stub.read_log() if self.stub else []
+        all_sent_types = [r.get("frame", {}).get("event", {}).get("type") for r in log_records if r.get("direction") == "sent"]
+        all_recv_cmds = [r.get("frame", {}).get("command", {}).get("type") for r in log_records if r.get("direction") == "received" and "command" in r.get("frame", {})]
+        print(f"    DEBUG stub log: sent_types={all_sent_types}, recv_cmds={all_recv_cmds}")
+
+        if want_present:
+            return StepResult(False, f"daemon did not send {event_type} event within {timeout:.1f}s")
+        else:
+            return StepResult(False, f"daemon unexpectedly sent {event_type} event within {timeout:.1f}s")
+
     def _save_snapshot(self, label: str) -> StepResult:
         tree = self.relay.a11y_tree()
         if tree is None:
@@ -537,10 +776,30 @@ class ScenarioResult:
     gaps: list[str] = field(default_factory=list)
 
 
-def run_feature(feature: Feature, relay: RelayClient, out_dir: Path) -> list[ScenarioResult]:
+def run_feature(
+    feature: Feature,
+    relay: RelayClient,
+    out_dir: Path,
+    stub_map: Optional[dict] = None,
+    stubd_bin: str = "",
+    merida_bin: str = "",
+) -> list[ScenarioResult]:
+    stub_map = stub_map or {}
     exec_ = StepExecutor(relay, out_dir)
     results = []
     for scenario in feature.scenarios:
+        # Start stub if this feature/scenario tag has a mapped script.
+        stub: Optional[StubSession] = None
+        all_tags = list(feature.tags) + list(scenario.tags)
+        stub_script = next((stub_map[t] for t in all_tags if t in stub_map), None)
+        if stub_script and stubd_bin:
+            stub = StubSession(stubd_bin, stub_script, merida_bin=merida_bin, relay_url=relay.raw_url)
+            if not stub.start(relay=relay):
+                print(f"  WARN: stubd failed to start for script {stub_script}; running without stub")
+                stub = None
+
+        exec_.stub = stub
+
         scen_t0 = time.monotonic()
         all_steps = list(feature.background) + list(scenario.steps)
         passed = True
@@ -583,6 +842,24 @@ def run_feature(feature: Feature, relay: RelayClient, out_dir: Path) -> list[Sce
             message=last_msg if not passed else "ok",
             gaps=gaps,
         ))
+        # Stop stub daemon after each scenario.
+        if stub is not None:
+            stub.stop()
+            stub = None
+            exec_.stub = None
+            # Restart live pa-merida for subsequent non-stub scenarios.
+            if merida_bin:
+                env = dict(os.environ)
+                env["PA_RELAY_URL"] = relay.raw_url.replace("ws://", "http://").split("/relay")[0]
+                env.pop("PA_RELAY_SESSION", None)
+                subprocess.Popen(
+                    [merida_bin],
+                    env=env,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                relay._session = None
+                time.sleep(2.0)
     return results
 
 
@@ -645,6 +922,21 @@ def main() -> None:
     ap.add_argument("--relay", default=DEFAULT_RELAY, help="Relay URL (PA_RELAY_URL env)")
     ap.add_argument("--stories", default=None, help="Directory containing .feature.md files")
     ap.add_argument("--out", default="tmp/story-snapshots", help="Snapshot directory")
+    ap.add_argument(
+        "--stub-map",
+        default=None,
+        help='JSON file mapping feature tag -> script path, e.g. {"offline": "fixtures/stubd/turn-error.json"}',
+    )
+    ap.add_argument(
+        "--stubd-bin",
+        default=STUBD_BIN,
+        help="Path to pa-merida-stubd binary (env: PA_MERIDA_STUBD_BIN)",
+    )
+    ap.add_argument(
+        "--merida-bin",
+        default=MERIDA_BIN,
+        help="Path to pa-merida binary to restart per stub scenario (env: PA_MERIDA_BIN); empty = no restart",
+    )
     ap.add_argument("files", nargs="*", help="Specific .feature.md files to run")
     args = ap.parse_args()
 
@@ -704,12 +996,24 @@ def main() -> None:
     print(f"Running stories in order (warmup first): {[Path(f).name for f in ordered_files]}")
 
     all_results: list[ScenarioResult] = []
+    # Load stub map if given.
+    stub_map: dict = {}
+    if args.stub_map:
+        try:
+            stub_map = json.loads(Path(args.stub_map).read_text())
+            print(f"Stub map loaded: {list(stub_map.keys())}")
+        except Exception as e:
+            print(f"WARN: cannot load stub map {args.stub_map}: {e}", file=sys.stderr)
+
     for fpath in ordered_files:
         feature = parse_feature_md(fpath)
         print(f"\n============================================================")
         print(f"Feature: {feature.name}  ({Path(fpath).name})")
         print(f"============================================================")
-        scen_results = run_feature(feature, relay, out_dir)
+        scen_results = run_feature(feature, relay, out_dir,
+                                   stub_map=stub_map,
+                                   stubd_bin=args.stubd_bin,
+                                   merida_bin=args.merida_bin)
         all_results.extend(scen_results)
         # Update findings after each feature
         update_findings_file(all_results)
