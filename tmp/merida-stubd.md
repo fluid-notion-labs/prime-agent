@@ -18,3 +18,7 @@ Branch feat/merida-stubd (off feat/merida-live-fixtures). Build: tmp/final-targe
 - PA_RELAY_URL for pa-merida must be http://host:port (not ws://).
 - Relay `sessions` lists only sessions with inputs; a fresh pa-merida is not listed.
 - dev-relay dies with a bash() call unless started persistent=True.
+
+## Headless (added)
+tests/a11y_headless.rs now has 3 stub tests: busy-reject, turn-error, error-then-ok. Each spawns pa-merida-stubd (CARGO_BIN_EXE), connects the real wiring::launch to it, drives the real MeridaApp in gpui test-support (no display, no relay). `cargo test -p pa-merida --test a11y_headless`: 14/14 pass (11 old + 3 stub), 1.1 s.
+The relay-based stub mode in the runner stays unverified (keys did not reach the stub pa-merida).
