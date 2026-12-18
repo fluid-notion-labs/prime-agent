@@ -10,6 +10,7 @@ The story must catch both failure modes.
 
 * Given merida is attached to a busy session
 
+`@busy-queue`
 ## Scenario: Message is queued and shown while agent is mid-turn
 
 * When I click the textbox "Message"
@@ -19,6 +20,7 @@ The story must catch both failure modes.
 * And no alert is visible
 * And the daemon receives a prompt_queued event within 3s
 
+`@busy-reject`
 ## Scenario: Error is surfaced when daemon rejects the message
 
 Covers the case where the daemon returns `success:false` and merida must
