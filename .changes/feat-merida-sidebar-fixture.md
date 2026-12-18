@@ -1,0 +1,1 @@
+- Merida: add PA_MERIDA_CHRONICLE_PATH debug seam for sidebar fixture databases, enabling sidebar_expansion live story testing.
