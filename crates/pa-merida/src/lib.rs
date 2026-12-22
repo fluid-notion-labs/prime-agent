@@ -11,6 +11,8 @@ pub mod daemon_client;
 pub mod dev_relay;
 pub mod devforge;
 pub mod devforge_panel;
+#[allow(dead_code)]
+mod diagram;
 pub mod editing;
 pub mod keymap;
 pub mod merida_app;
