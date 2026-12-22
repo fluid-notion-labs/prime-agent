@@ -1,17 +1,23 @@
 //! Bottom message box: bash/zsh/VSCode-style draft editing (motions,
 //! kills, selection via the system clipboard) and the send seam.
 
-use gpui::prelude::*;
 use gpui::ScrollHandle;
+use gpui::prelude::*;
 use gpui::{
-    div, px, rgb, App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Font, KeyDownEvent,
-    MouseButton, MouseDownEvent, Render, Role, StyledText, TextRun, Window,
+    App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Font, KeyDownEvent, MouseButton,
+    MouseDownEvent, Render, Role, StyledText, TextRun, Window, div, px, rgb,
 };
 
 use crate::app_state::{AppMode, AppState, MessageSink, TranscriptRow};
-use crate::editing::{line_spans, Draft, Span, SpanKind};
-use crate::keymap::{lookup, Action, KeyTier};
+use crate::editing::{Draft, Span, SpanKind, line_spans};
+use crate::keymap::{Action, KeyTier, lookup};
 use crate::settings_menu::SettingsMenu;
+
+/// True when the held modifiers still allow typing text: shift is fine
+/// (it produces capitals and symbols), command modifiers are not.
+fn types_text(modifiers: &gpui::Modifiers) -> bool {
+    !(modifiers.control || modifiers.alt || modifiers.platform || modifiers.function)
+}
 
 /// Palette: dark surfaces, dim placeholder, selection and caret accents.
 const BG: u32 = 0x16_16_1b;
@@ -154,7 +160,7 @@ impl Composer {
                     }
                     _ => {
                         // Type-to-filter: append printable chars.
-                        if !modifiers.modified() {
+                        if types_text(modifiers) {
                             if let Some(ch) = keystroke.key_char.as_ref() {
                                 self.state.update(cx, |state, _| {
                                     state.picker_push_char(ch);
@@ -289,7 +295,7 @@ impl Composer {
                 }
                 // Do not consume: let it fall through for other escape uses.
             }
-            _ if !modifiers.modified() => {
+            _ if types_text(modifiers) => {
                 // Drop all non-character keys while in tasklist or view-picker mode.
                 let mode = self.state.read(cx).mode();
                 let draft_active = matches!(mode, AppMode::Chat);
@@ -477,5 +483,31 @@ impl Render for Composer {
                     )
                 }),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::types_text;
+    use gpui::Modifiers;
+
+    #[test]
+    fn shift_still_types_but_command_modifiers_do_not() {
+        let shift = Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        };
+        let ctrl = Modifiers {
+            control: true,
+            ..Modifiers::default()
+        };
+        assert_eq!(
+            [
+                types_text(&Modifiers::default()),
+                types_text(&shift),
+                types_text(&ctrl)
+            ],
+            [true, true, false]
+        );
     }
 }
