@@ -1425,3 +1425,50 @@ fn pending_continuation_never_re_arms() {
     driver.clear(&mut session).unwrap();
     assert!(!driver.pending_continuation());
 }
+
+#[test]
+fn a_second_mint_inside_the_min_gap_waits_for_the_gap_end() {
+    let mut session = persisted_session();
+    let mut driver = GoalDriver::new();
+    driver.start(&mut session, "work", None).unwrap();
+    assert!(
+        driver
+            .next_continuation_message(&mut session, None)
+            .unwrap()
+            .is_some(),
+        "the first mint is never delayed"
+    );
+    let minted_at = driver.last_mint_ms;
+    driver.continuation_consumed();
+    assert!(driver
+        .next_continuation_message(&mut session, None)
+        .unwrap()
+        .is_none());
+    assert_eq!(driver.state().continuations_used, 1);
+    assert_eq!(
+        driver.backoff_wake_at(),
+        Some(minted_at + CONTINUATION_MIN_GAP_MS)
+    );
+}
+
+#[test]
+fn a_mint_after_the_min_gap_lands() {
+    let mut session = persisted_session();
+    let mut driver = GoalDriver::new();
+    driver.start(&mut session, "work", None).unwrap();
+    assert!(driver
+        .next_continuation_message(&mut session, None)
+        .unwrap()
+        .is_some());
+    driver.continuation_consumed();
+    driver.last_mint_ms = now_millis() - CONTINUATION_MIN_GAP_MS - 1;
+    assert!(driver
+        .next_continuation_message(&mut session, None)
+        .unwrap()
+        .is_some());
+    assert_eq!(driver.state().continuations_used, 2);
+    assert_eq!(
+        driver.backoff_wake_at(),
+        Some(driver.last_mint_ms + CONTINUATION_MIN_GAP_MS)
+    );
+}
