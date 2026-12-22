@@ -327,6 +327,7 @@ fn continuations_increment() {
     assert_eq!(driver.state().continuations_used, 1);
     // The first mint's admission releases the pending guard: the next boundary mints again.
     driver.continuation_consumed();
+    driver.last_mint_ms = 0;
     assert!(driver
         .next_continuation_message(&mut session, None)
         .unwrap()
@@ -454,7 +455,8 @@ fn no_output_turns_count_to_the_cap_and_backoff() {
         .is_none());
     assert_eq!(driver.state().no_progress_streak, Some(2));
     assert_eq!(driver.state().status, GoalStatus::Active);
-    // A progress turn resets the streak and mints.
+    // A progress turn resets the streak and mints (the gap is not under test here).
+    driver.last_mint_ms = 0;
     let progress = test_progress_turn(created_at as i64 + 3);
     assert!(driver
         .next_continuation_message(&mut session, Some(&progress))
@@ -501,6 +503,7 @@ fn a_stale_pre_goal_corpse_never_finishes_the_new_goal() {
     assert_eq!(driver.state().continuations_used, 1);
     // A stale pre-goal EMPTY row does not count toward the cap either.
     driver.continuation_consumed();
+    driver.last_mint_ms = 0;
     let stale_empty = test_empty_turn(created_at as i64 - 500);
     assert!(driver
         .next_continuation_message(&mut session, Some(&stale_empty))
@@ -1370,6 +1373,7 @@ fn pending_continuation_never_re_arms() {
     // An arm that fired BEFORE the mint waits behind it: the take
     // refuses until the admission releases the guard.
     driver.continuation_consumed();
+    driver.last_mint_ms = 0;
     assert!(!driver.pending_continuation());
     driver.mark_continuation_owed();
     assert!(driver.owes_continuation());
@@ -1388,6 +1392,7 @@ fn pending_continuation_never_re_arms() {
     assert!(driver.owes_continuation());
     assert_eq!(driver.state().continuations_used, 2);
     driver.continuation_consumed();
+    driver.last_mint_ms = 0;
     let delivered = driver.take_owed_continuation(&mut session, None).unwrap();
     assert!(delivered.is_some());
     assert!(!driver.owes_continuation());
@@ -1396,6 +1401,7 @@ fn pending_continuation_never_re_arms() {
     driver.rollback_continuation_mint(&mut session).unwrap();
     assert!(!driver.pending_continuation());
     assert_eq!(driver.state().continuations_used, 2);
+    driver.last_mint_ms = 0;
     assert!(driver
         .next_continuation_message(&mut session, None)
         .unwrap()
