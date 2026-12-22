@@ -4,7 +4,6 @@
 //! everything testable lives here.
 
 pub mod app_state;
-pub mod paths;
 pub mod build_info;
 pub mod composer;
 pub mod daemon_client;
@@ -15,6 +14,7 @@ pub mod devforge_panel;
 pub mod editing;
 pub mod keymap;
 pub mod merida_app;
+pub mod paths;
 pub mod project_tree;
 pub mod settings_menu;
 pub mod sidebar;
@@ -24,6 +24,9 @@ pub mod tasks_panel;
 pub mod transcript;
 pub mod transcript_view;
 pub mod view_picker;
+// Seam for the diagram and 3D views; consumers land in later branches.
+#[allow(dead_code)]
+mod view_surface;
 pub mod wiring;
 
 pub use daemon_client::{DaemonClient, DaemonEvent};
