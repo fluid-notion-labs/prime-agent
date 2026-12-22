@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # cut-release.sh - cut a stamped release drop from built binaries
-# Usage: scripts/cut-release.sh [--target-dir <dir>] [--profile release|debug]
+# Usage: scripts/merida/cut-release.sh [--target-dir <dir>] [--profile release|debug]
 #        [--channel <name>] [--name <dropname>] [--allow-dirty] [--dry-run]
 #
 # Default drop name is a two-word label derived from the commit (human-hash -w2 -I <sha>);
@@ -18,7 +18,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+REPO_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 usage() {
   echo "Usage: $0 [--target-dir <dir>] [--profile release|debug] [--channel <name>]" >&2
