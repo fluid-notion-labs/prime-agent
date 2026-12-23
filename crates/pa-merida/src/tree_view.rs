@@ -2,13 +2,13 @@
 //! list of rows, keyboard driven. Owns its own focus handle; the app gives it
 //! focus while the tree is open (see `MeridaApp`).
 
+use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    div, px, rgb, uniform_list, Context, Keystroke, Render, ScrollStrategy, SharedString,
-    UniformListScrollHandle, Window,
+    Context, Keystroke, Render, ScrollStrategy, SharedString, UniformListScrollHandle, Window, div,
+    px, rgb, uniform_list,
 };
-use gpui::accesskit::Role;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::tree_model::{JsonProvider, Key, NodeId, TreeModel};
 
@@ -87,7 +87,9 @@ impl TreeView {
             "end" => Key::End,
             "enter" => {
                 let sel = self.model.selection().to_vec();
-                let has_link = self.model.flatten(self.model.row_index(&sel)..self.model.row_index(&sel) + 1)
+                let has_link = self
+                    .model
+                    .flatten(self.model.row_index(&sel)..self.model.row_index(&sel) + 1)
                     .first()
                     .is_some_and(|r| !r.links.is_empty());
                 if has_link {
@@ -134,10 +136,15 @@ impl Render for TreeView {
                         } else {
                             "▸ "
                         };
-                        let link: String = row.links.iter().map(|l| format!("  -> {}", l.label)).collect();
+                        let link: String = row
+                            .links
+                            .iter()
+                            .map(|l| format!("  -> {}", l.label))
+                            .collect();
                         let label: SharedString = row.label.clone().into();
                         let aria = format!("{}{link}", row.label);
-                        let flat_id: String = row.index_path.iter().map(|i| format!("{i}.")).collect();
+                        let flat_id: String =
+                            row.index_path.iter().map(|i| format!("{i}.")).collect();
                         div()
                             .id(SharedString::from(format!("tree-row-{flat_id}")))
                             .role(Role::TreeItem)
@@ -158,7 +165,13 @@ impl Render for TreeView {
                             .overflow_hidden()
                             .child(div().text_color(rgb(DIM)).child(marker))
                             .child(div().text_color(rgb(TEXT)).child(label))
-                            .when(!link.is_empty(), |d| d.child(div().text_color(rgb(LINK)).child(SharedString::from(link.clone()))))
+                            .when(!link.is_empty(), |d| {
+                                d.child(
+                                    div()
+                                        .text_color(rgb(LINK))
+                                        .child(SharedString::from(link.clone())),
+                                )
+                            })
                     })
                     .collect()
             }),
@@ -221,7 +234,10 @@ fn demo_big_array() -> Value {
 fn git_lines(args: &[&str]) -> Option<Vec<String>> {
     let out = std::process::Command::new("git").args(args).output().ok()?;
     out.status.success().then(|| {
-        String::from_utf8_lossy(&out.stdout).lines().map(str::to_owned).collect()
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(str::to_owned)
+            .collect()
     })
 }
 

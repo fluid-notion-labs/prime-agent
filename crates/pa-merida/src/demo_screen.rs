@@ -5,14 +5,14 @@
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    div, px, rgb, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Render,
-    SharedString, Window,
+    Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Render, SharedString,
+    Window, div, px, rgb,
 };
 use serde_json::Value;
 
 use crate::spring_view::SpringView;
-use crate::tree_view::{demo_2d, demo_others, demo_sample, TreeView};
-use crate::treemap_view::{demo_dir_sizes, TreemapView};
+use crate::tree_view::{TreeView, demo_2d, demo_others, demo_sample};
+use crate::treemap_view::{TreemapView, demo_dir_sizes};
 
 const BG: u32 = 0x10_10_14;
 const TEXT: u32 = 0xd8_d8_df;
@@ -49,20 +49,38 @@ impl EventEmitter<CloseDemo> for DemoScreen {}
 impl DemoScreen {
     /// `file`: a JSON value from `--tree`, shown in place of the 2D demos.
     pub fn new(file: Option<(String, Value)>, cx: &mut Context<Self>) -> Self {
-        let spring_value = file.as_ref().map_or_else(demo_sample, |(_, value)| value.clone());
+        let spring_value = file
+            .as_ref()
+            .map_or_else(demo_sample, |(_, value)| value.clone());
         let (two_d_title, two_d) = match file {
             Some((path, value)) => (path, value),
             None => ("2D".to_owned(), demo_2d()),
         };
-                let two_d = cx.new(|cx| TreeView::new(&two_d_title, two_d, cx));
+        let two_d = cx.new(|cx| TreeView::new(&two_d_title, two_d, cx));
         let spring = cx.new(|cx| SpringView::new("spring graph", spring_value, cx));
-        let treemap = cx.new(|cx| TreemapView::new("treemap: working dir sizes", demo_dir_sizes(), cx));
+        let treemap =
+            cx.new(|cx| TreemapView::new("treemap: working dir sizes", demo_dir_sizes(), cx));
         let others = cx.new(|cx| TreeView::new("Others", demo_others(), cx));
         let mut screen = Self {
             sections: vec![
-                Section { title: "Tree demos".into(), tree: Some(two_d), spring: None, treemap: None },
-                Section { title: "3D".into(), tree: None, spring: None, treemap: None },
-                Section { title: "Others".into(), tree: Some(others), spring: None, treemap: None },
+                Section {
+                    title: "Tree demos".into(),
+                    tree: Some(two_d),
+                    spring: None,
+                    treemap: None,
+                },
+                Section {
+                    title: "3D".into(),
+                    tree: None,
+                    spring: None,
+                    treemap: None,
+                },
+                Section {
+                    title: "Others".into(),
+                    tree: Some(others),
+                    spring: None,
+                    treemap: None,
+                },
                 Section {
                     title: "2D: spring graph".into(),
                     tree: Some(spring.read(cx).tree().clone()),
@@ -177,7 +195,13 @@ impl Render for DemoScreen {
             } else {
                 s.title.clone()
             };
-            let marker = if blank { "  " } else if open { "▾ " } else { "▸ " };
+            let marker = if blank {
+                "  "
+            } else if open {
+                "▾ "
+            } else {
+                "▸ "
+            };
             let header = div()
                 .id(SharedString::from(format!("demo-section-{i}")))
                 .role(Role::Button)
@@ -229,7 +253,13 @@ impl Render for DemoScreen {
             .bg(rgb(BG))
             .text_color(rgb(TEXT))
             .text_size(px(13.0))
-            .child(div().px(px(12.0)).py(px(6.0)).text_color(rgb(DIM)).child(hint))
+            .child(
+                div()
+                    .px(px(12.0))
+                    .py(px(6.0))
+                    .text_color(rgb(DIM))
+                    .child(hint),
+            )
             .child(body)
             .child(
                 div()

@@ -6,8 +6,8 @@
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    div, px, rgb, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Render,
-    SharedString, Window,
+    ClickEvent, Context, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Render, SharedString,
+    Window, div, px, rgb,
 };
 
 const BG: u32 = 0x16_16_1b;
@@ -24,10 +24,22 @@ pub struct TwoDType {
 
 /// Add a 2D view type (treemap, circle pack, grid, ...) here; the bar needs no other change.
 pub const TWO_D_TYPES: &[TwoDType] = &[
-    TwoDType { label: "tree", section: 0 },
-    TwoDType { label: "spring graph", section: 3 },
-    TwoDType { label: "treemap", section: 4 },
-    TwoDType { label: "others", section: 2 },
+    TwoDType {
+        label: "tree",
+        section: 0,
+    },
+    TwoDType {
+        label: "spring graph",
+        section: 3,
+    },
+    TwoDType {
+        label: "treemap",
+        section: 4,
+    },
+    TwoDType {
+        label: "others",
+        section: 2,
+    },
 ];
 
 /// Demo screen section opened by the `Text` button.
@@ -40,7 +52,11 @@ pub enum Top {
     ThreeD,
 }
 
-const TOPS: [(Top, &str); 3] = [(Top::Text, "Text"), (Top::TwoD, "2D"), (Top::ThreeD, "3D (soon)")];
+const TOPS: [(Top, &str); 3] = [
+    (Top::Text, "Text"),
+    (Top::TwoD, "2D"),
+    (Top::ThreeD, "3D (soon)"),
+];
 
 pub enum BarEvent {
     /// Show this demo screen section (opens the screen if closed).
@@ -66,7 +82,9 @@ impl DemoBar {
         Self {
             active: None,
             last_2d: 0,
-            focus: (0..TOPS.len() + TWO_D_TYPES.len()).map(|_| cx.focus_handle()).collect(),
+            focus: (0..TOPS.len() + TWO_D_TYPES.len())
+                .map(|_| cx.focus_handle())
+                .collect(),
         }
     }
 
@@ -82,7 +100,9 @@ impl DemoBar {
     pub fn sync(&mut self, demo_open: bool, section: Option<usize>, cx: &mut Context<Self>) {
         let was = (self.active, self.last_2d);
         self.active = match (demo_open, section) {
-            (true, Some(s)) if self.active == Some(Top::TwoD) && TWO_D_TYPES[self.last_2d].section == s => {
+            (true, Some(s))
+                if self.active == Some(Top::TwoD) && TWO_D_TYPES[self.last_2d].section == s =>
+            {
                 Some(Top::TwoD)
             }
             (true, Some(TEXT_SECTION)) => Some(Top::Text),
@@ -132,7 +152,11 @@ impl DemoBar {
 
     /// Number of buttons on screen: the types show only while 2D is active.
     fn visible(&self) -> usize {
-        if self.active == Some(Top::TwoD) { self.focus.len() } else { TOPS.len() }
+        if self.active == Some(Top::TwoD) {
+            self.focus.len()
+        } else {
+            TOPS.len()
+        }
     }
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -195,10 +219,11 @@ impl DemoBar {
             .bg(rgb(if on { ON } else { BG }))
             .text_color(rgb(if disabled { GREY } else { TEXT }))
             .when(!disabled, |d| {
-                d.cursor_pointer().on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    window.focus(&this.focus[i], cx);
-                    this.activate(i, cx);
-                }))
+                d.cursor_pointer()
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        window.focus(&this.focus[i], cx);
+                        this.activate(i, cx);
+                    }))
             })
             .focus_visible(|s| s.border_color(rgb(ACCENT)))
             .child(label)
@@ -213,7 +238,14 @@ impl Focusable for DemoBar {
 
 impl Render for DemoBar {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let row = || div().flex().items_center().gap(px(6.0)).px(px(8.0)).py(px(3.0));
+        let row = || {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .px(px(8.0))
+                .py(px(3.0))
+        };
         let mut tops = row();
         for (i, (top, label)) in TOPS.iter().enumerate() {
             let on = self.active == Some(*top);
@@ -234,7 +266,8 @@ impl Render for DemoBar {
         if self.active == Some(Top::TwoD) {
             let mut types = row();
             for (j, t) in TWO_D_TYPES.iter().enumerate() {
-                let button = self.button(TOPS.len() + j, t.label, self.last_2d == j, false, false, cx);
+                let button =
+                    self.button(TOPS.len() + j, t.label, self.last_2d == j, false, false, cx);
                 types = types.child(button);
             }
             bar = bar.child(types);

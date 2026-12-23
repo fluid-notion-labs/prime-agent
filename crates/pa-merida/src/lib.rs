@@ -4,15 +4,14 @@
 //! everything testable lives here.
 
 pub mod app_state;
-pub mod paths;
 pub mod build_info;
 pub mod composer;
 pub mod current_model;
 pub mod daemon_client;
-#[cfg(debug_assertions)]
-pub mod dev_relay;
 pub mod demo_bar;
 pub mod demo_screen;
+#[cfg(debug_assertions)]
+pub mod dev_relay;
 pub mod devforge;
 pub mod devforge_panel;
 pub mod editing;
@@ -20,6 +19,7 @@ pub mod keymap;
 pub mod merida_app;
 pub mod model_chooser;
 pub mod model_chooser_view;
+pub mod paths;
 pub mod project_tree;
 pub mod settings_menu;
 pub mod sidebar;
@@ -32,9 +32,9 @@ pub mod tasks_panel;
 pub mod transcript;
 pub mod transcript_view;
 pub mod tree_model;
+pub mod tree_view;
 pub mod treemap;
 pub mod treemap_view;
-pub mod tree_view;
 pub mod view_picker;
 pub mod wiring;
 

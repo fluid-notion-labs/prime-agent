@@ -393,11 +393,7 @@ mod tests {
     fn overlap(a: &Rect, b: &Rect) -> f64 {
         let w = (a.x + a.w).min(b.x + b.w) - a.x.max(b.x);
         let h = (a.y + a.h).min(b.y + b.h) - a.y.max(b.y);
-        if w > 1e-9 && h > 1e-9 {
-            w * h
-        } else {
-            0.0
-        }
+        if w > 1e-9 && h > 1e-9 { w * h } else { 0.0 }
     }
 
     fn assert_tiles(rects: &[Rect], parent: Rect) {

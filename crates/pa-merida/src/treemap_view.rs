@@ -8,12 +8,12 @@ use gpui::prelude::*;
 use std::cell::Cell as Shared;
 use std::rc::Rc;
 
-use gpui::{canvas, div, px, rgb, ClickEvent, Context, Entity, Render, SharedString, Window};
+use gpui::{ClickEvent, Context, Entity, Render, SharedString, Window, canvas, div, px, rgb};
 use serde_json::{Map, Value};
 
-use crate::tree_model::{subtree_weight, DataProvider, JsonProvider, NodeId};
+use crate::tree_model::{DataProvider, JsonProvider, NodeId, subtree_weight};
 use crate::tree_view::TreeView;
-use crate::treemap::{layout_nested, neighbor, Algo, Cell, Dir, Options, Rect};
+use crate::treemap::{Algo, Cell, Dir, Options, Rect, layout_nested, neighbor};
 
 /// Plot sizes below this (pixels) are not laid out; the view shows no cells.
 const MIN_SIDE: f32 = 40.0;
@@ -53,7 +53,7 @@ impl TreemapView {
         let tree = cx
             .new(|cx| TreeView::with_provider(title, JsonProvider::with_number_weights(value), cx));
         cx.observe(&tree, |_, _, cx| cx.notify()).detach();
-        let mut view = Self {
+        let view = Self {
             tree,
             zoom: Vec::new(),
             algo: Algo::Squarify,
@@ -132,11 +132,6 @@ impl TreemapView {
             self.relayout(cx);
             self.ensure_selection(cx);
         }
-    }
-
-    /// Plot size the cells were laid out for (pixels).
-    pub fn laid_out(&self) -> (f32, f32) {
-        self.laid_out
     }
 
     fn selected_id(&self, cx: &Context<Self>) -> NodeId {
