@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use gpui::prelude::*;
 use gpui::{
-    div, point, px, rgb, AnyElement, ClickEvent, Context, EventEmitter, FocusHandle, Focusable,
-    FontWeight, IntoElement, KeyDownEvent, Render, Role, ScrollHandle, SharedString, Window,
+    AnyElement, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, FontWeight, IntoElement,
+    KeyDownEvent, Render, Role, ScrollHandle, SharedString, Window, div, point, px, rgb,
 };
 
 use crate::model::{self, Block, Doc, Inline};

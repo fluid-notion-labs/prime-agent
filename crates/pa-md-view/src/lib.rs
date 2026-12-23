@@ -5,6 +5,6 @@ pub mod model;
 #[cfg(feature = "view")]
 pub mod view;
 
-pub use model::{parse, Block, Doc, Inline, ListItem, Span};
+pub use model::{Block, Doc, Inline, ListItem, Span, parse};
 #[cfg(feature = "view")]
 pub use view::{LinkHandler, MdEvent, MdView};

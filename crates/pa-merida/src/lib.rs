@@ -4,7 +4,6 @@
 //! everything testable lives here.
 
 pub mod app_state;
-pub mod paths;
 pub mod build_info;
 pub mod composer;
 pub mod current_model;
@@ -19,6 +18,7 @@ pub mod md_view;
 pub mod merida_app;
 pub mod model_chooser;
 pub mod model_chooser_view;
+pub mod paths;
 pub mod project_tree;
 pub mod settings_menu;
 pub mod sidebar;
