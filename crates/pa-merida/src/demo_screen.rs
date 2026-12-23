@@ -98,6 +98,10 @@ impl DemoScreen {
         self.open.and_then(|i| self.sections[i].tree.as_ref())
     }
 
+    pub fn treemap(&self) -> Option<&Entity<TreemapView>> {
+        self.sections.iter().find_map(|s| s.treemap.as_ref())
+    }
+
     /// Open section `i` and move into its body (used by the demo bar).
     pub fn show_section(&mut self, i: usize, cx: &mut Context<Self>) {
         if self.sections[i].tree.is_some() {
