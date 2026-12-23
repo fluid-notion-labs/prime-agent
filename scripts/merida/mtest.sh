@@ -20,7 +20,7 @@ up)
   [ -d "$LIVE_AGENT/kernel-venv" ] && export PRIME_AGENT_KERNEL_VENV=$LIVE_AGENT/kernel-venv
   if alive $ROOT/daemon.pid; then echo "daemon already up pid $(cat $ROOT/daemon.pid)"; else
     rm -f "$SOCK"; : > "$DLOG"
-    nohup ~/.local/bin/prime-agent --mode daemon --daemon-socket "$SOCK" >>"$DLOG" 2>&1 &
+    setsid nohup ~/.local/bin/prime-agent --mode daemon --daemon-socket "$SOCK" </dev/null >>"$DLOG" 2>&1 &
     echo $! > $ROOT/daemon.pid
     for i in $(seq 40); do [ -S "$SOCK" ] && break; sleep 0.5; done
     [ -S "$SOCK" ] || { echo "daemon socket never appeared; see $DLOG"; tail -5 "$DLOG"; exit 1; }
@@ -28,7 +28,7 @@ up)
   if alive $ROOT/merida.pid; then echo "merida already up pid $(cat $ROOT/merida.pid)"; else
     echo "$BIN" > $ROOT/binary; : > "$MLOG"
     cd "$ROOT"; export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
-    nohup "$BIN" --daemon-socket "$SOCK" >>"$MLOG" 2>&1 &
+    setsid nohup "$BIN" --daemon-socket "$SOCK" </dev/null >>"$MLOG" 2>&1 &
     echo $! > $ROOT/merida.pid; sleep 3
     alive $ROOT/merida.pid || { echo "merida died; see $MLOG"; tail -5 "$MLOG"; exit 1; }
   fi
