@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use pa_core::kernel::bootstrap::{
-    ensure_kernel_python, EnsureKernelPythonOptions, KernelPythonSkill,
+    EnsureKernelPythonOptions, KernelPythonSkill, ensure_kernel_python,
 };
 use pa_core::kernel::manager::{KernelStartOptions, ReplKernelManager};
 use pa_core::kernel::shared::{
@@ -82,6 +82,7 @@ fn manager_options(
             max_variable_bytes: None,
             debounce_ms: Some(60_000),
         }),
+        snapshot_mac_key: None,
         bootstrap_code: Some(pa_core::kernel::bootstrap::build_rlm_bootstrap_code(
             &bench_python_skills(),
             false,

@@ -24,6 +24,7 @@ fn fake_kernel(dir: &Path, env: HashMap<String, String>) -> ReplKernelManager {
         host_handlers: HostRequestHandlers::new(),
         python_skills: Vec::new(),
         snapshot: None,
+        snapshot_mac_key: None,
         bootstrap_code: Some("BOOT".to_string()),
         stderr_log_path: None,
         on_background_work_settled: None,
@@ -51,10 +52,12 @@ async fn every_discarded_repair_reprovisions_the_next_kernel() {
 
     // The repair's bootstrap and the first reprovision both fail.
     std::fs::write(&fail_boots, "2").expect("write counter");
-    assert!(manager
-        .execute("corrupt", ExecuteOptions::default())
-        .await
-        .is_err());
+    assert!(
+        manager
+            .execute("corrupt", ExecuteOptions::default())
+            .await
+            .is_err()
+    );
     assert!(check_boot().await.is_err());
     let recovered = check_boot()
         .await
@@ -63,10 +66,12 @@ async fn every_discarded_repair_reprovisions_the_next_kernel() {
 
     // A second discard after a successful reprovision.
     std::fs::write(&fail_boots, "1").expect("write counter");
-    assert!(manager
-        .execute("corrupt", ExecuteOptions::default())
-        .await
-        .is_err());
+    assert!(
+        manager
+            .execute("corrupt", ExecuteOptions::default())
+            .await
+            .is_err()
+    );
     let second = check_boot().await.expect("second reprovision must run");
     assert_eq!(
         second.status,
@@ -75,10 +80,12 @@ async fn every_discarded_repair_reprovisions_the_next_kernel() {
         second.error
     );
 
-    assert!(manager
-        .shutdown(KernelShutdownOptions::default())
-        .await
-        .is_ok());
+    assert!(
+        manager
+            .shutdown(KernelShutdownOptions::default())
+            .await
+            .is_ok()
+    );
 }
 
 /// A `start()` during the repair's own start joins it: once `start()` returns, the
@@ -106,10 +113,12 @@ async fn a_start_during_the_repair_start_joins_it() {
         .start(KernelStartOptions::default())
         .await
         .expect("fake kernel must start");
-    assert!(manager
-        .execute("corrupt", ExecuteOptions::default())
-        .await
-        .is_err());
+    assert!(
+        manager
+            .execute("corrupt", ExecuteOptions::default())
+            .await
+            .is_err()
+    );
     // The repair's own start has spawned its child, which holds its ready frame.
     tokio::time::timeout(std::time::Duration::from_secs(30), async {
         while std::fs::metadata(&spawns).map_or(0, |m| m.len()) < 2 {
@@ -131,8 +140,10 @@ async fn a_start_during_the_repair_start_joins_it() {
         manager.is_running(),
         "start() returned before the repair's start finished"
     );
-    assert!(manager
-        .shutdown(KernelShutdownOptions::default())
-        .await
-        .is_ok());
+    assert!(
+        manager
+            .shutdown(KernelShutdownOptions::default())
+            .await
+            .is_ok()
+    );
 }

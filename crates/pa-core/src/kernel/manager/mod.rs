@@ -11,34 +11,34 @@ use std::time::{Duration, Instant};
 use std::io::Write;
 
 use anyhow::anyhow;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::sync::{oneshot, Notify};
+use tokio::sync::{Notify, oneshot};
 
-use crate::kernel::cancellation::{merge_signals, AbortSignal};
+use crate::kernel::cancellation::{AbortSignal, merge_signals};
 use crate::kernel::live_kernels;
 use crate::kernel::orphan_journal;
-use crate::kernel::protocol::{parse_event, Event, Request, REPL_PROTOCOL_VERSION};
+use crate::kernel::protocol::{Event, REPL_PROTOCOL_VERSION, Request, parse_event};
 use crate::kernel::shared::FACTORY_ACTIVITY_ACTIONS;
 use crate::kernel::shared::{
-    parse_attachment_display, parse_diff_display, parse_sent_agent_message, ExecuteOptions,
-    ExecuteResult, ExecuteStatus, HostRequestPayload, KernelAttachment, KernelBashCommands,
-    KernelDiffDisplay, KernelError, KernelManagerOptions, KernelSentAgentMessage,
-    KernelShutdownOptions, LateSentAgentMessageCallback, StreamCallback, StreamName,
     AGENT_MESSAGE_DISPLAY_MIME, ATTACHMENT_DISPLAY_MIME, BASH_ACTIVITY_DISPLAY_MIME,
     BASH_COMMAND_DISPLAY_MIME, DEFAULT_MAX_OUTPUT_CHARS, DEFAULT_SNAPSHOT_DEBOUNCE_MS,
-    DIFF_DISPLAY_MIME, END_TURN_REQUEST_TYPE, FACTIVITY_SETTLE_TIMEOUT_MS,
-    FACTIVITY_WATCH_TIMEOUT_MS_CAP, HOST_REQUEST_SHUTDOWN_TIMEOUT_MS, INBOX_MESSAGE_DISPLAY_MIME,
-    KERNEL_ABORT_GRACE_MS, KERNEL_BUSY_AFTER_INTERRUPT_MESSAGE,
-    KERNEL_BUSY_BACKGROUND_CELL_MESSAGE, KERNEL_BUSY_INTERRUPT_INTERVAL_MS,
-    KERNEL_BUSY_REUSE_WAIT_MS, KERNEL_SHUTDOWN_TIMEOUT_MS, KERNEL_STDERR_LOG_BUDGET_MARKER,
-    MAX_ATTACHMENT_DATA_CHARS, MAX_BACKGROUND_OUTPUT_CHARS, MAX_KERNEL_STDERR_CHARS,
-    MAX_KERNEL_STDERR_LOG_BYTES, MAX_LATE_SENT_AGENT_MESSAGE_HANDLERS,
-    RESTORE_EXECUTION_TIMEOUT_MS, SNAPSHOT_EXECUTION_TIMEOUT_MS, TRANSCRIPT_READ_DISPLAY_MIME,
+    DIFF_DISPLAY_MIME, END_TURN_REQUEST_TYPE, ExecuteOptions, ExecuteResult, ExecuteStatus,
+    FACTIVITY_SETTLE_TIMEOUT_MS, FACTIVITY_WATCH_TIMEOUT_MS_CAP, HOST_REQUEST_SHUTDOWN_TIMEOUT_MS,
+    HostRequestPayload, INBOX_MESSAGE_DISPLAY_MIME, KERNEL_ABORT_GRACE_MS,
+    KERNEL_BUSY_AFTER_INTERRUPT_MESSAGE, KERNEL_BUSY_BACKGROUND_CELL_MESSAGE,
+    KERNEL_BUSY_INTERRUPT_INTERVAL_MS, KERNEL_BUSY_REUSE_WAIT_MS, KERNEL_SHUTDOWN_TIMEOUT_MS,
+    KERNEL_STDERR_LOG_BUDGET_MARKER, KernelAttachment, KernelBashCommands, KernelDiffDisplay,
+    KernelError, KernelManagerOptions, KernelSentAgentMessage, KernelShutdownOptions,
+    LateSentAgentMessageCallback, MAX_ATTACHMENT_DATA_CHARS, MAX_BACKGROUND_OUTPUT_CHARS,
+    MAX_KERNEL_STDERR_CHARS, MAX_KERNEL_STDERR_LOG_BYTES, MAX_LATE_SENT_AGENT_MESSAGE_HANDLERS,
+    RESTORE_EXECUTION_TIMEOUT_MS, SNAPSHOT_EXECUTION_TIMEOUT_MS, StreamCallback, StreamName,
+    TRANSCRIPT_READ_DISPLAY_MIME, parse_attachment_display, parse_diff_display,
+    parse_sent_agent_message,
 };
 use crate::kernel::state_snapshot::{
-    RestoreResult, SnapshotResult, SnapshotSkip, DEFAULT_SNAPSHOT_MAX_BYTES,
-    DEFAULT_SNAPSHOT_MAX_VARIABLE_BYTES,
+    DEFAULT_SNAPSHOT_MAX_BYTES, DEFAULT_SNAPSHOT_MAX_VARIABLE_BYTES, RestoreResult, SnapshotResult,
+    SnapshotSkip,
 };
 
 const READY_TIMEOUT_MS: u64 = 30_000;
@@ -370,6 +370,8 @@ struct CaptureFreshness {
     payload_stat: Option<ManifestStat>,
     /// The manifest stat right after the commit, re-checked at every consult.
     manifest_stat: Option<ManifestStat>,
+    /// The MAC sidecar stat right after the commit, re-checked at every consult.
+    sidecar_stat: Option<ManifestStat>,
     /// The committed capture's result, replayed to callers while fresh: a
     /// fresh capture reports the same lists, except the prune, which finds nothing.
     result: SnapshotResult,
@@ -396,6 +398,10 @@ struct Guarded {
     /// A restore attempt failed or revived only part of the saved namespace;
     /// only a fully-successful restore clears it.
     restore_incomplete: bool,
+    /// The host-side failure of the last restore attempt (an authentication
+    /// refusal, a staging deferral, or a runtime load failure): `None` while
+    /// the saved namespace is intact or was never attempted.
+    restore_failure: Option<String>,
     /// The restore settle's execution count: the debounced auto-snapshot stays suppressed
     /// until a third execution settles, so a near-zero debounce cannot fire before the skip arm.
     restore_boot_hold: Option<u64>,
@@ -478,11 +484,19 @@ pub(crate) struct Inner {
     rebootstrap_memo: Mutex<Option<Arc<MemoSlot>>>,
     flush_memo: Mutex<Option<Arc<MemoSlot>>>,
     snapshot_timer: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// Serializes snapshot MAC sidecar writes (read payload + write sidecar
+    /// under one lock) so two overlapping captures can never leave a sidecar
+    /// describing bytes a later commit already replaced.
+    snapshot_mac_lock: Arc<tokio::sync::Mutex<()>>,
     /// A capture that failed stays owed (the usual cause is a detached
     /// cell holding the kernel): the cell's settle (any status, kernel
     /// alive) retries it, so the last settled namespace cannot stay
     /// unsnapshotted behind a backgrounded cell.
     snapshot_owed: std::sync::atomic::AtomicBool,
+    /// Set only when a local capture succeeded on disk but its MAC sidecar
+    /// commit failed; cleared once a MAC commit succeeds. Prevents a failed
+    /// capture request from making dispose sign an existing refused snapshot.
+    snapshot_mac_owed: std::sync::atomic::AtomicBool,
     stderr_closed: Notify,
     stderr_closed_flag: AtomicBool,
     /// File receiving pre-ready kernel stderr, with its remaining write budget.
@@ -591,7 +605,7 @@ mod startup;
 mod teardown;
 
 use lifecycle::{KernelLifecycle, Lifecycle, Starting};
-use requests::{append_truncated, describe_failure, HeadTailBuffer, Signal};
+use requests::{HeadTailBuffer, Signal, append_truncated, describe_failure};
 
 // Public API
 
@@ -615,6 +629,7 @@ impl ReplKernelManager {
                 completed_executions: 0,
                 user_executions: 0,
                 restore_incomplete: false,
+                restore_failure: None,
                 restore_boot_hold: None,
                 restored_manifest_stat: None,
                 restored_namespace_skip: None,
@@ -644,7 +659,9 @@ impl ReplKernelManager {
             rebootstrap_memo: Mutex::new(None),
             flush_memo: Mutex::new(None),
             snapshot_timer: Mutex::new(None),
+            snapshot_mac_lock: Arc::new(tokio::sync::Mutex::new(())),
             snapshot_owed: std::sync::atomic::AtomicBool::new(false),
+            snapshot_mac_owed: std::sync::atomic::AtomicBool::new(false),
             stderr_closed: Notify::new(),
             stderr_closed_flag: AtomicBool::new(false),
             stderr_log: Mutex::new(None),
@@ -1069,6 +1086,14 @@ impl ReplKernelManager {
     /// call after the bootstrap succeeds. No-op when no non-repair restore was attempted.
     pub fn mark_restored_namespace_fresh(&self) {
         self.inner.mark_restored_namespace_fresh();
+    }
+
+    /// The host-side failure of the last restore attempt (an authentication
+    /// refusal, a staging deferral, or a runtime load failure), if one
+    /// happened: `None` while the saved namespace is intact.
+    #[must_use]
+    pub fn restore_failure(&self) -> Option<String> {
+        self.inner.restore_failure()
     }
 
     /// Live user-defined top-level names, or `None` if the kernel isn\'t running.

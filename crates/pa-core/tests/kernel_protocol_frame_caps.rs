@@ -41,6 +41,7 @@ fn manager(python: std::path::PathBuf) -> ReplKernelManager {
         host_handlers: HostRequestHandlers::new(),
         python_skills: Vec::new(),
         snapshot: None,
+        snapshot_mac_key: None,
         bootstrap_code: None,
         stderr_log_path: None,
         on_background_work_settled: None,
@@ -134,8 +135,10 @@ async fn multi_mib_blank_protocol_line_is_read_in_linear_time() {
         elapsed < Duration::from_secs(3),
         "31 MiB blank line took {elapsed:?}"
     );
-    assert!(manager
-        .shutdown(KernelShutdownOptions::default())
-        .await
-        .is_ok());
+    assert!(
+        manager
+            .shutdown(KernelShutdownOptions::default())
+            .await
+            .is_ok()
+    );
 }

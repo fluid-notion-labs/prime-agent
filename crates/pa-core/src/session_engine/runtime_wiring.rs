@@ -15,14 +15,14 @@ use crate::kernel::provisioner::{
 };
 use crate::kernel::shared::HostRequestHandlers;
 use crate::session::manager::SessionManager;
-use crate::skills::{get_python_skill_runtime_info, Skill};
+use crate::skills::{Skill, get_python_skill_runtime_info};
 use crate::tools::ipython::{
     CellStop, IpythonKernelProvisioner, IpythonToolOptions, KernelAttachment, KernelErrorInfo,
     KernelExecuteOptions, KernelExecutor,
 };
 
 use super::host_requests::SessionBinding;
-use super::rlm_host::{register_rlm_host_handlers, RlmHostBridge, RlmSubagentHost};
+use super::rlm_host::{RlmHostBridge, RlmSubagentHost, register_rlm_host_handlers};
 use super::runtime::SessionRuntime;
 
 /// RLM inputs the session composition supplies: a shared model registry and the daemon
@@ -360,6 +360,13 @@ pub fn kernel_provisioner(
             // Only persistent sessions (which have an artifact dir) get
             // a revivable snapshot (TS `snapshotDir`).
             snapshot_dir: session_artifact_dir,
+            // The installation's owner-only snapshot MAC key, resolved from
+            // THIS session's agent dir (not the host process's ambient
+            // default): a session opened under a custom agent directory
+            // keeps signing and verifying with its own installation key.
+            snapshot_mac_key: Some(
+                agent_dir.join(crate::kernel::snapshot_mac::SNAPSHOT_MAC_KEY_NAME),
+            ),
             // The engine-resolved default cell wait budget (`None`: daemonless;
             // the runtime bootstrap and state ops never arm it).
             cell_timeout_ms,
@@ -609,7 +616,7 @@ pub fn ipython_tool_options(
 mod tests {
     use super::*;
     use crate::cron::store::AgentCronJobStore;
-    use crate::kernel::shared::{host_handler, HostRequestHandlers};
+    use crate::kernel::shared::{HostRequestHandlers, host_handler};
     use serde_json::Value;
 
     fn cron_wiring(dir: &std::path::Path) -> KernelCronWiring {
@@ -648,7 +655,7 @@ mod tests {
     }
 
     fn skill_named(name: &str) -> crate::skills::Skill {
-        use crate::skills::{create_synthetic_source_info, SkillKind, SourceScope};
+        use crate::skills::{SkillKind, SourceScope, create_synthetic_source_info};
         crate::skills::Skill {
             name: name.to_string(),
             description: "a skill".to_string(),
