@@ -26,6 +26,7 @@ pub struct TwoDType {
 pub const TWO_D_TYPES: &[TwoDType] = &[
     TwoDType { label: "tree", section: 0 },
     TwoDType { label: "spring graph", section: 3 },
+    TwoDType { label: "treemap", section: 4 },
     TwoDType { label: "others", section: 2 },
 ];
 

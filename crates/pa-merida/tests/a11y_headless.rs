@@ -904,7 +904,7 @@ fn two_d_opens_types_remembers_the_last_one_and_3d_does_nothing(cx: &mut TestApp
     assert!(!has(cx, "Group", "demo"), "3D is disabled");
     click(cx, "Button", "2D");
     assert!(has(cx, "Group", "demo"));
-    for label in ["tree", "spring graph", "others"] {
+    for label in ["tree", "spring graph", "treemap", "others"] {
         assert!(has(cx, "Button", label), "{label}");
     }
     click(cx, "Button", "spring graph");
@@ -933,4 +933,63 @@ fn the_bar_is_reachable_by_keyboard(cx: &mut TestAppContext) {
     assert!(has(cx, "Group", "demo"), "tab wraps to Text");
     cx.simulate_keystrokes("ctrl-alt-d ctrl-alt-b escape enter");
     assert_eq!(*app.sent.borrow(), vec!["abc".to_owned()], "esc on the bar returns to the composer");
+}
+
+// ---- treemap section (2D: treemap, text tree stays the keyboard surface) ----
+
+fn treemap_group(cx: &mut VisualTestContext) -> String {
+    nodes(cx)
+        .into_iter()
+        .find(|n| n.role == "Group" && n.label.starts_with("treemap "))
+        .expect("treemap group node")
+        .label
+}
+
+fn has_cell(cx: &mut VisualTestContext, name: &str) -> bool {
+    nodes(cx).iter().any(|n| n.role == "ListItem" && n.label.starts_with(&format!("{name}, size ")))
+}
+
+#[gpui::test]
+fn treemap_cells_are_named_nodes_and_enter_drills_in_and_escape_zooms_out(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    click(cx, "Button", "2D");
+    click(cx, "Button", "treemap");
+    assert_eq!(demo_section(&app, cx), Some(4));
+    assert!(treemap_group(cx).starts_with("treemap /: "), "{}", treemap_group(cx));
+    assert!(has_cell(cx, "src") && has_cell(cx, "tests"), "{:#?}", nodes(cx));
+    cx.simulate_keystrokes("end enter");
+    assert!(treemap_group(cx).starts_with("treemap /tests: "), "{}", treemap_group(cx));
+    assert_eq!(tree_path(&app, cx), "/tests/a11y_headless.rs");
+    assert!(has_cell(cx, "a11y_headless.rs") && !has_cell(cx, "src"));
+    cx.simulate_keystrokes("s");
+    assert!(treemap_group(cx).ends_with("slice-dice"), "{}", treemap_group(cx));
+    cx.simulate_keystrokes("escape");
+    assert!(treemap_group(cx).starts_with("treemap /: "));
+    assert_eq!(tree_path(&app, cx), "/tests", "zooming out selects the cell we came from");
+    assert!(has(cx, "Group", "demo"), "esc zoomed out; the demo stays open");
+}
+
+#[gpui::test]
+fn clicking_a_treemap_cell_selects_its_tree_item_and_a_second_click_drills_in(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    click(cx, "Button", "2D");
+    click(cx, "Button", "treemap");
+    let cell = nodes(cx)
+        .into_iter()
+        .find(|n| n.role == "ListItem" && n.label.starts_with("src, size "))
+        .expect("src cell");
+    cx.update(|window, app| {
+        window.dispatch_a11y_action(relay_action(&cell, RelayActionKind::Click), app);
+    });
+    cx.run_until_parked();
+    assert_eq!(tree_path(&app, cx), "/src");
+    let cell = nodes(cx)
+        .into_iter()
+        .find(|n| n.role == "ListItem" && n.label.starts_with("src, size "))
+        .expect("src cell");
+    cx.update(|window, app| {
+        window.dispatch_a11y_action(relay_action(&cell, RelayActionKind::Click), app);
+    });
+    cx.run_until_parked();
+    assert!(treemap_group(cx).starts_with("treemap /src: "), "{}", treemap_group(cx));
 }

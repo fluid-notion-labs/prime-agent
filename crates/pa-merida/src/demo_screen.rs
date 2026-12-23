@@ -12,6 +12,7 @@ use serde_json::Value;
 
 use crate::spring_view::SpringView;
 use crate::tree_view::{demo_2d, demo_others, demo_sample, TreeView};
+use crate::treemap_view::{demo_dir_sizes, TreemapView};
 
 const BG: u32 = 0x10_10_14;
 const TEXT: u32 = 0xd8_d8_df;
@@ -28,6 +29,8 @@ struct Section {
     tree: Option<Entity<TreeView>>,
     /// Set for the spring graph section: it wraps `tree` as its text fallback.
     spring: Option<Entity<SpringView>>,
+    /// Set for the treemap section: it wraps `tree` as its text fallback.
+    treemap: Option<Entity<TreemapView>>,
 }
 
 pub struct DemoScreen {
@@ -53,16 +56,24 @@ impl DemoScreen {
         };
                 let two_d = cx.new(|cx| TreeView::new(&two_d_title, two_d, cx));
         let spring = cx.new(|cx| SpringView::new("spring graph", spring_value, cx));
+        let treemap = cx.new(|cx| TreemapView::new("treemap: working dir sizes", demo_dir_sizes(), cx));
         let others = cx.new(|cx| TreeView::new("Others", demo_others(), cx));
         let mut screen = Self {
             sections: vec![
-                Section { title: "Tree demos".into(), tree: Some(two_d), spring: None },
-                Section { title: "3D".into(), tree: None, spring: None },
-                Section { title: "Others".into(), tree: Some(others), spring: None },
+                Section { title: "Tree demos".into(), tree: Some(two_d), spring: None, treemap: None },
+                Section { title: "3D".into(), tree: None, spring: None, treemap: None },
+                Section { title: "Others".into(), tree: Some(others), spring: None, treemap: None },
                 Section {
                     title: "2D: spring graph".into(),
                     tree: Some(spring.read(cx).tree().clone()),
                     spring: Some(spring),
+                    treemap: None,
+                },
+                Section {
+                    title: "2D: treemap".into(),
+                    tree: Some(treemap.read(cx).tree().clone()),
+                    spring: None,
+                    treemap: Some(treemap),
                 },
             ],
             open: None,
@@ -112,7 +123,11 @@ impl DemoScreen {
 
     pub fn press(&mut self, key: &str, cx: &mut Context<Self>) {
         if self.in_body {
-            if key == "escape" {
+            let treemap = self.open.and_then(|i| self.sections[i].treemap.clone());
+            let handled = treemap.is_some_and(|tm| tm.update(cx, |t, cx| t.press(key, cx)));
+            if handled {
+                // the treemap used the key (a zoomed treemap keeps esc for zooming out)
+            } else if key == "escape" {
                 self.in_body = false;
             } else if let Some(tree) = self.active_tree().cloned() {
                 tree.update(cx, |t, cx| {
@@ -177,10 +192,11 @@ impl Render for DemoScreen {
             body = body.child(header);
             if open {
                 let content = div().flex_1().min_h_0().pl(px(12.0));
-                body = match (&s.spring, &s.tree) {
-                    (Some(spring), _) => body.child(content.child(spring.clone())),
-                    (None, Some(tree)) => body.child(content.child(tree.clone())),
-                    (None, None) => body,
+                body = match (&s.treemap, &s.spring, &s.tree) {
+                    (Some(treemap), _, _) => body.child(content.child(treemap.clone())),
+                    (None, Some(spring), _) => body.child(content.child(spring.clone())),
+                    (None, None, Some(tree)) => body.child(content.child(tree.clone())),
+                    (None, None, None) => body,
                 };
             }
         }
