@@ -10,7 +10,7 @@ use crate::types::{
 };
 
 use super::abort::{
-    poll_messages_unless_aborted, race_with_abort, settle_post_turn, PostTurnResult,
+    PostTurnResult, poll_messages_unless_aborted, race_with_abort, settle_post_turn,
 };
 use super::response::stream_assistant_response;
 use super::tools::execute_tool_calls;
@@ -51,7 +51,9 @@ pub(crate) async fn run_loop(
             if first_turn {
                 first_turn = false;
             } else {
-                emit(AgentEvent::TurnStart).await?;
+                config
+                    .start_turn(&mut current_context.messages, emit, signal)
+                    .await?;
             }
 
             if !pending_messages.is_empty() {

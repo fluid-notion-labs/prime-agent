@@ -1,7 +1,7 @@
 use super::slash_commands::parse_session_command;
 use super::{
-    session_message_to_loop, user_prompt_message, AgentSession, PromptOptions, PromptOutcome,
-    SessionAgentMessage, SessionSlashCommand, StreamingBehavior,
+    AgentSession, PromptOptions, PromptOutcome, SessionAgentMessage, SessionSlashCommand,
+    StreamingBehavior, session_message_to_loop, user_prompt_message,
 };
 
 /// Whether one admission failure is the busy slot refusal: the agent's run
@@ -43,12 +43,22 @@ impl AgentSession {
         &self,
         message: &pa_types::session::CustomMessage,
     ) -> anyhow::Result<PromptOutcome> {
+        self.run_injected_message(message, None).await
+    }
+
+    async fn run_injected_message(
+        &self,
+        message: &pa_types::session::CustomMessage,
+        started: Option<tokio::sync::oneshot::Sender<()>>,
+    ) -> anyhow::Result<PromptOutcome> {
         let state = self.agent.state().await;
         let busy = state.is_streaming;
         if busy {
-            return Err(anyhow::Error::new(pa_agent::agent::AgentContinueError::busy(
-                "Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.",
-            )));
+            return Err(anyhow::Error::new(
+                pa_agent::agent::AgentContinueError::busy(
+                    "Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.",
+                ),
+            ));
         }
         let mut prompt_messages = Vec::new();
         let digest_row = self.pending_digest_prompt_row().await?;
@@ -69,11 +79,8 @@ impl AgentSession {
         // model), so a route left by the previous turn clears here.
         self.apply_image_model_routing(&[], &[]).await?;
         prompt_messages.push(custom_row);
-        if let Err(error) = self
-            .agent
-            .prompt(pa_agent::agent::AgentPromptInput::Messages(prompt_messages))
-            .await
-        {
+        let input = pa_agent::agent::AgentPromptInput::Messages(prompt_messages);
+        if let Err(error) = self.agent.prompt_with_start_signal(input, started).await {
             // The rows never reached a run (the slot refusal): put them
             // back — a lost race must not lose the harness digest or the
             // queued restore notices (the queueing fallback then carries
@@ -108,6 +115,23 @@ impl AgentSession {
         message: &pa_types::session::CustomMessage,
         behavior: StreamingBehavior,
     ) -> anyhow::Result<PromptOutcome> {
+        self.prompt_injected_message_with_start_signal(message, behavior, None)
+            .await
+    }
+
+    /// Deliver as in [`Self::prompt_injected_message_with_behavior`], signaling
+    /// registration only for a new run. A queued delivery closes the sender
+    /// without firing it. The result includes any failure of the new run.
+    ///
+    /// # Errors
+    ///
+    /// Returns a digest, message conversion, admission or run failure.
+    pub async fn prompt_injected_message_with_start_signal(
+        &self,
+        message: &pa_types::session::CustomMessage,
+        behavior: StreamingBehavior,
+        started: Option<tokio::sync::oneshot::Sender<()>>,
+    ) -> anyhow::Result<PromptOutcome> {
         let queue_row = |behavior: StreamingBehavior| -> anyhow::Result<()> {
             let row = session_message_to_loop(&SessionAgentMessage::Custom(message.clone()))
                 .ok_or_else(|| anyhow::anyhow!("injected custom message conversion failed"))?;
@@ -128,7 +152,7 @@ impl AgentSession {
             // for the running run and drains it).
             return Ok(PromptOutcome::Queued);
         }
-        match self.prompt_injected_message(message).await {
+        match self.run_injected_message(message, started).await {
             Ok(outcome) => Ok(outcome),
             Err(error) => {
                 // The idle admission can still lose the run slot to a
@@ -239,9 +263,11 @@ impl AgentSession {
             }
         }
         if busy && options.streaming_behavior.is_none() {
-            return Err(anyhow::Error::new(pa_agent::agent::AgentContinueError::busy(
-                "Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.",
-            )));
+            return Err(anyhow::Error::new(
+                pa_agent::agent::AgentContinueError::busy(
+                    "Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.",
+                ),
+            ));
         }
         // User messages persist through the loop's `message_end` event
         // (matching TS `_processAgentEvent`); appending here too would
