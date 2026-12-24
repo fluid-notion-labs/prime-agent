@@ -5,8 +5,8 @@
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use pa_agent::agent::Subscription;
 use pa_core::kernel::provisioner::KernelReadyGate;
@@ -227,6 +227,10 @@ impl RpcSession {
 
     pub fn shutdown_fired(&self) -> bool {
         self.signal_shutdown.is_cancelled()
+    }
+
+    pub(super) async fn shutdown_requested(&self) {
+        self.signal_shutdown.cancelled().await;
     }
 
     /// Whole-session replacement with the lease already held by the caller.
