@@ -7,15 +7,17 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::{
-    accesskit, AppContext, Entity, Keystroke, TestAppContext, VisualTestContext, WindowHandle,
+    AppContext, Entity, Keystroke, TestAppContext, VisualTestContext, WindowHandle, accesskit,
 };
-use pa_merida::app_state::{AppMode, AppState, ConnectionStatus, MessageSink, TranscriptRow, UiUpdate};
+use pa_merida::app_state::{
+    AppMode, AppState, ConnectionStatus, MessageSink, TranscriptRow, UiUpdate,
+};
 use pa_merida::build_info::BuildInfo;
 use pa_merida::composer::Composer;
-use pa_merida::dev_relay::{
-    dispatch_actions, relay_action_to_request, KeyAction, RelayAction, RelayActionKind,
-};
 use pa_merida::demos::DemoId;
+use pa_merida::dev_relay::{
+    KeyAction, RelayAction, RelayActionKind, dispatch_actions, relay_action_to_request,
+};
 use pa_merida::devforge::dead_seam;
 use pa_merida::devforge_panel::DevforgePanel;
 use pa_merida::merida_app::MeridaApp;
@@ -352,7 +354,10 @@ fn enter_without_a_session_sends_nothing_and_reports_an_error(cx: &mut TestAppCo
     }
     assert!(app.sent.borrow().is_empty());
     let (rows, error) = app.state.read_with(cx, |state, _| {
-        (state.transcript().to_vec(), state.send_error().map(str::to_owned))
+        (
+            state.transcript().to_vec(),
+            state.send_error().map(str::to_owned),
+        )
     });
     assert_eq!(rows, vec![]);
     assert_eq!(
@@ -404,14 +409,20 @@ impl Stub {
     }
 }
 
-fn open_with_stub<'a>(cx: &'a mut TestAppContext, script: &str) -> (App, Stub, &'a mut VisualTestContext) {
+fn open_with_stub<'a>(
+    cx: &'a mut TestAppContext,
+    script: &str,
+) -> (App, Stub, &'a mut VisualTestContext) {
     use std::io::BufRead;
     let dir = tempfile::tempdir().expect("tempdir");
     let socket = dir.path().join("daemon.sock");
     let log = dir.path().join("events.jsonl");
     let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_pa-merida-stubd"))
         .args(["--script"])
-        .arg(format!("{}/fixtures/stubd/{script}.json", env!("CARGO_MANIFEST_DIR")))
+        .arg(format!(
+            "{}/fixtures/stubd/{script}.json",
+            env!("CARGO_MANIFEST_DIR")
+        ))
         .args(["--socket"])
         .arg(&socket)
         .args(["--log"])
@@ -456,7 +467,8 @@ fn wait_for(
 ) {
     for _ in 0..100 {
         while let Ok(update) = stub.ui.try_recv() {
-            app.state.update(cx, |state, _| state.apply_update(update, &mut || {}));
+            app.state
+                .update(cx, |state, _| state.apply_update(update, &mut || {}));
         }
         cx.run_until_parked();
         if done(stub, cx) {
@@ -497,7 +509,10 @@ fn stub_busy_reject_shows_the_could_not_be_sent_alert(cx: &mut TestAppContext) {
     wait_for(&app, &mut stub, cx, "rejection alert", |_, cx| {
         has(cx, "Alert", "Message could not be sent")
     });
-    assert_eq!((stub.received_prompts(), stub.sent_event_types()), (1, vec![]));
+    assert_eq!(
+        (stub.received_prompts(), stub.sent_event_types()),
+        (1, vec![])
+    );
 }
 
 #[gpui::test]
@@ -505,7 +520,9 @@ fn stub_turn_error_shows_an_error_alert_that_dismisses(cx: &mut TestAppContext) 
     let (app, mut stub, cx) = open_with_stub(cx, "turn-error");
     attach(&app, &mut stub, cx);
     send(&app, cx);
-    wait_for(&app, &mut stub, cx, "error alert", |_, cx| has(cx, "Alert", "Error"));
+    wait_for(&app, &mut stub, cx, "error alert", |_, cx| {
+        has(cx, "Alert", "Error")
+    });
     assert_eq!(stub.sent_event_types(), vec!["turn_started", "turn_end"]);
     dismiss(cx);
     assert!(!has(cx, "Alert", "Error"));
@@ -526,11 +543,13 @@ fn stub_error_then_ok_lets_the_user_retry(cx: &mut TestAppContext) {
         stub.sent_event_types().contains(&"turn_end".to_owned())
     });
     assert_eq!(
-        (stub.received_prompts(), has(cx, "Alert", "Message could not be sent")),
+        (
+            stub.received_prompts(),
+            has(cx, "Alert", "Message could not be sent")
+        ),
         (2, false)
     );
 }
-
 
 #[gpui::test]
 fn alt_m_requests_models_and_enter_on_a_found_model_selects_it(cx: &mut TestAppContext) {
@@ -555,7 +574,11 @@ fn alt_m_requests_models_and_enter_on_a_found_model_selects_it(cx: &mut TestAppC
         );
     });
     cx.run_until_parked();
-    assert!(has(cx, "ListItem", "local, 1 model"), "tree: {:#?}", nodes(cx));
+    assert!(
+        has(cx, "ListItem", "local, 1 model"),
+        "tree: {:#?}",
+        nodes(cx)
+    );
 
     cx.simulate_input("llama");
     cx.simulate_keystrokes("enter");
@@ -610,8 +633,19 @@ fn cursor_motion_keys_notify_the_composer(cx: &mut TestAppContext) {
     cx.simulate_input("abc def");
     let mut silent = Vec::new();
     for key in [
-        "left", "right", "up", "down", "home", "end", "ctrl-a", "ctrl-e", "alt-b", "alt-f",
-        "ctrl-left", "ctrl-right", "shift-left",
+        "left",
+        "right",
+        "up",
+        "down",
+        "home",
+        "end",
+        "ctrl-a",
+        "ctrl-e",
+        "alt-b",
+        "alt-f",
+        "ctrl-left",
+        "ctrl-right",
+        "shift-left",
     ] {
         let before = notified.get();
         cx.update(|window, app| {
@@ -621,7 +655,10 @@ fn cursor_motion_keys_notify_the_composer(cx: &mut TestAppContext) {
             silent.push(key);
         }
     }
-    assert!(silent.is_empty(), "keys that left the caret undrawn: {silent:?}");
+    assert!(
+        silent.is_empty(),
+        "keys that left the caret undrawn: {silent:?}"
+    );
 }
 
 /// Closing the settings menu with the mouse must give typing back to the
@@ -681,30 +718,39 @@ fn painted_caret_moves_with_the_cursor_and_hides_when_unfocused(cx: &mut TestApp
     cx.simulate_keystrokes("ctrl-a");
     let at_start = caret_xs(cx);
     assert_eq!(at_end.len(), 1, "one caret at the end: {at_end:?}");
-    assert_eq!(after_left.len(), 1, "one caret after left x3: {after_left:?}");
+    assert_eq!(
+        after_left.len(),
+        1,
+        "one caret after left x3: {after_left:?}"
+    );
     assert_eq!(at_start.len(), 1, "one caret at start: {at_start:?}");
     assert!(
         at_start[0] < after_left[0] && after_left[0] < at_end[0],
         "caret x should move: start {at_start:?} < mid {after_left:?} < end {at_end:?}"
     );
     cx.simulate_keystrokes("ctrl-,");
-    assert!(caret_xs(cx).is_empty(), "no caret while the menu holds focus");
+    assert!(
+        caret_xs(cx).is_empty(),
+        "no caret while the menu holds focus"
+    );
 }
-
 
 // ---- demo screen (ctrl-alt-d, hosts the demo the bar picked, text-only) ----
 
 fn tree_path(app: &App, cx: &mut VisualTestContext) -> String {
-    app.window.read_with(cx, |a, cx| {
-        let demo = a.demo().expect("demo").read(cx);
-        demo.active_tree(cx).read(cx).model().reference().path
-    })
-    .unwrap()
+    app.window
+        .read_with(cx, |a, cx| {
+            let demo = a.demo().expect("demo").read(cx);
+            demo.active_tree(cx).read(cx).model().reference().path
+        })
+        .unwrap()
 }
 
 fn load_tree(app: &App, cx: &mut VisualTestContext, value: Value) {
     app.window
-        .update(cx, |a, window, cx| a.load_tree("test tree", value, window, cx))
+        .update(cx, |a, window, cx| {
+            a.load_tree("test tree", value, window, cx)
+        })
         .expect("load_tree");
     cx.run_until_parked();
 }
@@ -720,8 +766,19 @@ fn ctrl_alt_d_opens_the_demo_and_escape_closes_it_keeping_the_draft(cx: &mut Tes
     cx.simulate_input("abc");
     cx.simulate_keystrokes("ctrl-alt-d");
     assert!(has(cx, "Group", "demo"), "tree: {:#?}", nodes(cx));
-    assert!(find(&nodes(cx), "TextInput", "Message").is_none(), "composer not rendered in demo mode");
-    assert!(has(cx, "TreeItem", "1 sample.json: {13}") || has(cx, "TreeItem", "1 sample.json: {14}") || nodes(cx).iter().any(|n| n.role == "TreeItem" && n.label.starts_with("1 sample.json")), "tree: {:#?}", nodes(cx));
+    assert!(
+        find(&nodes(cx), "TextInput", "Message").is_none(),
+        "composer not rendered in demo mode"
+    );
+    assert!(
+        has(cx, "TreeItem", "1 sample.json: {13}")
+            || has(cx, "TreeItem", "1 sample.json: {14}")
+            || nodes(cx)
+                .iter()
+                .any(|n| n.role == "TreeItem" && n.label.starts_with("1 sample.json")),
+        "tree: {:#?}",
+        nodes(cx)
+    );
     cx.simulate_keystrokes("escape");
     assert!(!has(cx, "Group", "demo"));
     cx.simulate_keystrokes("enter");
@@ -736,7 +793,11 @@ fn ctrl_alt_d_opens_the_demo_and_escape_closes_it_keeping_the_draft(cx: &mut Tes
 #[gpui::test]
 fn tree_keys_move_selection_expand_collapse_and_follow_links(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
-    load_tree(&app, cx, serde_json::json!({"a": {"b": 1, "c": [2, 3]}, "d": "x", "l": "#/a/c"}));
+    load_tree(
+        &app,
+        cx,
+        serde_json::json!({"a": {"b": 1, "c": [2, 3]}, "d": "x", "l": "#/a/c"}),
+    );
     assert!(has(cx, "TreeItem", "a: {2}"), "tree: {:#?}", nodes(cx));
     assert!(has(cx, "TreeItem", "d: \"x\""));
     assert!(!has(cx, "TreeItem", "b: 1"), "a is collapsed");
@@ -770,7 +831,11 @@ fn a_million_element_array_stays_responsive(cx: &mut TestAppContext) {
     assert_eq!(tree_path(&app, cx), "/big/999999");
     let drawn = nodes(cx).iter().filter(|n| n.role == "TreeItem").count();
     assert!(drawn > 0 && drawn < 200, "drawn rows: {drawn}");
-    assert!(start.elapsed() < std::time::Duration::from_secs(3), "slow: {:?}", start.elapsed());
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(3),
+        "slow: {:?}",
+        start.elapsed()
+    );
 }
 
 // ---- spring graph demo (2D: spring graph, text tree stays the keyboard surface) ----
@@ -805,9 +870,15 @@ fn spring_graph_follows_the_text_tree_selection_and_keeps_the_draft(cx: &mut Tes
     );
     cx.simulate_keystrokes("down");
     assert_eq!(tree_path(&app, cx), "/a");
-    assert_eq!(spring_label(cx), "spring graph: 4 nodes, 3 edges, selected a: {1}");
+    assert_eq!(
+        spring_label(cx),
+        "spring graph: 4 nodes, 3 edges, selected a: {1}"
+    );
     cx.simulate_keystrokes("right down");
-    assert_eq!(spring_label(cx), "spring graph: 4 nodes, 3 edges, selected b: 1");
+    assert_eq!(
+        spring_label(cx),
+        "spring graph: 4 nodes, 3 edges, selected b: 1"
+    );
     cx.simulate_keystrokes("escape enter");
     assert_eq!(*app.sent.borrow(), vec!["abc".to_owned()], "draft survived");
 }
@@ -817,7 +888,9 @@ fn spring_graph_collapses_a_big_array_to_300_nodes(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     let big: Vec<u32> = (0..1000).collect();
     app.window
-        .update(cx, |a, window, cx| a.load_tree("t", serde_json::json!({"big": big}), window, cx))
+        .update(cx, |a, window, cx| {
+            a.load_tree("t", serde_json::json!({"big": big}), window, cx)
+        })
         .expect("load_tree");
     click(cx, "Button", "2D");
     click(cx, "Button", "spring graph");
@@ -856,7 +929,10 @@ fn the_bar_shows_text_2d_and_a_named_3d_when_ctrl_alt_d_opens_the_demo(cx: &mut 
     for label in ["Text", "2D", "3D (soon)"] {
         assert!(has(cx, "Button", label), "{label}: {:#?}", nodes(cx));
     }
-    assert!(!has(cx, "Button", "spring graph"), "2D types hidden until 2D is open");
+    assert!(
+        !has(cx, "Button", "spring graph"),
+        "2D types hidden until 2D is open"
+    );
 }
 
 /// What is painted, not just in the a11y tree: three 24px button quads in the top row.
@@ -867,7 +943,9 @@ fn painted_bar_buttons(cx: &mut VisualTestContext) -> usize {
         window
             .painted_quads()
             .iter()
-            .filter(|quad| quad.bounds.size.height.0 == 24.0 * scale && quad.bounds.origin.y.0 < 30.0 * scale)
+            .filter(|quad| {
+                quad.bounds.size.height.0 == 24.0 * scale && quad.bounds.origin.y.0 < 30.0 * scale
+            })
             .map(|quad| quad.bounds.origin.x.0 as i32)
             .collect::<std::collections::BTreeSet<_>>()
             .len()
@@ -875,23 +953,39 @@ fn painted_bar_buttons(cx: &mut VisualTestContext) -> usize {
 }
 
 #[gpui::test]
-fn the_bar_is_hidden_until_ctrl_alt_d_which_toggles_bar_and_screen_and_esc_hides_both(cx: &mut TestAppContext) {
+fn the_bar_is_hidden_until_ctrl_alt_d_which_toggles_bar_and_screen_and_esc_hides_both(
+    cx: &mut TestAppContext,
+) {
     let (app, cx) = open(cx);
     connect(&app, cx);
-    assert!(!has(cx, "Button", "Text") && !has(cx, "Group", "demo bar"), "hidden at start");
+    assert!(
+        !has(cx, "Button", "Text") && !has(cx, "Group", "demo bar"),
+        "hidden at start"
+    );
     assert_eq!(painted_bar_buttons(cx), 0);
     type_draft(cx, "abc");
-    cx.simulate_keystrokes("ctrl-alt-b");
-    assert!(!has(cx, "Button", "Text"), "ctrl-alt-b does nothing while hidden");
     cx.simulate_keystrokes("ctrl-alt-d");
-    assert!(has(cx, "Button", "Text") && has(cx, "Group", "demo"), "ctrl-alt-d shows bar and screen");
+    assert!(
+        has(cx, "Button", "Text") && has(cx, "Group", "demo"),
+        "ctrl-alt-d shows bar and screen"
+    );
     assert_eq!(painted_bar_buttons(cx), 3);
     cx.simulate_keystrokes("ctrl-alt-d");
-    assert!(!has(cx, "Button", "Text") && !has(cx, "Group", "demo"), "again hides both");
+    assert!(
+        !has(cx, "Button", "Text") && !has(cx, "Group", "demo"),
+        "again hides both"
+    );
     cx.simulate_keystrokes("ctrl-alt-d escape");
-    assert!(!has(cx, "Button", "Text") && !has(cx, "Group", "demo"), "esc hides both");
+    assert!(
+        !has(cx, "Button", "Text") && !has(cx, "Group", "demo"),
+        "esc hides both"
+    );
     cx.simulate_keystrokes("enter");
-    assert_eq!(*app.sent.borrow(), vec!["abc".to_owned()], "composer kept focus; draft survived");
+    assert_eq!(
+        *app.sent.borrow(),
+        vec!["abc".to_owned()],
+        "composer kept focus; draft survived"
+    );
 }
 
 #[gpui::test]
@@ -901,7 +995,11 @@ fn clicking_text_closes_the_open_demo_and_hides_the_bar_keeping_the_draft(cx: &m
     type_draft(cx, "abc");
     cx.simulate_keystrokes("ctrl-alt-d");
     assert_eq!(open_demo(&app, cx), Some(DemoId::Text));
-    assert!(nodes(cx).iter().any(|n| n.role == "TreeItem" && n.label.starts_with("1 sample.json")));
+    assert!(
+        nodes(cx)
+            .iter()
+            .any(|n| n.role == "TreeItem" && n.label.starts_with("1 sample.json"))
+    );
     click(cx, "Button", "Text");
     assert!(!has(cx, "Group", "demo") && !has(cx, "Button", "Text"));
     cx.simulate_keystrokes("enter");
@@ -924,22 +1022,22 @@ fn two_d_opens_types_remembers_the_last_one_and_3d_does_nothing(cx: &mut TestApp
     click(cx, "Button", "2D");
     assert!(!has(cx, "Group", "demo"), "second click closes");
     cx.simulate_keystrokes("ctrl-alt-d");
-    assert_eq!(open_demo(&app, cx), Some(DemoId::Spring), "last 2D type remembered");
+    assert_eq!(
+        open_demo(&app, cx),
+        Some(DemoId::Spring),
+        "last 2D type remembered"
+    );
     click(cx, "Button", "others");
     assert_eq!(open_demo(&app, cx), Some(DemoId::Others));
     click(cx, "Button", "Text");
     cx.simulate_keystrokes("ctrl-alt-d");
-    assert_eq!(open_demo(&app, cx), Some(DemoId::Text), "one demo open at a time");
-    assert!(!has(cx, "Button", "spring graph"), "types hide when 2D is not active");
-}
-
-#[gpui::test]
-fn the_bar_is_reachable_by_keyboard(cx: &mut TestAppContext) {
-    let (app, cx) = open(cx);
-    connect(&app, cx);
-    type_draft(cx, "abc");
-    cx.simulate_keystrokes("ctrl-alt-d ctrl-alt-b right enter");
-    assert_eq!(open_demo(&app, cx), Some(DemoId::Tree), "2D opens its remembered type (tree)");
-    cx.simulate_keystrokes("ctrl-alt-b escape escape enter");
-    assert_eq!(*app.sent.borrow(), vec!["abc".to_owned()], "esc on the bar returns to the screen, esc closes");
+    assert_eq!(
+        open_demo(&app, cx),
+        Some(DemoId::Text),
+        "one demo open at a time"
+    );
+    assert!(
+        !has(cx, "Button", "spring graph"),
+        "types hide when 2D is not active"
+    );
 }
