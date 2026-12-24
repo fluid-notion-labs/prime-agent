@@ -157,13 +157,6 @@ impl Render for MeridaApp {
                         this.toggle_demo(window, cx);
                         cx.stop_propagation();
                     }
-                    Some(ExperimentalAction::FocusDemoBar) => {
-                        if this.demo_open {
-                            let first = this.demo_bar.focus_handle(cx);
-                            window.focus(&first, cx);
-                        }
-                        cx.stop_propagation();
-                    }
                     None => {}
                 }
             }))

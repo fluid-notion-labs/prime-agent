@@ -22,7 +22,6 @@ const ROW_H: f32 = 20.0;
 
 pub enum ExperimentalAction {
     ToggleTree,
-    FocusDemoBar,
 }
 
 /// PROVISIONAL: ctrl-alt-* is the experimental key area, not decided yet.
@@ -32,7 +31,6 @@ pub fn experimental_key(ks: &Keystroke) -> Option<ExperimentalAction> {
     if m.control && m.alt && !m.shift && !m.platform {
         return match ks.key.as_str() {
             "d" => Some(ExperimentalAction::ToggleTree),
-            "b" => Some(ExperimentalAction::FocusDemoBar),
             _ => None,
         };
     }

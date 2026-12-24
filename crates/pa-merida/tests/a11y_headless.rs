@@ -881,8 +881,6 @@ fn the_bar_is_hidden_until_ctrl_alt_d_which_toggles_bar_and_screen_and_esc_hides
     assert!(!has(cx, "Button", "Text") && !has(cx, "Group", "demo bar"), "hidden at start");
     assert_eq!(painted_bar_buttons(cx), 0);
     type_draft(cx, "abc");
-    cx.simulate_keystrokes("ctrl-alt-b");
-    assert!(!has(cx, "Button", "Text"), "ctrl-alt-b does nothing while hidden");
     cx.simulate_keystrokes("ctrl-alt-d");
     assert!(has(cx, "Button", "Text") && has(cx, "Group", "demo"), "ctrl-alt-d shows bar and screen");
     assert_eq!(painted_bar_buttons(cx), 3);
@@ -933,13 +931,3 @@ fn two_d_opens_types_remembers_the_last_one_and_3d_does_nothing(cx: &mut TestApp
     assert!(!has(cx, "Button", "spring graph"), "types hide when 2D is not active");
 }
 
-#[gpui::test]
-fn the_bar_is_reachable_by_keyboard(cx: &mut TestAppContext) {
-    let (app, cx) = open(cx);
-    connect(&app, cx);
-    type_draft(cx, "abc");
-    cx.simulate_keystrokes("ctrl-alt-d ctrl-alt-b right enter");
-    assert_eq!(open_demo(&app, cx), Some(DemoId::Tree), "2D opens its remembered type (tree)");
-    cx.simulate_keystrokes("ctrl-alt-b escape escape enter");
-    assert_eq!(*app.sent.borrow(), vec!["abc".to_owned()], "esc on the bar returns to the screen, esc closes");
-}
