@@ -8,7 +8,7 @@ use gpui::{div, px, rgb, Context, Entity, Render, Role, Window};
 
 use crate::app_state::{AppMode, AppState};
 
-const STRIP_BG: u32 = 0x10_10_14;
+const STRIP_BG: u32 = crate::theme::BAR;
 const SEGMENT_DIM: u32 = 0x26_26_2e;
 const SEGMENT_ACTIVE: u32 = 0x4a_9a_df;
 
