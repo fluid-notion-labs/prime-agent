@@ -1823,3 +1823,19 @@ fn f1_opens_the_help_while_the_demo_screen_is_open(cx: &mut TestAppContext) {
     press(&app, cx, "f1");
     assert_eq!(app.state.read_with(cx, |s, _| s.mode()), AppMode::Help);
 }
+
+#[gpui::test]
+fn settings_menu_keys_move_and_escape_returns_typing_to_the_composer(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    connect(&app, cx);
+    press(&app, cx, "ctrl-,");
+    assert!(has(cx, "Menu", "settings-menu"), "tree: {:#?}", nodes(cx));
+    for key in ["down", "down", "up", "escape"] {
+        press(&app, cx, key);
+    }
+    assert!(!has(cx, "Menu", "settings-menu"), "tree: {:#?}", nodes(cx));
+    for key in ["h", "i", "enter"] {
+        press(&app, cx, key);
+    }
+    assert_eq!(*app.sent.borrow(), vec!["hi".to_owned()]);
+}
