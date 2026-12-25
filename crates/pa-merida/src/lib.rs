@@ -32,6 +32,7 @@ pub mod sidebar;
 pub mod chart_view;
 pub mod spring_graph;
 pub mod spring_layout;
+pub mod spring_layout_3d;
 pub mod spring_view;
 pub mod status_bar;
 pub mod help_view;
