@@ -5724,6 +5724,7 @@ dependencies = [
  "gpui-unofficial",
  "image",
  "pa-daemon",
+ "pa-md-view",
  "pa-types",
  "run-report",
  "serde",
