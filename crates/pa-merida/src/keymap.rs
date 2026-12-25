@@ -283,6 +283,14 @@ pub const BINDINGS: &[Binding] = &[
     },
 ];
 
+/// What the app receives when the user presses a binding with LEFT Ctrl and
+/// Alt: this machine's OS swaps the two (`ctrl:swap_lalt_lctl`). The swap is
+/// its own inverse.
+#[must_use]
+pub fn swap_ctrl_alt(ctrl: bool, alt: bool) -> (bool, bool) {
+    (alt, ctrl)
+}
+
 /// Look up an action for a key event.  Returns `None` when the key is
 /// not bound.
 #[must_use]
@@ -377,5 +385,14 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn swap_ctrl_alt_exchanges_the_two_modifiers() {
+        assert_eq!(
+            [(false, false), (true, false), (false, true), (true, true)]
+                .map(|(ctrl, alt)| swap_ctrl_alt(ctrl, alt)),
+            [(false, false), (false, true), (true, false), (true, true)]
+        );
     }
 }
