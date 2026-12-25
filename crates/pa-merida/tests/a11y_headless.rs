@@ -1810,3 +1810,16 @@ fn f1_opens_the_help_while_the_settings_menu_is_open(cx: &mut TestAppContext) {
     press(&app, cx, "f1");
     assert_eq!(app.state.read_with(cx, |s, _| s.mode()), AppMode::Help);
 }
+
+#[ignore = "BUG: demo screen swallows inner-circle keys"]
+#[gpui::test]
+fn f1_opens_the_help_while_the_demo_screen_is_open(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    cx.simulate_keystrokes("ctrl-alt-d");
+    assert!(
+        has(cx, "Button", "Text") && has(cx, "Group", "demo"),
+        "ctrl-alt-d shows bar and screen"
+    );
+    press(&app, cx, "f1");
+    assert_eq!(app.state.read_with(cx, |s, _| s.mode()), AppMode::Help);
+}
