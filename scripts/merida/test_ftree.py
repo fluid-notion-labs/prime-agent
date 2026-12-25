@@ -90,51 +90,28 @@ class FtreeTest(unittest.TestCase):
     def test_tree_and_slim_view(self):
         self.maxDiff = None
         tree = self.build()
-        solo = self.repo.git("rev-parse", "feat/solo-one")
-        dep = self.repo.git("rev-parse", "feat/dep-two")
-        stale = self.repo.git("rev-parse", "fix/stale-three")
-        base = self.repo.git("rev-parse", "features/all~1")
-        copy = self.repo.git("rev-parse", "features/all")
         nxt = self.repo.git("rev-parse", "release/next")
         tree["generated"] = "T"
-        common = {
-            "base": {"ref": "release/next", "computed": True},
-            "behind": 2,
-            "pushed": "local-only",
-            "local": True,
-            "depends_declared": False,
-            "overlap_files": [],
-            "merged_next": False,
-            "built": [],
-            "worktree": None,
-            "note": "",
-            "verified": "",
-            "retire": False,
-            "last_commit": "2026-01-01T00:00:00Z",
-        }
-        self.assertEqual(
-            tree["features"],
-            [
-                {**common, "name": "feat/dep-two", "tip": dep, "base": {**common["base"], "sha": base}, "ahead": 2,
-                 "depends_on": ["feat/solo-one"], "depends_declared": True, "depends_actual": "feat/solo-one",
-                 "in_all": {"state": "partial", "patch_id": tree["features"][1]["in_all"]["patch_id"],
-                            "branch_commit": solo, "copy_of": copy}, "status": "todo", "group": "dependent"},
-                {**common, "name": "feat/solo-one", "tip": solo, "base": {**common["base"], "sha": base}, "ahead": 1,
-                 "depends_on": [], "depends_actual": None, "status": "todo", "group": "in features/all",
-                 "in_all": {"state": "copy", "patch_id": tree["features"][1]["in_all"]["patch_id"],
-                            "branch_commit": solo, "copy_of": copy}},
-                {**common, "name": "fix/stale-three", "tip": stale, "base": {**common["base"], "sha": base}, "ahead": 1,
-                 "depends_on": [], "depends_actual": None, "in_all": {"state": "absent"}, "status": "stale",
-                 "group": "stale"},
-            ],
-        )
         self.assertEqual(tree["long_lived"]["release/next"], {"tip": nxt, "built": []})
-        _, slim = ftree.render(tree)
+        full, slim = ftree.render(tree)
+        head = f"computed T tips {tree['hash']}\n"
+        self.assertEqual(
+            full,
+            head + f"release/next  [root]  {nxt[:8]}\n"
+            "├─ feat/solo-one  [todo, in all]  feat: solo\n"
+            "│  └─ feat/dep-two  [todo, in all]  feat: dep\n"
+            "├─ fix/stale-three  [landed (copy)]  fix: stale\n"
+            "├─ features/all  [combined]  2 of 3 open features\n"
+            "└─ release/current  [not created]\n",
+        )
         self.assertEqual(
             slim,
-            f"computed T tips {tree['hash']}\n"
-            "release/next [root]\nfeatures/all [root]\nrelease/current [root] not created\n"
-            "## in features/all\nfeat/solo-one [todo]\n## dependent\nfeat/dep-two [todo]\n## stale\nfix/stale-three [stale]\n",
+            head + f"release/next  [root]  {nxt[:8]}\n"
+            "├─ feat/solo-one  [todo, in all]\n"
+            "│  └─ feat/dep-two  [todo, in all]\n"
+            "├─ fix/stale-three  [landed (copy)]\n"
+            "├─ features/all  [combined]\n"
+            "└─ release/current  [not created]\n",
         )
 
     def test_second_run_makes_no_per_branch_git_calls(self):
@@ -147,7 +124,7 @@ class FtreeTest(unittest.TestCase):
     def test_check_warnings(self):
         for name, setup, expected in [
             ("local-only", lambda: None, ("feat/solo-one", "local-only")),
-            ("stale", lambda: None, ("fix/stale-three", "stale")),
+            ("landed-copy", lambda: None, ("fix/stale-three", "landed-copy")),
             ("name-lint", lambda: self.repo.git("branch", "Bad_Name", "feat/solo-one"), ("Bad_Name", "name-lint")),
             ("not-self-contained", self.add_stacked, ("feat/stacked-four", "not-self-contained")),
             ("undeclared-dep", self.add_overlap, ("feat/overlap-five", "undeclared-dep")),
