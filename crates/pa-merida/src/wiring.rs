@@ -6,6 +6,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+use pa_types::daemon::PromptMode;
 use serde_json::Value;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tracing::debug;
@@ -317,7 +318,7 @@ async fn pump(
                     let ui = ui.clone();
                     tokio::spawn(async move {
                         if let Err(error) =
-                            sender.send_prompt(&session, &format!("[devforge] {notice}"), true).await
+                            sender.send_prompt(&session, &format!("[devforge] {notice}"), true, PromptMode::Chat).await
                         {
                             eprintln!("pa-merida: devforge notice send failed: {error:#}");
                             let _ = ui.send(UiUpdate::Error(format!("send failed: {error:#}")));
@@ -356,7 +357,7 @@ async fn pump(
                     #[cfg(not(debug_assertions))]
                     let queue_if_busy = true;
                     tokio::spawn(async move {
-                        if let Err(error) = sender.send_prompt(&session, &text, queue_if_busy).await {
+                        if let Err(error) = sender.send_prompt(&session, &text, queue_if_busy, PromptMode::Chat).await {
                             eprintln!("pa-merida: send failed: {error:#}");
                             let _ = ui.send(UiUpdate::Error("Message could not be sent".to_owned()));
                         }
@@ -706,11 +707,7 @@ mod tests {
                 },
             ]
         );
-        assert_eq!(
-            busy,
-            vec![false],
-            "agent_end ends the busy state"
-        );
+        assert_eq!(busy, vec![false], "agent_end ends the busy state");
     }
 
     #[tokio::test]
@@ -819,6 +816,28 @@ mod tests {
                 .and_then(Value::as_str),
             Some("followUp")
         );
+    }
+
+    #[tokio::test]
+    async fn send_prompt_carries_idea_mode_and_leaves_chat_wire_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let (socket_path, mut prompts) = serve_scripted(dir.path(), json!({}), vec![], true).await;
+        let (client, _events) = DaemonClient::connect(&socket_path).await.unwrap();
+        client.attach("abc").await.unwrap();
+        for (mode, text) in [(PromptMode::Idea, "idea"), (PromptMode::Chat, "chat")] {
+            client.send_prompt("abc", text, true, mode).await.unwrap();
+        }
+        let mut modes = Vec::new();
+        while modes.len() < 2 {
+            let envelope = tokio::time::timeout(Duration::from_secs(2), prompts.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            if envelope.pointer("/command/type").and_then(Value::as_str) == Some("prompt") {
+                modes.push(envelope.pointer("/command/mode").cloned());
+            }
+        }
+        assert_eq!(modes, vec![Some(json!("idea")), None]);
     }
 
     #[tokio::test]

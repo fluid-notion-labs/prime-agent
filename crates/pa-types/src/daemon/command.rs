@@ -92,6 +92,14 @@ pub enum DaemonSessionLifecycle {
     ClientOwned,
 }
 
+/// How the daemon treats a prompt: ordinary chat or the idea router.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PromptMode {
+    Chat,
+    Idea,
+}
+
 /// `prompt`/`steer`/`follow_up`-family input payload.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -123,6 +131,9 @@ pub struct PromptInput {
     /// a caller-supplied value can never name a live mint.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rlm_notice_nonce: Option<String>,
+    /// Absent means chat; only the idea router sets it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<PromptMode>,
 }
 
 /// Client commands, tagged by `type`. Every variant carries `id` (bare
@@ -1411,6 +1422,21 @@ mod tests {
         rt::<DaemonCommand>(
             r#"{"type":"cancel_prompt_admission","activeSessionId":"s1","admissionId":"a1","cancelOwned":true}"#,
         );
+    }
+
+    #[test]
+    fn prompt_mode_roundtrip_and_absent_key() {
+        rt::<DaemonCommand>(
+            r#"{"type":"prompt","activeSessionId":"s1","message":"m","mode":"idea"}"#,
+        );
+        let plain: DaemonCommand =
+            serde_json::from_str(r#"{"type":"prompt","activeSessionId":"s1","message":"m"}"#)
+                .unwrap();
+        let DaemonCommand::Prompt { input, .. } = &plain else {
+            panic!("expected prompt");
+        };
+        assert_eq!(input.mode, None);
+        assert!(!serde_json::to_string(&plain).unwrap().contains("mode"));
     }
 
     #[test]
