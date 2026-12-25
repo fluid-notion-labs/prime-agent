@@ -1,20 +1,24 @@
 //! Bottom message box: bash/zsh/VSCode-style draft editing (motions,
 //! kills, selection via the system clipboard) and the send seam.
 
-use gpui::prelude::*;
 use gpui::ScrollHandle;
+use gpui::prelude::*;
 use gpui::{
-    div, px, rgb, App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Font, KeyDownEvent,
-    MouseButton, MouseDownEvent, Render, Role, StyledText, TextRun, Window,
+    App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Font, KeyDownEvent, MouseButton,
+    MouseDownEvent, Render, Role, StyledText, TextRun, Window, div, px, rgb,
 };
 
-use crate::app_state::{
-    AppMode, AppState, ConnectionStatus, MessageSink, TranscriptRow, UiUpdate,
-};
-use crate::editing::{line_spans, Draft, Span, SpanKind};
-use crate::keymap::{lookup, Action, KeyTier};
+use crate::app_state::{AppMode, AppState, ConnectionStatus, MessageSink, TranscriptRow, UiUpdate};
+use crate::editing::{Draft, Span, SpanKind, line_spans};
+use crate::keymap::{Action, KeyTier, lookup};
 use crate::model_chooser::ChooserCommit;
 use crate::settings_menu::SettingsMenu;
+
+/// True when the held modifiers still allow typing text: shift is fine
+/// (it produces capitals and symbols), command modifiers are not.
+fn types_text(modifiers: &gpui::Modifiers) -> bool {
+    !(modifiers.control || modifiers.alt || modifiers.platform || modifiers.function)
+}
 
 /// Palette: dark surfaces, dim placeholder, selection and caret accents.
 const BG: u32 = 0x16_16_1b;
@@ -61,7 +65,10 @@ impl Composer {
         if text.is_empty() {
             return;
         }
-        if !matches!(self.state.read(cx).status(), ConnectionStatus::Connected { .. }) {
+        if !matches!(
+            self.state.read(cx).status(),
+            ConnectionStatus::Connected { .. }
+        ) {
             self.state.update(cx, |state, _| {
                 state.apply_update(
                     UiUpdate::Error("Not connected to a session yet; message not sent.".to_owned()),
@@ -128,7 +135,8 @@ impl Composer {
                         }
                         Action::ToggleModelChooser => {
                             let opened = self.state.update(cx, |state, _| {
-                                state.toggle_model_chooser() && state.mode() == AppMode::ModelChooser
+                                state.toggle_model_chooser()
+                                    && state.mode() == AppMode::ModelChooser
                             });
                             if opened {
                                 self.sink.request_models();
@@ -176,7 +184,7 @@ impl Composer {
                     }
                     _ => {
                         // Type-to-filter: append printable chars.
-                        if !modifiers.modified() {
+                        if types_text(modifiers) {
                             if let Some(ch) = keystroke.key_char.as_ref() {
                                 self.state.update(cx, |state, _| {
                                     state.picker_push_char(ch);
@@ -190,7 +198,7 @@ impl Composer {
             // ── model-chooser key routing ────────────────────────────────────────
             // Only the arrow keys move: letters (j, k included) are search text.
             _ if self.state.read(cx).mode() == AppMode::ModelChooser => {
-                if modifiers.modified() {
+                if !types_text(modifiers) {
                     return;
                 }
                 match key {
@@ -210,7 +218,8 @@ impl Composer {
                         }
                     }
                     "backspace" => {
-                        self.state.update(cx, |state, _| state.chooser_mut().backspace());
+                        self.state
+                            .update(cx, |state, _| state.chooser_mut().backspace());
                     }
                     "up" => {
                         self.state
@@ -526,11 +535,9 @@ impl Render for Composer {
                     )
                 })
                 .when(!empty, |field| {
-                    field.children(
-                        lines.iter().enumerate().map(|(index, line)| {
-                            self.line_element(index, offsets[index], line, &font, focused)
-                        }),
-                    )
+                    field.children(lines.iter().enumerate().map(|(index, line)| {
+                        self.line_element(index, offsets[index], line, &font, focused)
+                    }))
                 }),
         )
     }
@@ -554,5 +561,31 @@ mod tests {
         let spans = block_caret(line_spans("", 0, 0, Some(0)));
         assert_eq!(spans.len(), 1);
         assert_eq!(spans[0].text, " ");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::types_text;
+    use gpui::Modifiers;
+
+    #[test]
+    fn shift_still_types_but_command_modifiers_do_not() {
+        let shift = Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        };
+        let ctrl = Modifiers {
+            control: true,
+            ..Modifiers::default()
+        };
+        assert_eq!(
+            [
+                types_text(&Modifiers::default()),
+                types_text(&shift),
+                types_text(&ctrl)
+            ],
+            [true, true, false]
+        );
     }
 }
