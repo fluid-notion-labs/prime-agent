@@ -14,8 +14,8 @@ DLOG=$ROOT/daemon.log; MLOG=$ROOT/merida.log
 LIVE_AGENT=$HOME/.prime/agent
 alive(){ [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
 # scrub inherited prime-agent env so nothing points at the live daemon or agent dir
-clean_env(){ for v in $(env | grep -o '^PRIME_AGENT[A-Z_]*'); do unset "$v"; done; }
-newest(){ ls -t /mnt/data/releases/cfg/*/pa-merida 2>/dev/null | head -1; }
+clean_env(){ for v in $(env | grep -o '^\(PRIME_AGENT\|PI_\)[A-Z_]*'); do unset "$v"; done; }
+newest(){ ls -t /mnt/data/releases/prime-agent/*/pa-merida 2>/dev/null | head -1; }
 case "${1:-status}" in
 up)
   MODE=lite; shift
@@ -47,7 +47,7 @@ EOF
   if alive $ROOT/merida.pid; then echo "merida already up pid $(cat $ROOT/merida.pid)"; else
     echo "$BIN" > $ROOT/binary; : > "$MLOG"
     cd "$ROOT"; export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
-    env -u PRIME_AGENT_INTERNAL_DAEMON_WORKER_SCRIPT setsid nohup "$BIN" --daemon-socket "$SOCK" </dev/null >>"$MLOG" 2>&1 &
+    env -u PRIME_AGENT_INTERNAL_DAEMON_WORKER_SCRIPT ${DAEMON_HOME:+HOME=$DAEMON_HOME} setsid nohup "$BIN" --daemon-socket "$SOCK" </dev/null >>"$MLOG" 2>&1 &
     echo $! > $ROOT/merida.pid; sleep 3
     alive $ROOT/merida.pid || { echo "merida died; see $MLOG"; tail -5 "$MLOG"; exit 1; }
   fi
@@ -68,7 +68,7 @@ sway-up)
   export XDG_RUNTIME_DIR=$ROOT/run
   WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 setsid nohup sway -c $ROOT/sway.conf </dev/null >$ROOT/sway.log 2>&1 &
   echo $! > $ROOT/sway.pid; sleep 3
-  WAYLAND_DISPLAY=wayland-1 setsid nohup "$BIN" --daemon-socket "$SOCK" </dev/null >"$MLOG" 2>&1 &
+  HOME=$ROOT/home WAYLAND_DISPLAY=wayland-1 setsid nohup "$BIN" --daemon-socket "$SOCK" </dev/null >"$MLOG" 2>&1 &
   echo $! > $ROOT/merida.pid; echo "$BIN" > $ROOT/binary; sleep 5
   echo "sway env: export XDG_RUNTIME_DIR=$ROOT/run WAYLAND_DISPLAY=wayland-1 (then wtype / grim)"; "$0" status ;;
 sway-stop)
