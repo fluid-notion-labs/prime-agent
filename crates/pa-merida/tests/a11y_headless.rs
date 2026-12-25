@@ -16,6 +16,7 @@ use pa_merida::build_info::BuildInfo;
 use pa_merida::composer::Composer;
 use pa_merida::current_model::CurrentModel;
 use pa_merida::demos::DemoId;
+use pa_merida::keymap::{swap_ctrl_alt, Action, Binding, KeyTier, BINDINGS};
 use pa_merida::dev_relay::{
     dispatch_actions, relay_action_to_request, KeyAction, RelayAction, RelayActionKind,
 };
@@ -1663,4 +1664,80 @@ fn devforge_stop_queues_stop_all_and_a_new_snapshot_replaces_states(cx: &mut Tes
     feed(&forge, cx, DevforgeEvent::Connected(snapshot("idle")));
     let card = find(&nodes(cx), "Group", "service build").expect("card node");
     assert_eq!(card.description, "idle");
+}
+
+// ---- keymap: every binding through the real keys ----
+
+/// The gpui keystroke text for a binding. `swapped` = what the app receives
+/// when the user presses the binding with LEFT Ctrl/Alt on this keyboard.
+fn keystroke_text(b: &Binding, swapped: bool) -> String {
+    let (ctrl, alt) = if swapped {
+        swap_ctrl_alt(b.ctrl, b.alt)
+    } else {
+        (b.ctrl, b.alt)
+    };
+    let mut parts = Vec::new();
+    if ctrl {
+        parts.push("ctrl");
+    }
+    if alt {
+        parts.push("alt");
+    }
+    if b.shift {
+        parts.push("shift");
+    }
+    parts.push(b.key);
+    parts.join("-")
+}
+
+/// The mode an inner-circle action opens from Chat. `None` for actions that
+/// are not mode switches.
+fn mode_from_chat(action: Action) -> Option<AppMode> {
+    match action {
+        Action::ToggleTasklist => Some(AppMode::Tasklist),
+        Action::TogglePalette => Some(AppMode::ViewPicker),
+        Action::ToggleModelChooser => Some(AppMode::ModelChooser),
+        Action::ToggleSessionTree | Action::NextFacet => Some(AppMode::SessionTree),
+        Action::ToggleSynopsis | Action::PrevFacet => Some(AppMode::Synopsis),
+        Action::ToggleHelp => Some(AppMode::Help),
+        Action::ExitMode
+        | Action::MoveDown
+        | Action::MoveUp
+        | Action::ToggleExpand
+        | Action::Send
+        | Action::ToggleSettings => None,
+    }
+}
+
+/// Presses every inner-circle binding from Chat, in the given form, and
+/// returns one line per binding that did not reach its mode.
+fn wrong_inner_circle_keys(app: &App, cx: &mut VisualTestContext, swapped: bool) -> Vec<String> {
+    let mut wrong = Vec::new();
+    for b in BINDINGS.iter().filter(|b| b.tier == KeyTier::InnerCircle) {
+        let Some(expected) = mode_from_chat(b.action) else {
+            wrong.push(format!("{:?} is inner-circle but not a mode switch", b.action));
+            continue;
+        };
+        let text = keystroke_text(b, swapped);
+        press(app, cx, &text);
+        let got = app.state.read_with(cx, |s, _| s.mode());
+        if got != expected {
+            wrong.push(format!("{text}: expected {expected:?}, got {got:?}"));
+        }
+        press(app, cx, "escape");
+        let back = app.state.read_with(cx, |s, _| s.mode());
+        if back != AppMode::Chat {
+            wrong.push(format!("{text}: escape left {back:?}"));
+        }
+    }
+    wrong
+}
+
+#[gpui::test]
+fn left_hand_swapped_keys_reach_the_same_modes_as_the_table_form(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    assert_eq!(
+        wrong_inner_circle_keys(&app, cx, true),
+        Vec::<String>::new()
+    );
 }
