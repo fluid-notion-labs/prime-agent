@@ -22,7 +22,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-SCHEMA = 1
+SCHEMA = 2
 NEXT = "release/next"
 ALL = "features/all"
 CURRENT = "release/current"
