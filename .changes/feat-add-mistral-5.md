@@ -1,0 +1,1 @@
+- Added Mistral 5 Flash and Mistral 5 Nano to the `mistral` provider model list.
