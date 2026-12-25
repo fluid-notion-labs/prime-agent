@@ -122,7 +122,9 @@ fn xdg_data_home() -> PathBuf {
             return PathBuf::from(dir);
         }
     }
-    home_dir().join(".local/share")
+    pa_types::platform::home_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(".local/share")
 }
 
 pub(crate) fn resolve_bundled_skills_dir(
