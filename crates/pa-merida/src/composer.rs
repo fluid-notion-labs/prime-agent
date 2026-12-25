@@ -224,7 +224,7 @@ impl Composer {
             // ── model-chooser key routing ────────────────────────────────────────
             // Only the arrow keys move: letters (j, k included) are search text.
             _ if self.state.read(cx).mode() == AppMode::ModelChooser => {
-                if modifiers.modified() {
+                if !types_text(modifiers) {
                     return;
                 }
                 match key {
@@ -647,6 +647,32 @@ mod tests {
         assert_eq!(spans.len(), 1);
         assert_eq!(spans[0].text, " ");
     }
+
+    #[test]
+    fn shift_still_types_but_command_modifiers_do_not() {
+        let shift = Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        };
+        let ctrl = Modifiers {
+            control: true,
+            ..Modifiers::default()
+        };
+        assert_eq!(
+            [
+                types_text(&Modifiers::default()),
+                types_text(&shift),
+                types_text(&ctrl)
+            ],
+            [true, true, false]
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::types_text;
+    use gpui::Modifiers;
 
     #[test]
     fn shift_still_types_but_command_modifiers_do_not() {
