@@ -1839,3 +1839,10 @@ fn settings_menu_keys_move_and_escape_returns_typing_to_the_composer(cx: &mut Te
     }
     assert_eq!(*app.sent.borrow(), vec!["hi".to_owned()]);
 }
+
+#[gpui::test]
+fn left_hand_ctrl_comma_opens_the_settings_menu(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    press(&app, cx, "alt-,");
+    assert!(has(cx, "Menu", "settings-menu"), "tree: {:#?}", nodes(cx));
+}

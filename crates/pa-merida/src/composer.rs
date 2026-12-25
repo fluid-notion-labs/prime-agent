@@ -336,7 +336,7 @@ impl Composer {
                 && !matches!(key, "escape" | "pageup" | "pagedown") => {}
             // ── normal chat key routing ───────────────────────────────────────────
             // gap-5: ctrl-, opens/closes the settings menu (Other tier; standard shortcut)
-            "," if ctrl => {
+            "," if ctrl || alt => {
                 let was_open = self.settings.read(cx).is_open();
                 let settings_focus = self.settings.read(cx).menu_focus();
                 self.settings.update(cx, |s, cx| {
