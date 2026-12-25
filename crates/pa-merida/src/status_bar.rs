@@ -1,7 +1,7 @@
 //! Top thin bar: connection state indicator and daemon socket path.
 
 use gpui::prelude::*;
-use gpui::{div, px, relative, rgb, Context, Entity, Render, Role, Window};
+use gpui::{div, px, relative, rgb, Context, Entity, EventEmitter, Render, Role, Window};
 
 use crate::app_state::{AppState, ConnectionStatus};
 use crate::current_model::CurrentModel;
@@ -33,10 +33,15 @@ fn status_label(status: &ConnectionStatus) -> &'static str {
     }
 }
 
+/// Emitted when the model title is clicked; the app routes it to the composer, which owns the model request seam.
+pub struct ModelTitleClicked;
+
 /// Thin top bar rendering the connection state and the socket path.
 pub struct StatusBar {
     state: Entity<AppState>,
 }
+
+impl EventEmitter<ModelTitleClicked> for StatusBar {}
 
 impl StatusBar {
     /// New bar reading the shared state entity.
@@ -99,9 +104,14 @@ impl Render for StatusBar {
             left_children.push(
                 div()
                     .id("model-label")
-                    .role(Role::Label)
+                    .role(Role::Button)
                     .aria_label(format!("Model: {model_label}"))
                     .text_color(rgb(TEXT))
+                    .cursor_pointer()
+                    .hover(|style| style.text_color(rgb(TEXT_DIM)))
+                    .on_click(cx.listener(|_, _: &gpui::ClickEvent, _, cx| {
+                        cx.emit(ModelTitleClicked);
+                    }))
                     .child(model_label)
                     .into_any_element(),
             );
