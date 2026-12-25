@@ -22,7 +22,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-SCHEMA = 2
+SCHEMA = 3
 NEXT = "release/next"
 ALL = "features/all"
 CURRENT = "release/current"
@@ -32,7 +32,8 @@ DEFAULT_UPSTREAM = ["port/*", "sebastian/*", "security*", "integ/upstream-*"]
 NAME_RE = re.compile(r"^(feat|fix|test|docs|chore|refactor|perf)/[a-z0-9]+(-[a-z0-9]+)*$")
 SNAPSHOT_RE = re.compile(r"^features-all-[a-z0-9]+(-[a-z0-9]+)*$")
 OVERLAP_IGNORED = ("Cargo.lock", ".changes/")
-GROUPS = ["in features/all", "solo", "dependent", "in-flight", "stale", "other"]
+STALE_DAYS = 14
+PICKED_RE = re.compile(r"\(cherry picked from commit ([0-9a-f]{40})\)")
 TRAILER_RE = re.compile(r"^depends-on:\s*(\S+)\s*$", re.IGNORECASE | re.MULTILINE)
 
 GIT_CALLS: list[tuple[str, ...]] = []
@@ -115,7 +116,7 @@ def load_notes(path):
     }
 
 
-def branch_facts(repo, name, tip, origin_tip, next_tip, all_tip):
+def branch_facts(repo, name, tip, origin_tip, next_tip, all_tip, picked):
     """Everything git can say about one branch. Pure function of the four tips."""
 
     def g(*args, **kw):
@@ -131,7 +132,9 @@ def branch_facts(repo, name, tip, origin_tip, next_tip, all_tip):
         trailers.extend([sha, dep] for dep in TRAILER_RE.findall(body))
     files = sorted(set(g("log", "--format=", "--name-only", f"{NEXT}..{tip}").split()))
     next_cherry = [line.split()[0] for line in g("cherry", NEXT, tip).splitlines() if line.strip()]
-    stale = bool(next_cherry) and all(sign == "-" for sign in next_cherry)
+    landed = bool(commits) and (
+        all(sign == "-" for sign in next_cherry) or all(sha in picked for sha in commits)
+    )
     all_lines = [line.split() for line in g("cherry", "-v", ALL, tip).splitlines() if line.strip()]
     signs = {line[0] for line in all_lines}
     if ahead == 0:
@@ -165,11 +168,18 @@ def branch_facts(repo, name, tip, origin_tip, next_tip, all_tip):
         "commits": commits,
         "trailers": trailers,
         "files": files,
-        "stale": stale,
+        "landed": landed,
+        "subject": g("log", "-1", "--format=%s", tip).strip(),
         "in_all": in_all,
         "pushed": pushed,
         "last_commit": g("log", "-1", "--format=%cI", tip).strip(),
     }
+
+
+def picked_shas(repo):
+    """Shas named by `(cherry picked from commit ...)` trailers on release/next."""
+    log = git(repo, "log", "--format=%B", "--grep=cherry picked from commit", NEXT)
+    return set(PICKED_RE.findall(log))
 
 
 def copy_shas(repo):
@@ -197,6 +207,7 @@ def collect_facts(repo, local, origin, upstream_patterns, cache, use_cache):
     facts = {}
     per_branch = cache.get("branches", {}) if use_cache else {}
     fresh = {}
+    picked = None
     for name in names:
         if name in LONG_LIVED or SNAPSHOT_RE.match(name) or any(fnmatch.fnmatch(name, p) for p in upstream_patterns):
             continue
@@ -206,7 +217,8 @@ def collect_facts(repo, local, origin, upstream_patterns, cache, use_cache):
         if entry and entry["key"] == key:
             facts[name] = entry["facts"]
         else:
-            facts[name] = branch_facts(repo, name, tip, origin.get(name), next_tip, all_tip)
+            picked = picked if picked is not None else picked_shas(repo)
+            facts[name] = branch_facts(repo, name, tip, origin.get(name), next_tip, all_tip, picked)
         fresh[name] = {"key": key, "facts": facts[name]}
     return facts, fresh
 
@@ -235,7 +247,7 @@ def resolve_dependencies(facts):
 def overlaps(facts):
     """Pairs of unrelated branches whose own commits touch the same files."""
     pairs = {}
-    names = sorted(n for n, f in facts.items() if f["ahead"] > 0 and not f["stale"])
+    names = sorted(n for n, f in facts.items() if f["ahead"] > 0 and not f["landed"])
     for i, a in enumerate(names):
         for b in names[i + 1:]:
             fa, fb = facts[a], facts[b]
@@ -315,14 +327,16 @@ def assemble(repo, notes, local, origin, facts, pairs, worktrees, drop_list, key
             status = "merged"
         elif retire:
             status = "retired"
-        elif f["stale"]:
-            status = "stale"
+        elif f["landed"]:
+            status = "landed (copy)"
         elif note.get("verified"):
             status = "verified"
         elif built:
             status = "built"
         elif f["pushed"] in ("same", "ahead"):
             status = "pushed"
+        elif stale_age(f, tree):
+            status = "stale"
         else:
             status = "todo"
         overlap = sorted({x for (a, b), files in pairs.items() if name in (a, b) for x in files})
@@ -345,6 +359,8 @@ def assemble(repo, notes, local, origin, facts, pairs, worktrees, drop_list, key
                 "worktree": {"path": tree["path"], "dirty": tree["dirty"]} if tree else None,
                 "status": status,
                 "note": note.get("note", ""),
+                "desc": note.get("desc") or f["subject"],
+                "after": note.get("depends", ""),
                 "verified": note.get("verified", ""),
                 "retire": retire,
                 "last_commit": f["last_commit"],
@@ -381,16 +397,25 @@ def assemble(repo, notes, local, origin, facts, pairs, worktrees, drop_list, key
         "main_alias": MAIN if local.get(MAIN) and local.get(MAIN) == local.get(NEXT) else None,
         "snapshots": sorted(n for n in local.keys() | origin.keys() if SNAPSHOT_RE.match(n)),
         "upstream_owned": upstream_names,
+        "quarantine_tags": len((git(repo, "tag", "--list", "quarantine/*") or "").split()),
         "features": features,
         "warnings": warnings,
     }
 
 
+def stale_age(f, tree):
+    """True stale: unmerged, no copy in release/next or features/all, no live worktree, quiet for STALE_DAYS."""
+    if tree or f["in_all"]["state"] != "absent":
+        return False
+    last = datetime.datetime.fromisoformat(f["last_commit"])
+    return datetime.datetime.now(datetime.timezone.utc) - last > datetime.timedelta(days=STALE_DAYS)
+
+
 def group_of(f, merged, retire, tree, declared, actual):
     if merged or retire:
         return "other"
-    if f["stale"]:
-        return "stale"
+    if f["landed"]:
+        return "landed"
     state = f["in_all"]["state"]
     if state in ("copy", "ancestor"):
         return "in features/all"
@@ -416,8 +441,8 @@ def feature_warnings(feat, f, pairs, facts):
         warn("local-only", "not on origin")
     if feat["worktree"] and feat["worktree"]["dirty"]:
         warn("dirty", f"dirty worktree {feat['worktree']['path']}")
-    if f["stale"] and not feat["retire"]:
-        warn("stale", "all own commits are patch-equal to release/next; retire it in the notes")
+    if f["landed"] and not feat["retire"]:
+        warn("landed-copy", "all own commits landed in release/next as copies; retire it in the notes")
     if f["depends_actual"] and not f["depends_on"] and not done:
         warn("not-self-contained", f"stacks on {f['depends_actual']} without a depends-on trailer")
     if not f["depends_on"] and not done:
@@ -429,60 +454,59 @@ def feature_warnings(feat, f, pairs, facts):
 
 
 def render(tree):
-    """Return (ftree.md, ftree-slim.md) text."""
+    """Return (ftree.md, ftree-slim.md): one indented tree rooted at release/next."""
     head = f"computed {tree['generated']} tips {tree['hash']}"
-    full, slim = [head], [head]
+    shown = [f for f in tree["features"] if f["status"] != "merged"]
+    merged = len(tree["features"]) - len(shown)
+    names = {f["name"] for f in shown}
+    children = {None: []}
+    for feat in shown:
+        parent = next((d for d in [feat["after"], *feat["depends_on"], feat["depends_actual"]] if d in names), None)
+        children.setdefault(parent, []).append(feat)
     ll = tree["long_lived"]
-    for ref in (NEXT, ALL, CURRENT):
-        entry = ll[ref]
-        if entry:
-            alias = f" (= {MAIN})" if ref == NEXT and tree["main_alias"] else ""
-            built = f" built: {', '.join(entry['built'])}" if entry["built"] else ""
-            full.append(f"{ref}{alias} [root] {entry['tip'][:8]} -{built or ' tip'}")
-            slim.append(f"{ref} [root]")
-        else:
-            full.append(f"{ref} [root] not created")
-            slim.append(f"{ref} [root] not created")
-    if tree["snapshots"]:
-        full.append(f"snapshots: {', '.join(tree['snapshots'])}")
-    by_name = {f["name"]: f for f in tree["features"]}
-    for group in GROUPS:
-        members = [f for f in tree["features"] if f["group"] == group]
-        if not members:
-            continue
-        full.append(f"## {group} ({len(members)})")
-        slim.append(f"## {group}")
-        for feat, depth in ordered(members, by_name):
-            needs = list(feat["depends_on"])
-            if feat["depends_actual"] and feat["depends_actual"] not in needs:
-                needs.append(f"{feat['depends_actual']}?")
-            needs_text = f" (needs: {', '.join(needs)})" if needs else ""
-            pad = "  " * depth
-            ref = f"{feat['tip'][:8]} +{feat['ahead']}/-{feat['behind']} {feat['pushed']}"
-            note = f" - {feat['note']}" if feat["note"] else ""
-            full.append(f"{pad}{feat['name']} [{feat['status']}]{needs_text} {ref}{note}")
-            slim.append(f"{pad}{feat['name']} [{feat['status']}]")
-    if tree["upstream_owned"]:
-        full.append(f"upstream-owned: {len(tree['upstream_owned'])} branches collapsed ({', '.join(tree['upstream_owned'][:3])} ...)")
-        slim.append(f"upstream-owned: {len(tree['upstream_owned'])}")
+    in_all = [f for f in shown if f["in_all"]["state"] in ("copy", "ancestor", "partial")]
+    alias = f" (= {MAIN})" if tree["main_alias"] else ""
+
+    def label(feat, with_desc):
+        tag = feat["status"] + (", in all" if feat in in_all else "")
+        return f"{feat['name']}  [{tag}]" + (f"  {feat['desc']}" if with_desc else "")
+
+    def lines(with_desc):
+        root = f"{NEXT}{alias}  [root]" + (f"  {ll[NEXT]['tip'][:8]}" if ll[NEXT] else "")
+        tail = [
+            f"{ALL}  [combined]" + (f"  {len(in_all)} of {len(shown)} open features" if with_desc else ""),
+            f"{CURRENT}  [{'root' if ll[CURRENT] else 'not created'}]",
+        ]
+        if merged:
+            tail.append(f"merged into {NEXT}: {merged} branches")
+        out = [root]
+
+        def walk(feats, prefix, last_group):
+            for k, feat in enumerate(feats):
+                last = last_group and k == len(feats) - 1
+                out.append(f"{prefix}{'└─' if last else '├─'} {label(feat, with_desc)}")
+                walk(children.get(feat["name"], []), prefix + ("   " if last else "│  "), True)
+
+        top = children[None]
+        walk(top, "", False)
+        for k, text in enumerate(tail):
+            out.append(f"{'└─' if k == len(tail) - 1 else '├─'} {text}")
+        return out
+
+    def extras(with_desc):
+        out = []
+        if tree["snapshots"]:
+            out.append(f"snapshots: {', '.join(tree['snapshots'])}" if with_desc else f"snapshots: {len(tree['snapshots'])}")
+        if tree["quarantine_tags"]:
+            out.append(f"quarantine/*: {tree['quarantine_tags']} tags")
+        if tree["upstream_owned"]:
+            first = f" ({', '.join(tree['upstream_owned'][:3])} ...)" if with_desc else ""
+            out.append(f"upstream-owned: {len(tree['upstream_owned'])} branches collapsed{first}")
+        return out
+
+    full = [head, *lines(True), *extras(True)]
+    slim = [head, *lines(False), *extras(False)]
     return "\n".join(full) + "\n", "\n".join(slim) + "\n"
-
-
-def ordered(members, by_name):
-    names = {f["name"] for f in members}
-    parent_of = {f["name"]: next((d for d in [*f["depends_on"], f["depends_actual"]] if d in names), None) for f in members}
-    out = []
-
-    def walk(feat, depth):
-        out.append((feat, depth))
-        for child in members:
-            if parent_of[child["name"]] == feat["name"]:
-                walk(child, depth + 1)
-
-    for feat in members:
-        if parent_of[feat["name"]] is None:
-            walk(feat, 0)
-    return out
 
 
 def main(argv=None):

@@ -1,5 +1,5 @@
 # Judgment notes for scripts/merida/ftree.py. Git supplies the facts; this file supplies what git cannot know.
-# Per branch: note (one line), retire = true (done, hide the stale warning), verified = "command -> result", group (override).
+# Per branch: desc (the feature in 3-8 plain words; falls back to the newest commit subject), depends (parent branch in the tree), note (one line), retire = true (done, hide the stale warning), verified = "command -> result", group (override).
 # A note that names a branch that no longer exists is reported as a note-orphan.
 
 [settings]
@@ -9,3 +9,111 @@ upstream = ["port/*", "sebastian/*", "security*", "integ/upstream-*"]
 # [branches."feat/example"]
 # note = "what it is, one line"
 # verified = "make check -> pass"
+
+[branches."feat/chat-or-idea-prompt-mode"]
+desc = "prompt mode: chat or idea, wire roundtrip"
+
+[branches."feat/dev-scripts"]
+desc = "release cut and stamp scripts moved to merida"
+
+[branches."feat/f1-help"]
+desc = "F1 help view in merida"
+
+[branches."feat/ftree-generator"]
+desc = "computes this features tree from git"
+
+[branches."feat/ftree-tree-view"]
+desc = "ftree prints a real tree with feature text"
+
+[branches."feat/merida-caret-settings"]
+desc = "thinner empty-field caret bar"
+
+[branches."feat/merida-demo-all"]
+desc = "demo screen: all views in one demo"
+
+[branches."feat/merida-demo-bar"]
+desc = "demo bar for picking a demo view"
+
+[branches."feat/merida-demo-polish"]
+desc = "shift letters in chooser and view picker"
+
+[branches."feat/merida-demo-reorg"]
+desc = "demo reorg, drop ctrl-alt-b bar focus"
+
+[branches."feat/merida-devforge-a11y"]
+desc = "devforge panel lifecycle a11y tests"
+
+[branches."feat/merida-diagram-view"]
+desc = "2D diagram view module"
+
+[branches."feat/merida-md-view"]
+desc = "markdown view a11y tests"
+
+[branches."feat/merida-md-viewer"]
+desc = "--md flag opens the markdown viewer"
+
+[branches."feat/merida-model-title-button"]
+desc = "status bar model title opens chooser"
+
+[branches."feat/merida-run-capture"]
+desc = "run capture, image dev-dependency lock"
+
+[branches."feat/merida-session-facets"]
+desc = "session tree, synopsis, facet strip spike"
+
+[branches."feat/merida-spring-view"]
+desc = "spring graph view"
+
+[branches."feat/merida-tree-model"]
+desc = "renderer-neutral tree model, key nav"
+
+[branches."feat/merida-tree-view"]
+desc = "tree view, home selects root row"
+
+[branches."feat/merida-treemap"]
+desc = "treemap view with weighted layout"
+
+[branches."feat/merida-view-surface"]
+desc = "view surface: texture cache, pan/zoom"
+
+[branches."feat/mistral-5-reasoning"]
+desc = "Mistral 5 Flash and Nano models"
+
+[branches."feat/run-release-on-next"]
+desc = "run-release lists drops by date"
+
+[branches."feat/run-report-crate"]
+desc = "run.json writer crate with golden test"
+
+[branches."fix/merida-chooser-shift-letters"]
+desc = "shift letters in model chooser and picker"
+
+[branches."fix/merida-menu-keys-focus"]
+desc = "menu keys keep focus, keymap wrapped"
+
+[branches."fix/merida-modals-keep-top-bar"]
+desc = "modals leave the top bar visible"
+
+[branches."fix/merida-shift-letters"]
+desc = "shift letters in composer and picker"
+
+[branches."fix/upstream-security-hang-fixes"]
+desc = "compact long sessions before model request"
+
+[branches."land/ftree-hmac"]
+desc = "ftree landing stack with hmac change"
+
+[branches."land/ftree-only"]
+desc = "ftree landing stack, ftree only"
+
+[branches."land/ftree-security"]
+desc = "ftree landing stack with security fixes"
+
+[branches."list"]
+desc = "merged: duplicate test module drop"
+
+[branches."test/merida-demo-shots"]
+desc = "demo capture follows sample-at-root data"
+
+[branches."test/merida-run-capture"]
+desc = "run capture test, image dev-dependency"
