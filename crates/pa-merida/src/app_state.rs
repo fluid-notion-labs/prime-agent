@@ -52,6 +52,8 @@ pub enum AppMode {
     SessionTree,
     /// Full-screen synopsis facet (ctrl-shift-Y).
     Synopsis,
+    /// Help overlay listing the keymap (F1).
+    Help,
 }
 
 impl AppMode {
@@ -220,6 +222,7 @@ impl EarlyQueue {
             Some(AppMode::ModelChooser) => Some("loading, model chooser queued"),
             Some(AppMode::SessionTree) => Some("loading, session tree queued"),
             Some(AppMode::Synopsis) => Some("loading, synopsis queued"),
+            Some(AppMode::Help) => Some("loading, help queued"),
             Some(AppMode::Chat) | None => None,
         }
     }
@@ -417,7 +420,8 @@ impl AppState {
             AppMode::ViewPicker
             | AppMode::ModelChooser
             | AppMode::SessionTree
-            | AppMode::Synopsis => self.mode,
+            | AppMode::Synopsis
+            | AppMode::Help => self.mode,
         };
         true
     }
@@ -434,7 +438,7 @@ impl AppState {
         match self.mode {
             AppMode::SessionTree => self.mode = AppMode::Chat,
             AppMode::Chat | AppMode::Synopsis => self.mode = AppMode::SessionTree,
-            AppMode::Tasklist | AppMode::ViewPicker | AppMode::ModelChooser => {}
+            AppMode::Tasklist | AppMode::ViewPicker | AppMode::ModelChooser | AppMode::Help => {}
         }
         true
     }
@@ -451,9 +455,34 @@ impl AppState {
         match self.mode {
             AppMode::Synopsis => self.mode = AppMode::Chat,
             AppMode::Chat | AppMode::SessionTree => self.mode = AppMode::Synopsis,
-            AppMode::Tasklist | AppMode::ViewPicker | AppMode::ModelChooser => {}
+            AppMode::Tasklist | AppMode::ViewPicker | AppMode::ModelChooser | AppMode::Help => {}
         }
         true
+    }
+
+    /// Toggle the help overlay (F1). Opens from Chat, closes back to Chat;
+    /// before the UI is ready the press is queued. Returns `true` when the
+    /// mode changed.
+    pub fn toggle_help(&mut self) -> bool {
+        match self.mode {
+            AppMode::Help => {
+                self.mode = AppMode::Chat;
+                true
+            }
+            AppMode::Chat => {
+                if !self.ui_ready {
+                    self.early_queue.enqueue(AppMode::Help);
+                    return false;
+                }
+                self.mode = AppMode::Help;
+                true
+            }
+            AppMode::Tasklist
+            | AppMode::ViewPicker
+            | AppMode::ModelChooser
+            | AppMode::SessionTree
+            | AppMode::Synopsis => false,
+        }
     }
 
     /// Cycle between facets (ctrl-shift-left = prev, ctrl-shift-right =
@@ -597,7 +626,8 @@ impl AppState {
             AppMode::Tasklist
             | AppMode::ModelChooser
             | AppMode::SessionTree
-            | AppMode::Synopsis => false,
+            | AppMode::Synopsis
+            | AppMode::Help => false,
         }
     }
 
@@ -619,9 +649,11 @@ impl AppState {
                 self.mode = AppMode::ModelChooser;
                 true
             }
-            AppMode::Tasklist | AppMode::ViewPicker | AppMode::SessionTree | AppMode::Synopsis => {
-                false
-            }
+            AppMode::Tasklist
+            | AppMode::ViewPicker
+            | AppMode::SessionTree
+            | AppMode::Synopsis
+            | AppMode::Help => false,
         }
     }
 

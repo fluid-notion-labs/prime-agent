@@ -159,6 +159,12 @@ impl Composer {
                             });
                             cx.notify();
                         }
+                        Action::ToggleHelp => {
+                            self.state.update(cx, |state, _| {
+                                state.toggle_help();
+                            });
+                            cx.notify();
+                        }
                         Action::PrevFacet => {
                             self.state.update(cx, |state, _| {
                                 state.cycle_facet(-1);
@@ -326,7 +332,7 @@ impl Composer {
             },
             // Tasklist keeps the composer focused but hidden: its draft must not
             // move or change. Esc (exit) and page scrolling stay live below.
-            _ if self.state.read(cx).mode() == AppMode::Tasklist
+            _ if matches!(self.state.read(cx).mode(), AppMode::Tasklist | AppMode::Help)
                 && !matches!(key, "escape" | "pageup" | "pagedown") => {}
             // ── normal chat key routing ───────────────────────────────────────────
             // gap-5: ctrl-, opens/closes the settings menu (Other tier; standard shortcut)

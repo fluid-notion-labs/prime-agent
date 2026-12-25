@@ -1382,6 +1382,23 @@ fn ctrl_shift_y_opens_the_synopsis_from_the_beginning_and_escape_closes_it(
 }
 
 #[gpui::test]
+fn f1_opens_the_help_from_the_keymap_and_f1_or_escape_closes_it(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    press(&app, cx, "f1");
+    assert!(has(cx, "Group", "help"), "tree: {:#?}", nodes(cx));
+    assert!(has(
+        cx,
+        "ListItem",
+        "synopsis: Alt+Shift+Y (app sees Ctrl+Shift+Y)"
+    ));
+    press(&app, cx, "f1");
+    assert!(!has(cx, "Group", "help"), "f1 closes the help");
+    press(&app, cx, "f1");
+    press(&app, cx, "escape");
+    assert!(!has(cx, "Group", "help"), "escape closes the help");
+}
+
+#[gpui::test]
 fn ctrl_shift_right_cycles_facets_and_left_cycles_back(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     // Facet order: Chat -> SessionTree -> Synopsis -> Chat (wrap).
