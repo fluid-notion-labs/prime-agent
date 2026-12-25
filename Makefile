@@ -199,6 +199,20 @@ shard-gates:
 	python3 scripts/test_ci_test_shard.py
 	python3 scripts/test_ci_pr_crates.py
 
+# The features tree (ftree) is computed from git; see scripts/merida/ftree.py.
+# ftree writes tmp/ftree.md, tmp/ftree-slim.md and tmp/ftree.json; ftree-check
+# also exits nonzero on hygiene warnings; ftree-gates runs the generator's tests.
+ftree:
+	python3 scripts/merida/ftree.py
+
+ftree-check:
+	python3 scripts/merida/ftree.py --check
+
+ftree-gates:
+	python3 scripts/merida/test_ftree.py
+
+.PHONY: ftree ftree-check ftree-gates
+
 .PHONY: check deny windows-cross actionlint glibc-gate release-dry-run continuous-dry-run audit-build package catalog-assets catalog-assets-fixture catalog-assets-gates fold-gates restamp-gates shard-gates perf
 
 # Offline packaging contract tests for updaters shipped since Prime Agent 0.6.
