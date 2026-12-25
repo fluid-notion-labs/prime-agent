@@ -98,6 +98,7 @@ impl Render for DemoScreen {
             DemoView::Tree(tree) => tree.clone().into_any_element(),
             DemoView::Spring(spring) => spring.clone().into_any_element(),
             DemoView::Treemap(treemap) => treemap.clone().into_any_element(),
+            DemoView::Chart(chart) => chart.clone().into_any_element(),
         };
         let tree = self.active_tree(cx);
         let title: SharedString = tree.read(cx).title().to_owned().into();

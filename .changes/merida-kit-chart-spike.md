@@ -1,0 +1,1 @@
+- Added a `chart` demo to merida: a kit line chart of token usage per turn, with a text list of the points as its accessibility surface.

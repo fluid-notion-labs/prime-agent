@@ -4,6 +4,7 @@
 use gpui::{App, AppContext, Entity};
 use serde_json::{json, Value};
 
+use crate::chart_view::{demo_token_usage, ChartView};
 use crate::spring_view::SpringView;
 use crate::tree_view::TreeView;
 use crate::treemap_view::{demo_dir_sizes, TreemapView};
@@ -17,6 +18,7 @@ pub enum DemoId {
     Tree,
     Spring,
     Treemap,
+    Chart,
     Others,
 }
 
@@ -40,6 +42,7 @@ pub const DEMOS: &[DemoDef] = &[
     DemoDef { id: DemoId::Tree, label: "tree", kind: Kind::TwoD, build: build_tree },
     DemoDef { id: DemoId::Spring, label: "spring graph", kind: Kind::TwoD, build: build_spring },
     DemoDef { id: DemoId::Treemap, label: "treemap", kind: Kind::TwoD, build: build_treemap },
+    DemoDef { id: DemoId::Chart, label: "chart", kind: Kind::TwoD, build: build_chart },
     DemoDef { id: DemoId::Others, label: "others", kind: Kind::TwoD, build: build_others },
 ];
 
@@ -66,6 +69,8 @@ pub enum DemoView {
     Spring(Entity<SpringView>),
     /// A drawn treemap wrapping its text tree.
     Treemap(Entity<TreemapView>),
+    /// A kit line chart wrapping its text list of points.
+    Chart(Entity<ChartView>),
 }
 
 impl DemoView {
@@ -74,6 +79,7 @@ impl DemoView {
             Self::Tree(tree) => tree.clone(),
             Self::Spring(spring) => spring.read(cx).tree().clone(),
             Self::Treemap(treemap) => treemap.read(cx).tree().clone(),
+            Self::Chart(chart) => chart.read(cx).tree().clone(),
         }
     }
 }
@@ -99,6 +105,10 @@ fn build_spring(file: &TreeFile, cx: &mut App) -> DemoView {
 
 fn build_treemap(_file: &TreeFile, cx: &mut App) -> DemoView {
     DemoView::Treemap(cx.new(|cx| TreemapView::new("treemap: working dir sizes", demo_dir_sizes(), cx)))
+}
+
+fn build_chart(_file: &TreeFile, cx: &mut App) -> DemoView {
+    DemoView::Chart(cx.new(|cx| ChartView::new("token usage per turn", demo_token_usage(), cx)))
 }
 
 fn build_others(_file: &TreeFile, cx: &mut App) -> DemoView {

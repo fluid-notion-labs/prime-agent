@@ -29,6 +29,7 @@ pub mod project_tree;
 pub mod session_tree;
 pub mod settings_menu;
 pub mod sidebar;
+pub mod chart_view;
 pub mod spring_graph;
 pub mod spring_layout;
 pub mod spring_view;

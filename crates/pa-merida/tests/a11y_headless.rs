@@ -987,6 +987,26 @@ fn spring_graph_follows_the_text_tree_selection_and_keeps_the_draft(cx: &mut Tes
 }
 
 #[gpui::test]
+fn chart_demo_lists_the_title_and_all_twelve_points(cx: &mut TestAppContext) {
+    let (_app, cx) = open(cx);
+    cx.simulate_keystrokes("ctrl-alt-d");
+    click(cx, "Button", "2D");
+    click(cx, "Button", "chart");
+    let all = nodes(cx);
+    assert!(
+        find(&all, "Image", "chart: token usage per turn, 12 points").is_some(),
+        "chart node"
+    );
+    for (i, value) in [1200, 1850, 2400, 2100, 3300, 2900, 4100, 3800, 5200, 4700, 6100, 5600]
+        .iter()
+        .enumerate()
+    {
+        let label = format!("t{}: {value}", i + 1);
+        assert!(find(&all, "TreeItem", &label).is_some(), "missing point {label}");
+    }
+}
+
+#[gpui::test]
 fn spring_graph_collapses_a_big_array_to_300_nodes(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     let big: Vec<u32> = (0..1000).collect();
@@ -1120,7 +1140,7 @@ fn two_d_opens_types_remembers_the_last_one_and_3d_does_nothing(cx: &mut TestApp
     assert_eq!(open_demo(&app, cx), Some(DemoId::Text), "3D is disabled");
     click(cx, "Button", "2D");
     assert_eq!(open_demo(&app, cx), Some(DemoId::Tree));
-    for label in ["tree", "spring graph", "treemap", "others"] {
+    for label in ["tree", "spring graph", "treemap", "chart", "others"] {
         assert!(has(cx, "Button", label), "{label}");
     }
     click(cx, "Button", "spring graph");
