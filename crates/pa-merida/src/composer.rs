@@ -646,29 +646,3 @@ mod tests {
         );
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::types_text;
-    use gpui::Modifiers;
-
-    #[test]
-    fn shift_still_types_but_command_modifiers_do_not() {
-        let shift = Modifiers {
-            shift: true,
-            ..Modifiers::default()
-        };
-        let ctrl = Modifiers {
-            control: true,
-            ..Modifiers::default()
-        };
-        assert_eq!(
-            [
-                types_text(&Modifiers::default()),
-                types_text(&shift),
-                types_text(&ctrl)
-            ],
-            [true, true, false]
-        );
-    }
-}
