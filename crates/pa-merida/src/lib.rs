@@ -33,6 +33,7 @@ pub mod spring_graph;
 pub mod spring_layout;
 pub mod spring_view;
 pub mod status_bar;
+pub mod help_view;
 pub mod synopsis_view;
 pub mod task_item;
 pub mod tasks_panel;

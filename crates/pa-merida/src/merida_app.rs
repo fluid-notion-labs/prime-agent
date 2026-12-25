@@ -15,6 +15,7 @@ use crate::session_tree::SessionTreeView;
 use crate::settings_menu::SettingsMenu;
 use crate::sidebar::SidebarView;
 use crate::status_bar::{ModelTitleClicked, StatusBar};
+use crate::help_view::HelpView;
 use crate::synopsis_view::SynopsisView;
 use crate::tasks_panel::TasksPanel;
 use crate::transcript_view::TranscriptView;
@@ -42,6 +43,7 @@ pub struct MeridaApp {
     model_chooser: Entity<ModelChooserView>,
     session_tree: Entity<SessionTreeView>,
     synopsis: Entity<SynopsisView>,
+    help: Entity<HelpView>,
     facet_indicator: Entity<FacetIndicator>,
     /// Built on first ctrl-alt-d, or by `--tree <file>`.
     demo: Option<Entity<DemoScreen>>,
@@ -188,6 +190,19 @@ impl Render for MeridaApp {
                                 .child(self.composer.clone()),
                         )
                 }
+                AppMode::Help => div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .bg(rgb(BG))
+                    .text_color(rgb(TEXT))
+                    .child(div().flex_1().min_h_0().child(self.help.clone()))
+                    .child(
+                        div()
+                            .size_0()
+                            .overflow_hidden()
+                            .child(self.composer.clone()),
+                    ),
                 AppMode::Synopsis => div()
                     .size_full()
                     .flex()
@@ -335,6 +350,7 @@ impl MeridaApp {
         let model_chooser = cx.new(|_| ModelChooserView::new(state.clone()));
         let session_tree = cx.new(|_| SessionTreeView::new(state.clone()));
         let synopsis = cx.new(|_| SynopsisView::new(state.clone()));
+        let help = cx.new(|_| HelpView);
         let facet_indicator = cx.new(|_| FacetIndicator::new(state.clone()));
         window.focus(&composer.focus_handle(cx), cx);
         let demo_bar = cx.new(DemoBar::new);
@@ -366,6 +382,7 @@ impl MeridaApp {
             model_chooser,
             session_tree,
             synopsis,
+            help,
             facet_indicator,
             demo: None,
             demo_open: false,

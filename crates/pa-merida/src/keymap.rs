@@ -77,6 +77,76 @@ pub enum Action {
     PrevFacet,
     /// Cycle to the next facet (ctrl-shift-right).
     NextFacet,
+    /// Open or close the help view (F1).
+    ToggleHelp,
+}
+
+impl Action {
+    /// Short description shown in the help view.
+    #[must_use]
+    pub fn describe(self) -> &'static str {
+        match self {
+            Action::ToggleTasklist => "tasklist",
+            Action::TogglePalette => "command palette",
+            Action::ExitMode => "back to chat",
+            Action::MoveDown => "move down",
+            Action::MoveUp => "move up",
+            Action::ToggleExpand => "expand or collapse",
+            Action::Send => "send message",
+            Action::ToggleSettings => "settings menu",
+            Action::ToggleModelChooser => "model chooser",
+            Action::ToggleSessionTree => "session tree",
+            Action::ToggleSynopsis => "synopsis",
+            Action::PrevFacet => "previous facet",
+            Action::NextFacet => "next facet",
+            Action::ToggleHelp => "this help",
+        }
+    }
+}
+
+/// One help line: the key as pressed, the key as the app sees it, and what it does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HelpRow {
+    pub pressed: String,
+    pub app_sees: String,
+    pub action: &'static str,
+}
+
+fn key_label(ctrl: bool, alt: bool, shift: bool, key: &str) -> String {
+    let mut parts = Vec::new();
+    if ctrl {
+        parts.push("Ctrl");
+    }
+    if alt {
+        parts.push("Alt");
+    }
+    if shift {
+        parts.push("Shift");
+    }
+    let key = if key.chars().count() == 1 {
+        key.to_uppercase()
+    } else {
+        let mut chars = key.chars();
+        chars
+            .next()
+            .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+    };
+    parts.push(&key);
+    parts.join("+")
+}
+
+/// The help rows, generated from [`BINDINGS`]. The OS swaps left Ctrl and
+/// left Alt, so the pressed form swaps the two modifiers of the app form.
+#[must_use]
+pub fn help_rows() -> Vec<HelpRow> {
+    BINDINGS
+        .iter()
+        .map(|b| HelpRow {
+            pressed: key_label(b.alt, b.ctrl, b.shift, b.key),
+            app_sees: key_label(b.ctrl, b.alt, b.shift, b.key),
+            action: b.action.describe(),
+        })
+        .collect()
 }
 
 /// The full binding table.  Every inner-circle key MUST appear before any
@@ -141,6 +211,14 @@ pub const BINDINGS: &[Binding] = &[
         shift: true,
         key: "right",
         action: Action::NextFacet,
+        tier: KeyTier::InnerCircle,
+    },
+    Binding {
+        ctrl: false,
+        alt: false,
+        shift: false,
+        key: "f1",
+        action: Action::ToggleHelp,
         tier: KeyTier::InnerCircle,
     },
     // ── other ─────────────────────────────────────────────────────────────

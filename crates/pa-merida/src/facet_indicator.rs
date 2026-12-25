@@ -22,7 +22,7 @@ fn facet_label(mode: AppMode) -> &'static str {
         AppMode::SessionTree => "session tree",
         AppMode::Synopsis => "synopsis",
         // Overlays never appear in the strip.
-        AppMode::Tasklist | AppMode::ViewPicker | AppMode::ModelChooser => "",
+        AppMode::Tasklist | AppMode::ViewPicker | AppMode::ModelChooser | AppMode::Help => "",
     }
 }
 
