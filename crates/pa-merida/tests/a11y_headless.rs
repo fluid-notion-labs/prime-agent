@@ -1741,3 +1741,12 @@ fn left_hand_swapped_keys_reach_the_same_modes_as_the_table_form(cx: &mut TestAp
         Vec::<String>::new()
     );
 }
+
+#[gpui::test]
+fn every_inner_circle_binding_reaches_its_mode_in_table_form(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    assert_eq!(
+        wrong_inner_circle_keys(&app, cx, false),
+        Vec::<String>::new()
+    );
+}
