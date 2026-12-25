@@ -1,0 +1,11 @@
+# Judgment notes for scripts/merida/ftree.py. Git supplies the facts; this file supplies what git cannot know.
+# Per branch: note (one line), retire = true (done, hide the stale warning), verified = "command -> result", group (override).
+# A note that names a branch that no longer exists is reported as a note-orphan.
+
+[settings]
+# Upstream-owned names collapse to one summary line and are not linted.
+upstream = ["port/*", "sebastian/*", "security*", "integ/upstream-*"]
+
+# [branches."feat/example"]
+# note = "what it is, one line"
+# verified = "make check -> pass"
