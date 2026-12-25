@@ -9,7 +9,7 @@ use crate::demo_bar::{BarEvent, DemoBar};
 use crate::demo_screen::{CloseDemo, DemoScreen};
 use crate::demos::{DemoId, TreeFile};
 use crate::devforge_panel::DevforgePanel;
-use crate::facet_indicator::FacetIndicator;
+use crate::facet_indicator::{FacetIndicator, strip_visible};
 use crate::model_chooser_view::ModelChooserView;
 use crate::session_tree::SessionTreeView;
 use crate::settings_menu::SettingsMenu;
@@ -73,16 +73,6 @@ impl Render for MeridaApp {
                         .flex_col()
                         .flex_1()
                         .min_w_0()
-                        .child(
-                            div()
-                                .w_full()
-                                .flex()
-                                .items_start()
-                                .child(self.status_bar.clone())
-                                .child(self.settings.clone()),
-                        )
-                        // Facet indicator strip below the status bar (S0: static segments).
-                        .child(self.facet_indicator.clone())
                         .child(self.transcript.clone())
                         .child(self.composer.clone());
 
@@ -180,7 +170,6 @@ impl Render for MeridaApp {
                                         .child("esc or ctrl-shift-S to return"),
                                 ),
                         )
-                        .child(self.facet_indicator.clone())
                         .child(div().flex_1().min_h_0().child(self.session_tree.clone()))
                         // Composer stays in the tree (zero-sized) so keys reach it.
                         .child(
@@ -224,7 +213,6 @@ impl Render for MeridaApp {
                                     .child("esc or ctrl-shift-Y to return"),
                             ),
                     )
-                    .child(self.facet_indicator.clone())
                     .child(div().flex_1().min_h_0().child(self.synopsis.clone()))
                     .child(
                         div()
@@ -255,6 +243,21 @@ impl Render for MeridaApp {
             .flex()
             .flex_col()
             .when(self.demo_open, |d| d.child(self.demo_bar.clone()))
+            // Status bar and facet strip span the full width above every mode,
+            // so modals and full-screen facets start below them.
+            .when(!self.demo_open, |d| {
+                d.child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .items_start()
+                        .child(self.status_bar.clone())
+                        .child(self.settings.clone()),
+                )
+                .when(strip_visible(mode), |d| {
+                    d.child(self.facet_indicator.clone())
+                })
+            })
             .child(div().flex_1().min_h_0().child(body))
     }
 }
