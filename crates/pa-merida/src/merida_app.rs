@@ -16,6 +16,7 @@ use crate::settings_menu::SettingsMenu;
 use crate::sidebar::SidebarView;
 use crate::status_bar::{ModelTitleClicked, StatusBar};
 use crate::help_view::HelpView;
+use crate::keymap::{lookup, KeyTier};
 use crate::synopsis_view::SynopsisView;
 use crate::tasks_panel::TasksPanel;
 use crate::transcript_view::TranscriptView;
@@ -225,6 +226,15 @@ impl Render for MeridaApp {
         div()
             .size_full()
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                let m = &ev.keystroke.modifiers;
+                let inner = lookup(m.control, m.alt, m.shift, &ev.keystroke.key)
+                    .filter(|b| b.tier == KeyTier::InnerCircle);
+                if let Some(binding) = inner {
+                    this.composer
+                        .update(cx, |composer, cx| composer.run_inner_circle(binding.action, cx));
+                    cx.stop_propagation();
+                    return;
+                }
                 match experimental_key(&ev.keystroke) {
                     Some(ExperimentalAction::ToggleTree) => {
                         this.toggle_demo(window, cx);

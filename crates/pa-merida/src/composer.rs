@@ -10,7 +10,7 @@ use gpui::{
 
 use crate::app_state::{AppMode, AppState, ConnectionStatus, MessageSink, TranscriptRow, UiUpdate};
 use crate::editing::{line_spans, Draft, Span, SpanKind};
-use crate::keymap::{lookup, Action, KeyTier};
+use crate::keymap::{lookup, Action};
 use crate::model_chooser::ChooserCommit;
 use crate::settings_menu::SettingsMenu;
 
@@ -116,6 +116,32 @@ impl Composer {
         cx.notify();
     }
 
+    /// Run an inner-circle action. The app root calls this before any focused view sees
+    /// the key, so these keys work while a menu or the demo screen holds focus.
+    pub(crate) fn run_inner_circle(&mut self, action: Action, cx: &mut Context<Self>) {
+        match action {
+            Action::ToggleModelChooser => self.toggle_model_chooser(cx),
+            Action::ToggleTasklist => self.update_state(cx, AppState::toggle_tasklist),
+            Action::TogglePalette => self.update_state(cx, AppState::toggle_view_picker),
+            Action::ToggleSessionTree => self.update_state(cx, AppState::toggle_session_tree),
+            Action::ToggleSynopsis => self.update_state(cx, AppState::toggle_synopsis),
+            Action::ToggleHelp => self.update_state(cx, AppState::toggle_help),
+            Action::PrevFacet => self.update_state(cx, |state| state.cycle_facet(-1)),
+            Action::NextFacet => self.update_state(cx, |state| state.cycle_facet(1)),
+            Action::ExitMode
+            | Action::MoveDown
+            | Action::MoveUp
+            | Action::ToggleExpand
+            | Action::Send
+            | Action::ToggleSettings => {}
+        }
+    }
+
+    fn update_state<R>(&self, cx: &mut Context<Self>, change: impl FnOnce(&mut AppState) -> R) {
+        self.state.update(cx, |state, _| change(state));
+        cx.notify();
+    }
+
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
         let key = keystroke.key.as_str();
@@ -125,62 +151,6 @@ impl Composer {
         let alt = modifiers.alt;
 
         match key {
-            // Inner-circle keys: live from first frame, always handled regardless of
-            // other modifier combos.
-            _ if {
-                let b = lookup(ctrl, alt, shift, key);
-                b.map(|b| b.tier == KeyTier::InnerCircle).unwrap_or(false)
-            } =>
-            {
-                if let Some(b) = lookup(ctrl, alt, shift, key) {
-                    match b.action {
-                        Action::ToggleTasklist => {
-                            self.state.update(cx, |state, _| {
-                                state.toggle_tasklist();
-                            });
-                            cx.notify();
-                        }
-                        Action::TogglePalette => {
-                            self.state.update(cx, |state, _| {
-                                state.toggle_view_picker();
-                            });
-                            cx.notify();
-                        }
-                        Action::ToggleModelChooser => self.toggle_model_chooser(cx),
-                        Action::ToggleSessionTree => {
-                            self.state.update(cx, |state, _| {
-                                state.toggle_session_tree();
-                            });
-                            cx.notify();
-                        }
-                        Action::ToggleSynopsis => {
-                            self.state.update(cx, |state, _| {
-                                state.toggle_synopsis();
-                            });
-                            cx.notify();
-                        }
-                        Action::ToggleHelp => {
-                            self.state.update(cx, |state, _| {
-                                state.toggle_help();
-                            });
-                            cx.notify();
-                        }
-                        Action::PrevFacet => {
-                            self.state.update(cx, |state, _| {
-                                state.cycle_facet(-1);
-                            });
-                            cx.notify();
-                        }
-                        Action::NextFacet => {
-                            self.state.update(cx, |state, _| {
-                                state.cycle_facet(1);
-                            });
-                            cx.notify();
-                        }
-                        _ => {}
-                    }
-                }
-            }
             // ── view-picker key routing ──────────────────────────────────────────
             _ if self.state.read(cx).mode() == AppMode::ViewPicker => {
                 match key {
