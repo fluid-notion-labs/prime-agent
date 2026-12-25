@@ -1801,7 +1801,6 @@ fn inner_circle_keys_from_every_mode_follow_the_matrix(cx: &mut TestAppContext) 
     assert_eq!(wrong, Vec::<String>::new());
 }
 
-#[ignore = "BUG: settings menu focus swallows inner-circle keys"]
 #[gpui::test]
 fn f1_opens_the_help_while_the_settings_menu_is_open(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
@@ -1811,7 +1810,6 @@ fn f1_opens_the_help_while_the_settings_menu_is_open(cx: &mut TestAppContext) {
     assert_eq!(app.state.read_with(cx, |s, _| s.mode()), AppMode::Help);
 }
 
-#[ignore = "BUG: demo screen swallows inner-circle keys"]
 #[gpui::test]
 fn f1_opens_the_help_while_the_demo_screen_is_open(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
