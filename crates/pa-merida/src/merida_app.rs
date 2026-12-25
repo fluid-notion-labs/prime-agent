@@ -71,16 +71,6 @@ impl Render for MeridaApp {
                         .flex_col()
                         .flex_1()
                         .min_w_0()
-                        .child(
-                            div()
-                                .w_full()
-                                .flex()
-                                .items_start()
-                                .child(self.status_bar.clone())
-                                .child(self.settings.clone()),
-                        )
-                        // Facet indicator strip below the status bar (S0: static segments).
-                        .child(self.facet_indicator.clone())
                         .child(self.transcript.clone())
                         .child(self.composer.clone());
 
@@ -103,20 +93,40 @@ impl Render for MeridaApp {
                         right_col = right_col.child(self.model_chooser.clone());
                     }
 
+                    // Status bar and facet strip span the full window width,
+                    // above the sidebar and the chat column.
                     div()
                         .size_full()
                         .flex()
+                        .flex_col()
                         .bg(rgb(BG))
                         .text_color(rgb(TEXT))
                         .child(
                             div()
+                                .w_full()
                                 .flex()
-                                .flex_col()
-                                .w(px(SIDEBAR_WIDTH))
-                                .child(self.devforge.clone())
-                                .child(div().flex_1().min_h_0().child(self.sidebar.clone())),
+                                .items_start()
+                                .child(self.status_bar.clone())
+                                .child(self.settings.clone()),
                         )
-                        .child(right_col)
+                        .child(self.facet_indicator.clone())
+                        .child(
+                            div()
+                                .flex()
+                                .flex_1()
+                                .min_h_0()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .w(px(SIDEBAR_WIDTH))
+                                        .child(self.devforge.clone())
+                                        .child(
+                                            div().flex_1().min_h_0().child(self.sidebar.clone()),
+                                        ),
+                                )
+                                .child(right_col),
+                        )
                 }
                 AppMode::Tasklist => {
                     // Sync the tasks panel with current tasks on each render.

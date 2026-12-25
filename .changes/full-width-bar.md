@@ -1,0 +1,1 @@
+- Merida: the status bar and facet strip now span the full window width above the sidebar, in the same tone as the sidebar.
