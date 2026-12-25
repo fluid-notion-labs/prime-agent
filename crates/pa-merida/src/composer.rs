@@ -16,6 +16,12 @@ use crate::keymap::{lookup, Action, KeyTier};
 use crate::model_chooser::ChooserCommit;
 use crate::settings_menu::SettingsMenu;
 
+/// True when the held modifiers still allow typing text: shift is fine
+/// (it produces capitals and symbols), command modifiers are not.
+fn types_text(modifiers: &gpui::Modifiers) -> bool {
+    !(modifiers.control || modifiers.alt || modifiers.platform || modifiers.function)
+}
+
 /// Palette: dark surfaces, dim placeholder, selection and caret accents.
 const BG: u32 = 0x16_16_1b;
 const FIELD_BG: u32 = 0x1e_1e_24;
@@ -176,7 +182,7 @@ impl Composer {
                     }
                     _ => {
                         // Type-to-filter: append printable chars.
-                        if !modifiers.modified() {
+                        if types_text(modifiers) {
                             if let Some(ch) = keystroke.key_char.as_ref() {
                                 self.state.update(cx, |state, _| {
                                     state.picker_push_char(ch);
@@ -190,7 +196,7 @@ impl Composer {
             // ── model-chooser key routing ────────────────────────────────────────
             // Only the arrow keys move: letters (j, k included) are search text.
             _ if self.state.read(cx).mode() == AppMode::ModelChooser => {
-                if modifiers.modified() {
+                if !types_text(modifiers) {
                     return;
                 }
                 match key {
@@ -554,5 +560,31 @@ mod tests {
         let spans = block_caret(line_spans("", 0, 0, Some(0)));
         assert_eq!(spans.len(), 1);
         assert_eq!(spans[0].text, " ");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::types_text;
+    use gpui::Modifiers;
+
+    #[test]
+    fn shift_still_types_but_command_modifiers_do_not() {
+        let shift = Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        };
+        let ctrl = Modifiers {
+            control: true,
+            ..Modifiers::default()
+        };
+        assert_eq!(
+            [
+                types_text(&Modifiers::default()),
+                types_text(&shift),
+                types_text(&ctrl)
+            ],
+            [true, true, false]
+        );
     }
 }
