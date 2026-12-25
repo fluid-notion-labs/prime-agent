@@ -10,3 +10,15 @@ fmt-*.log
 tests-*.log
 test-compile-*.log
 
+
+# Local-dev workspace symlinks (machine-specific absolute paths; not shared)
+/crates/chronicle-tree
+/crates/devforge
+
+# devforge daemon state (machine-local, never committed)
+/.devforge/
+crates/pa-merida/tmp/
+
+# repo-local workspaces and scratch
+/.jj/
+/tmp/
