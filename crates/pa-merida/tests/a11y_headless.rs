@@ -1750,3 +1750,53 @@ fn every_inner_circle_binding_reaches_its_mode_in_table_form(cx: &mut TestAppCon
         Vec::<String>::new()
     );
 }
+
+#[gpui::test]
+fn inner_circle_keys_from_every_mode_follow_the_matrix(cx: &mut TestAppContext) {
+    use AppMode::{Chat, Help, ModelChooser, SessionTree, Synopsis, Tasklist, ViewPicker};
+    // Columns: ctrl-t, ctrl-p, alt-m, ctrl-shift-s, ctrl-shift-y, ctrl-shift-left, ctrl-shift-right, f1.
+    let keys = [
+        "ctrl-t",
+        "ctrl-p",
+        "alt-m",
+        "ctrl-shift-s",
+        "ctrl-shift-y",
+        "ctrl-shift-left",
+        "ctrl-shift-right",
+        "f1",
+    ];
+    // (key that opens the start mode from Chat, start mode, expected result per column)
+    let rows: [(Option<&str>, AppMode, [AppMode; 8]); 7] = [
+        (None, Chat, [Tasklist, ViewPicker, ModelChooser, SessionTree, Synopsis, Synopsis, SessionTree, Help]),
+        (Some("ctrl-t"), Tasklist, [Chat, Tasklist, Tasklist, Tasklist, Tasklist, Tasklist, Tasklist, Tasklist]),
+        (Some("ctrl-p"), ViewPicker, [ViewPicker, Chat, ViewPicker, ViewPicker, ViewPicker, ViewPicker, ViewPicker, ViewPicker]),
+        (Some("alt-m"), ModelChooser, [ModelChooser, ModelChooser, Chat, ModelChooser, ModelChooser, ModelChooser, ModelChooser, ModelChooser]),
+        (Some("ctrl-shift-s"), SessionTree, [SessionTree, SessionTree, SessionTree, Chat, Synopsis, Chat, Synopsis, SessionTree]),
+        (Some("ctrl-shift-y"), Synopsis, [Synopsis, Synopsis, Synopsis, SessionTree, Chat, SessionTree, Chat, Synopsis]),
+        (Some("f1"), Help, [Help, Help, Help, Help, Help, Help, Help, Chat]),
+    ];
+    let (app, cx) = open(cx);
+    let mut wrong = Vec::new();
+    for (opener, start, expected) in rows {
+        for (key, want) in keys.iter().zip(expected) {
+            if let Some(opener) = opener {
+                press(&app, cx, opener);
+            }
+            let at_start = app.state.read_with(cx, |s, _| s.mode());
+            if at_start != start {
+                wrong.push(format!("{opener:?}: expected start {start:?}, got {at_start:?}"));
+            }
+            press(&app, cx, key);
+            let got = app.state.read_with(cx, |s, _| s.mode());
+            if got != want {
+                wrong.push(format!("{start:?} + {key}: expected {want:?}, got {got:?}"));
+            }
+            press(&app, cx, "escape");
+            let back = app.state.read_with(cx, |s, _| s.mode());
+            if back != Chat {
+                wrong.push(format!("{start:?} + {key}: escape left {back:?}"));
+            }
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
+}
