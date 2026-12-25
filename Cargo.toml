@@ -24,7 +24,7 @@ members = [
 crossterm = { path = "vendor/crossterm" }
 
 # pa-merida consumes the vendored gpui fork closure (same provenance as
-# research/gpui-bevy-spike). The fork republishes its internal crates on
+# fluid-notion-labs/gpui-bevy-convention). The fork republishes its internal crates on
 # crates.io with -gpui-unofficial suffixes; pin every one to the same
 # vendored tree so the graph can never mix vendored and published copies
 # (the fork's own [patch.crates-io] does not propagate through path deps).
@@ -56,7 +56,7 @@ ztracing-macro-gpui-unofficial = { git = "https://github.com/fluid-notion-labs/g
 
 # gpui-kit consumes the same closure by git rev, and a [patch.crates-io]
 # stanza only intercepts crates.io-sourced deps. Mirror the vendored paths
-# under the git URL too (same recipe as nursery/gpui-bevy-spike) so the
+# under the git URL too (same recipe as fluid-notion-labs/gpui-bevy-convention) so the
 # graph never mixes vendored and git copies of the fork crates.
 
 [workspace.package]
