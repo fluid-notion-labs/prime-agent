@@ -291,13 +291,18 @@ pub fn swap_ctrl_alt(ctrl: bool, alt: bool) -> (bool, bool) {
     (alt, ctrl)
 }
 
-/// Look up an action for a key event.  Returns `None` when the key is
-/// not bound.
+/// Look up an action for a key event, as the app sees it or with ctrl and alt swapped (left-hand presses on this keyboard). Returns `None` when the key is not bound.
 #[must_use]
 pub fn lookup(ctrl: bool, alt: bool, shift: bool, key: &str) -> Option<&'static Binding> {
-    BINDINGS
-        .iter()
-        .find(|b| b.ctrl == ctrl && b.alt == alt && b.shift == shift && b.key == key)
+    let find = |ctrl: bool, alt: bool| {
+        BINDINGS
+            .iter()
+            .find(|b| b.ctrl == ctrl && b.alt == alt && b.shift == shift && b.key == key)
+    };
+    find(ctrl, alt).or_else(|| {
+        let (swapped_ctrl, swapped_alt) = swap_ctrl_alt(ctrl, alt);
+        find(swapped_ctrl, swapped_alt)
+    })
 }
 
 #[cfg(test)]
