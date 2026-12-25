@@ -1,0 +1,1 @@
+- Merida: capital letters and shifted symbols can be typed in the Alt-M model chooser filter and the view picker.
