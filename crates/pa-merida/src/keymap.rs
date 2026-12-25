@@ -291,7 +291,8 @@ pub fn swap_ctrl_alt(ctrl: bool, alt: bool) -> (bool, bool) {
     (alt, ctrl)
 }
 
-/// Look up an action for a key event, as the app sees it or with ctrl and alt swapped (left-hand presses on this keyboard). Returns `None` when the key is not bound.
+/// Look up an action for a key event, as the app sees it or with ctrl and alt swapped
+/// (left-hand presses on this keyboard). Returns `None` when the key is not bound.
 #[must_use]
 pub fn lookup(ctrl: bool, alt: bool, shift: bool, key: &str) -> Option<&'static Binding> {
     let find = |ctrl: bool, alt: bool| {
@@ -406,7 +407,8 @@ mod tests {
         for (i, a) in BINDINGS.iter().enumerate() {
             for (j, b) in BINDINGS.iter().enumerate() {
                 let (ctrl, alt) = swap_ctrl_alt(a.ctrl, a.alt);
-                let swapped_twin = b.ctrl == ctrl && b.alt == alt && b.shift == a.shift && b.key == a.key;
+                let swapped_twin =
+                    b.ctrl == ctrl && b.alt == alt && b.shift == a.shift && b.key == a.key;
                 assert!(
                     i == j || !swapped_twin,
                     "{} and {} differ only by the ctrl/alt swap",
