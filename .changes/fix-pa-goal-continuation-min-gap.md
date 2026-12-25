@@ -1,0 +1,1 @@
+- Goal continuations now wait at least 10 minutes after the previous one, so a goal that makes tool calls every turn no longer re-prompts the agent seconds apart.

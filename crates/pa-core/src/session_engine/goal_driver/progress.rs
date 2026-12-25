@@ -16,6 +16,11 @@ pub(crate) const CONTINUATION_NO_PROGRESS_CAP: u32 = 3;
 /// each retry of a no-progress continuation waits twice as long.
 pub(crate) const CONTINUATION_NO_PROGRESS_BACKOFF_BASE_MS: u64 = 10_000;
 
+/// The minimum gap between two continuation mints (10 minutes): a goal whose
+/// turns always produce output still cannot re-prompt the agent faster than
+/// this. The goal's first mint is never delayed.
+pub(crate) const CONTINUATION_MIN_GAP_MS: u64 = 10 * 60 * 1000;
+
 /// The goal's terminal reason when the no-progress streak reaches the cap.
 pub const CONTINUATION_NO_PROGRESS_CAP_REASON: &str =
     "Goal continuation cap reached: consecutive turns made no progress";

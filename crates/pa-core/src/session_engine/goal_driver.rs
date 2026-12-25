@@ -59,6 +59,9 @@ pub struct GoalDriver {
     /// The quota-park refusal window (in-memory; separate so no probe
     /// wake is ever scheduled into a parked session).
     parked_refusal_until_ms: u64,
+    /// When the last continuation was minted (0 = none yet): the next mint
+    /// waits [`CONTINUATION_MIN_GAP_MS`] after it. In-memory only.
+    last_mint_ms: u64,
     /// The last turn the streak counted (re-consult dedup): adopted from the
     /// durable `no_progress_turn_ms` so a restart never re-counts the same corpse.
     counted_no_progress_turn_ms: Option<i64>,
@@ -78,8 +81,8 @@ fn now_millis() -> u64 {
 
 mod progress;
 
-use progress::CONTINUATION_NO_PROGRESS_CAP;
 pub use progress::{terminal_provider_failure, turn_produced_no_output};
+use progress::{CONTINUATION_MIN_GAP_MS, CONTINUATION_NO_PROGRESS_CAP};
 pub use progress::{
     CONTINUATION_NO_PROGRESS_CAP_REASON, GOAL_BACKGROUND_SKIP_WAKE_CRON_LABEL,
     GOAL_BACKGROUND_SKIP_WAKE_MARKER_TEXT, GOAL_BACKGROUND_SKIP_WINDOW_MS,
@@ -97,6 +100,7 @@ impl GoalDriver {
             no_progress_streak: 0,
             no_progress_backoff_until_ms: 0,
             parked_refusal_until_ms: 0,
+            last_mint_ms: 0,
             counted_no_progress_turn_ms: None,
             billed_tokens: std::sync::Arc::default(),
         }
@@ -197,6 +201,7 @@ impl GoalDriver {
         self.no_progress_streak = self.state.no_progress_streak.unwrap_or(0);
         self.no_progress_backoff_until_ms = 0;
         self.parked_refusal_until_ms = 0;
+        self.last_mint_ms = 0;
         self.counted_no_progress_turn_ms = self.state.no_progress_turn_ms;
         self.continuation_consumed();
     }
@@ -268,6 +273,7 @@ impl GoalDriver {
         self.no_progress_streak = 0;
         self.no_progress_backoff_until_ms = 0;
         self.parked_refusal_until_ms = 0;
+        self.last_mint_ms = 0;
         self.counted_no_progress_turn_ms = None;
         self.continuation_consumed();
         if let Err(error) = self.set_state(session, goal) {
@@ -601,7 +607,10 @@ impl GoalDriver {
         // A consult inside either window mints nothing; the next boundary
         // after the window re-mints (the goal stays Active — a delay, not a death).
         let now = now_millis();
-        if now < self.no_progress_backoff_until_ms || now < self.parked_refusal_until_ms {
+        if now < self.no_progress_backoff_until_ms
+            || now < self.parked_refusal_until_ms
+            || now < self.min_gap_until_ms()
+        {
             return Ok(None);
         }
         // The pending-never-re-arms contract: a minted-but-unadmitted
@@ -618,6 +627,7 @@ impl GoalDriver {
                 ..self.state.clone()
             },
         )?;
+        self.last_mint_ms = now;
         let message =
             create_goal_context_message(&self.state, GoalContextKind::Continuation, &[]).ok();
         // The mint is owed to the calling surface until it admits the turn; a rollback un-mints it.
@@ -717,6 +727,7 @@ impl GoalDriver {
         &mut self,
         session: &mut SessionManager,
     ) -> anyhow::Result<()> {
+        self.last_mint_ms = 0;
         if self.state.continuations_used == 0 {
             // The rolled-back mint never reaches a turn: the pending guard releases with the slot.
             self.continuation_consumed();
@@ -743,11 +754,22 @@ impl GoalDriver {
         self.no_progress_streak
     }
 
-    /// The armed backoff window's deadline, when the goal is Active and the
-    /// window is open: the daemon's boundary sites schedule a wake here.
+    /// The end of the minimum gap after the last mint (0 before any mint).
+    fn min_gap_until_ms(&self) -> u64 {
+        if self.last_mint_ms == 0 {
+            return 0;
+        }
+        self.last_mint_ms.saturating_add(CONTINUATION_MIN_GAP_MS)
+    }
+
+    /// The armed backoff window's or minimum gap's deadline, when the goal
+    /// is Active and the window is open: the daemon's boundary sites
+    /// schedule a wake here.
     #[must_use]
     pub fn backoff_wake_at(&self) -> Option<u64> {
-        let until = self.no_progress_backoff_until_ms;
+        let until = self
+            .no_progress_backoff_until_ms
+            .max(self.min_gap_until_ms());
         (self.state.status == GoalStatus::Active && until > now_millis()).then_some(until)
     }
 
@@ -757,7 +779,13 @@ impl GoalDriver {
     /// one wake per strike.
     #[must_use]
     pub fn take_backoff_wake_at(&mut self) -> Option<u64> {
-        let until = self.no_progress_backoff_until_ms;
+        let backoff = self.no_progress_backoff_until_ms;
+        let gap = self.min_gap_until_ms();
+        let until = if gap > now_millis() {
+            backoff.max(gap)
+        } else {
+            backoff
+        };
         if self.state.status != GoalStatus::Active || until == 0 {
             return None;
         }
