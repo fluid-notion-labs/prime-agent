@@ -19,7 +19,11 @@ pub mod devforge;
 pub mod devforge_panel;
 pub mod editing;
 pub mod facet_indicator;
+pub mod graph_3d;
 pub mod keymap;
+#[cfg(feature = "bevy-3d")]
+#[allow(dead_code)] // the window layer consumes it in a later branch, like `diagram`
+mod bevy_3d;
 pub mod md_view;
 pub mod merida_app;
 pub mod model_chooser;

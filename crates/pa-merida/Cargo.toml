@@ -12,6 +12,10 @@ path = "src/lib.rs"
 name = "pa-merida-stubd"
 path = "src/bin/stubd.rs"
 
+[features]
+# 3D graph view rendered by bevy (3D only; 2D stays gpui). Off by default.
+bevy-3d = ["dep:bevy"]
+
 [dependencies]
 pa-types = { workspace = true }
 pa-daemon = { workspace = true }
@@ -28,6 +32,7 @@ gpui_platform = { package = "gpui-platform-gpui-unofficial", git = "https://gith
 gpui-kit = { git = "https://github.com/fluid-notion-labs/gpui-kit", rev = "2950f4e9978923bfa484f8700b5d2d9e45db7ba7" }
 chronicle-tree = { workspace = true }
 devforge-core = { workspace = true, default-features = false }
+bevy = { version = "0.20", optional = true, default-features = false, features = ["3d_bevy_render", "default_app", "multi_threaded"] }
 
 [dev-dependencies]
 gpui = { package = "gpui-unofficial", git = "https://github.com/fluid-notion-labs/gpui-unofficial", rev = "ab1ed4dd35a1e980372e3eccd9df4a011062b959", features = ["wgpu", "test-support"] }
