@@ -14,7 +14,7 @@ use crate::model_chooser_view::ModelChooserView;
 use crate::session_tree::SessionTreeView;
 use crate::settings_menu::SettingsMenu;
 use crate::sidebar::SidebarView;
-use crate::status_bar::StatusBar;
+use crate::status_bar::{ModelTitleClicked, StatusBar};
 use crate::synopsis_view::SynopsisView;
 use crate::tasks_panel::TasksPanel;
 use crate::transcript_view::TranscriptView;
@@ -327,6 +327,11 @@ impl MeridaApp {
         settings.update(cx, |s, _| s.set_return_focus(composer_focus));
         let tasks_panel = cx.new(|_| TasksPanel::new());
         let view_picker = cx.new(|_| ViewPicker::new(state.clone()));
+        cx.subscribe(&status_bar, |this, _, _: &ModelTitleClicked, cx| {
+            this.composer
+                .update(cx, |composer, cx| composer.toggle_model_chooser(cx));
+        })
+        .detach();
         let model_chooser = cx.new(|_| ModelChooserView::new(state.clone()));
         let session_tree = cx.new(|_| SessionTreeView::new(state.clone()));
         let synopsis = cx.new(|_| SynopsisView::new(state.clone()));

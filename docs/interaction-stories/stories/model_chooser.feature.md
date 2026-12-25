@@ -18,6 +18,11 @@
 * And the list_item ~"anthropic, 2 models" exists within 2s
 * And the list_item ~"local, 1 model" exists within 2s
 
+## Scenario: Clicking the model title opens the chooser
+* When I click the button "Model: anthropic/claude-opus-4-7 · medium"
+* Then the group "model-chooser" exists within 2s
+* And the list_item ~"anthropic, 2 models" exists within 2s
+
 ## Scenario: Escape closes the chooser
 * When I press Alt-M
 * And I press Escape
@@ -35,7 +40,7 @@
 * And I type "sonnet"
 * And I press Enter
 * Then the daemon receives a set_model command for "anthropic/claude-sonnet-5-5" within 3s
-* And the label "Model: anthropic/claude-sonnet-5-5 · medium" exists within 3s
+* And the button "Model: anthropic/claude-sonnet-5-5 · medium" exists within 3s
 * And no group "model-chooser" is visible
 
 ## Scenario: A refused model keeps the current model and shows an error
@@ -46,4 +51,4 @@
 * And I type "sonnet"
 * And I press Enter
 * Then the alert ~"Model not changed" exists within 3s
-* And the label "Model: anthropic/claude-opus-4-7 · medium" exists within 3s
+* And the button "Model: anthropic/claude-opus-4-7 · medium" exists within 3s

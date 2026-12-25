@@ -97,6 +97,17 @@ impl Composer {
         cx.notify();
     }
 
+    /// Toggle the model chooser; a fresh open asks the daemon for the model list. Alt-M and the status-bar model title both land here.
+    pub fn toggle_model_chooser(&mut self, cx: &mut Context<Self>) {
+        let opened = self.state.update(cx, |state, _| {
+            state.toggle_model_chooser() && state.mode() == AppMode::ModelChooser
+        });
+        if opened {
+            self.sink.request_models();
+        }
+        cx.notify();
+    }
+
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
         let key = keystroke.key.as_str();
@@ -127,16 +138,7 @@ impl Composer {
                             });
                             cx.notify();
                         }
-                        Action::ToggleModelChooser => {
-                            let opened = self.state.update(cx, |state, _| {
-                                state.toggle_model_chooser()
-                                    && state.mode() == AppMode::ModelChooser
-                            });
-                            if opened {
-                                self.sink.request_models();
-                            }
-                            cx.notify();
-                        }
+                        Action::ToggleModelChooser => self.toggle_model_chooser(cx),
                         Action::ToggleSessionTree => {
                             self.state.update(cx, |state, _| {
                                 state.toggle_session_tree();

@@ -14,6 +14,7 @@ use pa_merida::app_state::{
 };
 use pa_merida::build_info::BuildInfo;
 use pa_merida::composer::Composer;
+use pa_merida::current_model::CurrentModel;
 use pa_merida::demos::DemoId;
 use pa_merida::dev_relay::{
     dispatch_actions, relay_action_to_request, KeyAction, RelayAction, RelayActionKind,
@@ -596,6 +597,44 @@ fn alt_m_requests_models_and_enter_on_a_found_model_selects_it(cx: &mut TestAppC
         ["request_models", "select_model local/llama-3-8b"]
     );
     assert!(!has(cx, "Group", "model-chooser"));
+}
+
+fn click_model_title(cx: &mut VisualTestContext) {
+    let title = find(
+        &nodes(cx),
+        "Button",
+        "Model: anthropic/claude-sonnet-5-5 · medium",
+    )
+    .expect("model title button");
+    cx.update(|window, app| {
+        window.dispatch_a11y_action(relay_action(&title, RelayActionKind::Click), app);
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn clicking_the_model_title_opens_the_chooser_and_again_closes_it(cx: &mut TestAppContext) {
+    let sink = ModelSink::default();
+    let calls = sink.0.clone();
+    let (app, cx) = open_with_sink(cx, Box::new(sink));
+    app.state.update(cx, |state, _| {
+        state.apply_update(
+            UiUpdate::Model(CurrentModel {
+                provider: "anthropic".to_owned(),
+                id: "claude-sonnet-5-5".to_owned(),
+                thinking: "medium".to_owned(),
+            }),
+            &mut || {},
+        );
+    });
+    click_model_title(cx);
+    let opened = (has(cx, "Group", "model-chooser"), calls.borrow().clone());
+    click_model_title(cx);
+    let closed = has(cx, "Group", "model-chooser");
+    assert_eq!(
+        (opened, closed),
+        ((true, vec!["request_models".to_owned()]), false)
+    );
 }
 
 #[gpui::test]
