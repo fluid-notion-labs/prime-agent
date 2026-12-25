@@ -1,0 +1,1 @@
+- Added an F1 help view that lists the key bindings, generated from the keymap.
