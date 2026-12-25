@@ -395,4 +395,20 @@ mod tests {
             [(false, false), (false, true), (true, false), (true, true)]
         );
     }
+
+    #[test]
+    fn no_binding_is_the_ctrl_alt_swap_of_another() {
+        for (i, a) in BINDINGS.iter().enumerate() {
+            for (j, b) in BINDINGS.iter().enumerate() {
+                let (ctrl, alt) = swap_ctrl_alt(a.ctrl, a.alt);
+                let swapped_twin = b.ctrl == ctrl && b.alt == alt && b.shift == a.shift && b.key == a.key;
+                assert!(
+                    i == j || !swapped_twin,
+                    "{} and {} differ only by the ctrl/alt swap",
+                    a.key,
+                    b.key
+                );
+            }
+        }
+    }
 }
