@@ -1,0 +1,1 @@
+- Added a `dist` build profile (`cargo build --profile dist`) that strips the binary at link, for local and mbpro builds that need no decoder sidecar.

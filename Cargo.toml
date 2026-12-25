@@ -206,3 +206,9 @@ debug = false
 lto = "thin"
 codegen-units = 4
 debug = "line-tables-only"
+
+# Local and mbpro binaries that need no decoder sidecar. Unlike
+# [profile.release], this strips at link.
+[profile.dist]
+inherits = "release"
+strip = true
