@@ -1,0 +1,1 @@
+- Merida keeps one headless bevy app alive for interactive 3D graph renders, making successive orbit frames much faster.
