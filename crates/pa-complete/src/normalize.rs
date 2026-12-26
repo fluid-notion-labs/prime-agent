@@ -1,4 +1,4 @@
-/// Normalizes the last path segment and validates `^[a-z0-9]+(-[a-z0-9]+){1,4}$`.
+/// Normalizes the last path segment and validates `^[a-z0-9]+(-[a-z0-9]+){1,4}$` and a 40-character limit.
 ///
 /// Lowercasing, `.md` removal, separator replacement, and hyphen collapsing happen before validation; raw input need not match the grammar.
 #[must_use]
@@ -23,7 +23,10 @@ pub fn normalize_label(raw: &str) -> Option<String> {
             label.push_str(segment);
         }
     }
-    (2..=5).contains(&segment_count).then_some(label)
+    if label.len() > 40 || !(2..=5).contains(&segment_count) {
+        return None;
+    }
+    Some(label)
 }
 
 #[cfg(test)]
@@ -45,6 +48,20 @@ mod tests {
         ];
         let expected = cases.map(|(_, expected)| expected.map(str::to_string));
         let actual = cases.map(|(raw, _)| normalize_label(raw));
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn normalize_enforces_forty_char_limit() {
+        let label_40 = "a".repeat(38) + "-b";
+        let label_41 = "a".repeat(39) + "-b";
+        let very_long_label = "a".repeat(10_000) + "-b";
+        let actual = (
+            normalize_label(&label_40),
+            normalize_label(&label_41),
+            normalize_label(&very_long_label),
+        );
+        let expected = (Some(label_40), None, None);
         assert_eq!(actual, expected);
     }
 }

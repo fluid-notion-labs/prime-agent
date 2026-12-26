@@ -20,7 +20,7 @@ impl Index {
     }
 
     /// Matches case-sensitively: prefix hits, other substring hits, then label; ties stay stable.
-    /// `prefix` is a substring query; an empty query returns the whole snapshot.
+    /// `prefix` is a substring query; an empty query matches all labels. At most 500 results are returned.
     #[must_use]
     pub fn complete(&self, prefix: &str) -> Vec<Candidate> {
         let mut matches: Vec<(u8, Candidate)> = {
@@ -44,6 +44,7 @@ impl Index {
         matches
             .into_iter()
             .map(|(_, candidate)| candidate)
+            .take(500)
             .collect()
     }
 }
@@ -121,6 +122,18 @@ mod tests {
         publish_ready(&index, &source);
         let expected = candidates(&["alpha-beta", "alpha-zeta", "beta-alpha", "gamma-alpha"]);
         assert_eq!(index.complete("alpha"), expected);
+    }
+
+    #[test]
+    fn matcher_caps_results_at_five_hundred() {
+        let numbered = |index: usize| Candidate {
+            label: format!("label-{index:03}"),
+        };
+        let snapshot: Vec<Candidate> = (0..501).rev().map(&numbered).collect();
+        let expected: Vec<Candidate> = (0..500).map(&numbered).collect();
+        let index = Index::default();
+        publish_ready(&index, &ReadySource(snapshot));
+        assert_eq!(index.complete("label"), expected);
     }
 
     #[test]
