@@ -348,6 +348,13 @@ fn validate_edit(edit: &RefinementEdit, computed_id: Option<&str>) -> Option<Str
             return Some("factory entry requires a dag or machine object in arguments".to_string());
         }
     }
+    if let Some(error) = edit
+        .metadata
+        .as_ref()
+        .and_then(super::validate_fact_metadata)
+    {
+        return Some(error);
+    }
     None
 }
 
@@ -805,6 +812,39 @@ mod tests {
             .unwrap()
             .contains("reference.type must be python"));
         prompt_edit.id = Some("x".to_string());
+    }
+
+    #[test]
+    fn fact_metadata_validation_rules() {
+        let mut edit = create_memory_edit("m", "t", "c");
+        edit.metadata = Some(
+            serde_json::from_value(serde_json::json!({
+                "valid_from": "2026-01-01",
+                "valid_to": "2026-12-31T23:59:59Z",
+                "links": [{"rel": "supersedes", "id": "m0"}],
+                "tags": ["need:memory", "ctx:prime-agent"],
+                "source_ref": "session-123",
+                "unknown": {"keep": true}
+            }))
+            .unwrap(),
+        );
+        assert_eq!(validate_edit(&edit, None), None);
+
+        let invalid_metadata = [
+            serde_json::json!({"valid_from": 1}),
+            serde_json::json!({"valid_to": null}),
+            serde_json::json!({"links": {}}),
+            serde_json::json!({"links": [{"rel": "supersedes", "id": 1}]}),
+            serde_json::json!({"tags": ["ok", 1]}),
+            serde_json::json!({"source_ref": false}),
+        ];
+        for metadata in invalid_metadata {
+            edit.metadata = Some(metadata.as_object().unwrap().clone());
+            assert!(
+                validate_edit(&edit, None).is_some(),
+                "accepted invalid metadata {metadata}"
+            );
+        }
     }
 
     #[test]

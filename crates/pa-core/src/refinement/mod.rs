@@ -68,6 +68,42 @@ pub struct HarnessEntry {
     pub version: u64,
 }
 
+/// Validate the optional fact-metadata convention without restricting other keys.
+pub(crate) fn validate_fact_metadata(
+    metadata: &serde_json::Map<String, serde_json::Value>,
+) -> Option<String> {
+    for key in ["valid_from", "valid_to", "source_ref"] {
+        if metadata.get(key).is_some_and(|value| !value.is_string()) {
+            return Some(format!("metadata.{key} must be a string"));
+        }
+    }
+    if metadata.get("tags").is_some_and(|value| {
+        !value
+            .as_array()
+            .is_some_and(|tags| tags.iter().all(serde_json::Value::is_string))
+    }) {
+        return Some("metadata.tags must be an array of strings".to_string());
+    }
+    if let Some(value) = metadata.get("links") {
+        let Some(links) = value.as_array() else {
+            return Some("metadata.links must be an array".to_string());
+        };
+        for (index, link) in links.iter().enumerate() {
+            let Some(link) = link.as_object() else {
+                return Some(format!("metadata.links[{index}] must be an object"));
+            };
+            if !link.get("rel").is_some_and(serde_json::Value::is_string)
+                || !link.get("id").is_some_and(serde_json::Value::is_string)
+            {
+                return Some(format!(
+                    "metadata.links[{index}] must contain string rel and id"
+                ));
+            }
+        }
+    }
+    None
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HarnessRefinementEvent {
@@ -720,6 +756,57 @@ mod tests {
         assert!(
             load_harness_state(&dir, HarnessScope::Global).entries[&RefinementKind::Memory]
                 .is_empty()
+        );
+    }
+
+    #[test]
+    fn harness_update_preserves_fact_metadata_and_key_order() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = get_global_harness_state_dir(tmp.path());
+        let mut original = entry(
+            "m1",
+            RefinementKind::Memory,
+            HarnessScope::Global,
+            "original fact",
+        );
+        original.metadata = serde_json::json!({
+            "valid_from": "2026-01-01",
+            "valid_to": "2026-12-31T23:59:59Z",
+            "links": [{"rel": "supersedes", "id": "m0"}],
+            "tags": ["need:memory", "ctx:prime-agent"],
+            "source_ref": "session-123",
+            "unknown": {"keep": true}
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        let mut state = empty_harness_state();
+        state
+            .entries
+            .get_mut(&RefinementKind::Memory)
+            .unwrap()
+            .insert(original.id.clone(), original.clone());
+        save_harness_state(&dir, &state).unwrap();
+
+        update_harness_state(&dir, HarnessScope::Global, |state| {
+            state
+                .entries
+                .get_mut(&RefinementKind::Memory)
+                .unwrap()
+                .get_mut("m1")
+                .unwrap()
+                .content = "updated fact".to_string();
+        })
+        .unwrap();
+
+        let loaded = load_harness_state(&dir, HarnessScope::Global);
+        let loaded_entry = &loaded.entries[&RefinementKind::Memory]["m1"];
+        let mut expected = original.clone();
+        expected.content = "updated fact".to_string();
+        assert_eq!(loaded_entry, &expected);
+        assert_eq!(
+            serde_json::to_string(&loaded_entry.metadata).unwrap(),
+            serde_json::to_string(&original.metadata).unwrap()
         );
     }
 
