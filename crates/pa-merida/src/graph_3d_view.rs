@@ -1,6 +1,6 @@
 //! Bevy 3D graph demo: a cached bitmap on the right and the node text tree
 //! on the left. The tree is the keyboard and accessibility surface. Rendering
-//! runs only for an active window, so headless a11y tests never start a GPU.
+//! is requested only for an active window, so headless a11y tests request no frames.
 
 use std::cell::Cell as SharedCell;
 use std::rc::Rc;
@@ -14,7 +14,7 @@ use gpui::{
 };
 use serde_json::{Map, Value};
 
-use crate::bevy_3d::{GraphView3d, YAW_STEPS};
+use crate::bevy_3d::GraphView3d;
 use crate::graph_3d::Scene3d;
 use crate::spring_graph::{Edge, EdgeKind, Graph, GraphNode};
 use crate::theme;
@@ -56,17 +56,12 @@ pub fn demo_graph() -> Graph {
 pub struct Graph3dView {
     graph: GraphView3d,
     tree: Entity<TreeView>,
-    node_count: usize,
-    edge_count: usize,
-    yaw_step: u32,
     measured: Rc<SharedCell<(f32, f32)>>,
     image_cache: Option<(ImageKey, Arc<RenderImage>)>,
 }
 
 impl Graph3dView {
     pub fn new(graph: Graph, cx: &mut Context<Self>) -> Self {
-        let node_count = graph.nodes.len();
-        let edge_count = graph.edges.len();
         let list: Map<String, Value> = graph
             .nodes
             .iter()
@@ -89,9 +84,6 @@ impl Graph3dView {
         Self {
             graph: GraphView3d::new(scene, CACHE_BUDGET_BYTES, on_ready),
             tree,
-            node_count,
-            edge_count,
-            yaw_step: 0,
             measured: Rc::new(SharedCell::new((0.0, 0.0))),
             image_cache: None,
         }
@@ -102,12 +94,12 @@ impl Graph3dView {
     }
 
     pub fn node_count(&self) -> usize {
-        self.node_count
+        self.graph.node_count()
     }
 
     /// Advance one discrete orbit step. The next paint requests a new cache key.
     pub fn step_yaw(&mut self, cx: &mut Context<Self>) {
-        self.yaw_step = (self.yaw_step + 1) % YAW_STEPS;
+        self.graph.step_yaw();
         cx.notify();
     }
 
@@ -145,15 +137,15 @@ impl Render for Graph3dView {
         let width = clamped_u32(measured_width, 1.0, 2048.0);
         let height = clamped_u32(measured_height, 1.0, 2048.0);
         let dpi_milli = clamped_u32(window.scale_factor() * 1000.0, 500.0, 4000.0);
-        let key = (width, height, dpi_milli, self.yaw_step);
+        let yaw_step = self.graph.yaw_step();
+        let key = (width, height, dpi_milli, yaw_step);
         let has_size = measured_width >= 1.0 && measured_height >= 1.0;
         let slot = (window.is_window_active() && has_size)
-            .then(|| self.graph.slot(width, height, dpi_milli, self.yaw_step));
-        let aria: SharedString = format!(
-            "graph 3d: {} nodes, {} edges, yaw {}",
-            self.node_count, self.edge_count, self.yaw_step
-        )
-        .into();
+            .then(|| self.graph.slot(width, height, dpi_milli));
+        let node_count = self.graph.node_count();
+        let edge_count = self.graph.edge_count();
+        let aria: SharedString =
+            format!("graph 3d: {node_count} nodes, {edge_count} edges, yaw {yaw_step}").into();
         let mut status: SharedString = "activate the window to render".into();
         let content: gpui::AnyElement = match slot {
             Some(Slot::Ready(bitmap)) => {

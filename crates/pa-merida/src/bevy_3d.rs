@@ -9,7 +9,7 @@
 use std::any::Any;
 use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 
 use bevy::{
@@ -304,7 +304,7 @@ struct SceneRenderer {
     scene: Scene3d,
     /// Yaw step per content hash, filled by the view before it asks for a slot.
     yaw_steps: Arc<Mutex<HashMap<u64, u32>>>,
-    app: PersistentApp,
+    app: Arc<PersistentApp>,
 }
 
 impl Renderer for SceneRenderer {
@@ -474,11 +474,51 @@ fn spawn_scene(world: &mut World, scene: &Scene3d, target: Handle<Image>, yaw: f
     ));
 }
 
-/// The 3D graph view: a [`Scene3d`] drawn by bevy behind a [`ViewSurface`].
+/// A cheap handle to one 3D graph view: a [`Scene3d`] drawn by bevy behind a
+/// [`ViewSurface`]. Clones share the view state and its one persistent app.
+#[derive(Clone)]
 pub(crate) struct GraphView3d {
+    inner: Arc<Mutex<GraphView3dInner>>,
+}
+
+struct GraphView3dInner {
+    app: Arc<PersistentApp>,
     surface: ViewSurface,
     content_hash: u64,
+    node_count: usize,
+    edge_count: usize,
+    yaw_step: u32,
     yaw_steps: Arc<Mutex<HashMap<u64, u32>>>,
+    budget_bytes: usize,
+}
+
+impl GraphView3dInner {
+    fn new(
+        scene: Scene3d,
+        budget_bytes: usize,
+        on_ready: Arc<dyn Fn() + Send + Sync>,
+        app: Arc<PersistentApp>,
+    ) -> Self {
+        let content_hash = scene.content_hash();
+        let node_count = scene.positions.len();
+        let edge_count = scene.edges.len();
+        let yaw_steps = Arc::new(Mutex::new(HashMap::new()));
+        let renderer = Arc::new(SceneRenderer {
+            scene,
+            yaw_steps: yaw_steps.clone(),
+            app: app.clone(),
+        });
+        Self {
+            app,
+            surface: ViewSurface::new(renderer, budget_bytes, on_ready),
+            content_hash,
+            node_count,
+            edge_count,
+            yaw_step: 0,
+            yaw_steps,
+            budget_bytes,
+        }
+    }
 }
 
 impl GraphView3d {
@@ -488,29 +528,59 @@ impl GraphView3d {
         budget_bytes: usize,
         on_ready: Arc<dyn Fn() + Send + Sync>,
     ) -> Self {
-        let content_hash = scene.content_hash();
-        let yaw_steps = Arc::new(Mutex::new(HashMap::new()));
-        let renderer = Arc::new(SceneRenderer {
-            scene,
-            yaw_steps: yaw_steps.clone(),
-            app: PersistentApp::new(),
-        });
         Self {
-            surface: ViewSurface::new(renderer, budget_bytes, on_ready),
-            content_hash,
-            yaw_steps,
+            inner: Arc::new(Mutex::new(GraphView3dInner::new(
+                scene,
+                budget_bytes,
+                on_ready,
+                Arc::new(PersistentApp::new()),
+            ))),
         }
     }
 
-    /// Non-blocking. `yaw_step` is taken modulo [`YAW_STEPS`].
-    pub(crate) fn slot(&mut self, width: u32, height: u32, dpi_milli: u32, yaw_step: u32) -> Slot {
-        let yaw_step = yaw_step % YAW_STEPS;
+    fn inner(&self) -> MutexGuard<'_, GraphView3dInner> {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Replace the scene through any clone; every clone keeps the same app and
+    /// observes the new view state. Hosts supply their own redraw callback.
+    #[allow(dead_code, reason = "scene retargeting is used by the next view host")]
+    pub(crate) fn retarget(&self, scene: Scene3d, on_ready: Arc<dyn Fn() + Send + Sync>) {
+        let mut inner = self.inner();
+        let app = inner.app.clone();
+        let budget_bytes = inner.budget_bytes;
+        *inner = GraphView3dInner::new(scene, budget_bytes, on_ready, app);
+    }
+
+    pub(crate) fn node_count(&self) -> usize {
+        self.inner().node_count
+    }
+
+    pub(crate) fn edge_count(&self) -> usize {
+        self.inner().edge_count
+    }
+
+    pub(crate) fn yaw_step(&self) -> u32 {
+        self.inner().yaw_step
+    }
+
+    pub(crate) fn step_yaw(&self) {
+        let mut inner = self.inner();
+        inner.yaw_step = (inner.yaw_step + 1) % YAW_STEPS;
+    }
+
+    /// Non-blocking. Starts a render only when this view key is not cached.
+    pub(crate) fn slot(&self, width: u32, height: u32, dpi_milli: u32) -> Slot {
+        let mut inner = self.inner();
+        let yaw_step = inner.yaw_step;
         let content_hash =
-            self.content_hash ^ (u64::from(yaw_step) + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        if let Ok(mut steps) = self.yaw_steps.lock() {
-            steps.insert(content_hash, yaw_step);
-        }
-        self.surface.slot(ViewKey {
+            inner.content_hash ^ (u64::from(yaw_step) + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let Ok(mut steps) = inner.yaw_steps.lock() else {
+            return Slot::Failed("orbit table poisoned".to_string());
+        };
+        steps.insert(content_hash, yaw_step);
+        drop(steps);
+        inner.surface.slot(ViewKey {
             content_hash,
             width,
             height,
@@ -519,8 +589,8 @@ impl GraphView3d {
     }
 
     /// True when a finished render needs one redraw.
-    pub(crate) fn poll(&mut self) -> bool {
-        self.surface.poll()
+    pub(crate) fn poll(&self) -> bool {
+        self.inner().surface.poll()
     }
 }
 
@@ -862,23 +932,56 @@ mod tests {
         drop(app);
 
         let (tx, rx) = mpsc::channel();
-        let mut view = GraphView3d::new(
+        let view = GraphView3d::new(
             scene,
             64 << 20,
             Arc::new(move || {
                 let _ = tx.send(());
             }),
         );
-        assert_eq!(view.slot(SIZE.0, SIZE.1, 1000, 3), Slot::Loading);
+        for _ in 0..3 {
+            view.step_yaw();
+        }
+        assert_eq!(view.slot(SIZE.0, SIZE.1, 1000), Slot::Loading);
         rx.recv_timeout(Duration::from_secs(60))
             .expect("render ready");
         assert!(view.poll());
         let started = Instant::now();
-        let Slot::Ready(bitmap) = view.slot(SIZE.0, SIZE.1, 1000, 3) else {
+        let Slot::Ready(bitmap) = view.slot(SIZE.0, SIZE.1, 1000) else {
             panic!("slot not ready after poll");
         };
         eprintln!("cached slot: {:?}", started.elapsed());
         assert_eq!((bitmap.width, bitmap.height), SIZE);
+    }
+
+    #[test]
+    fn clones_share_one_view_and_retarget_it_together() {
+        let scene = |node_count| Scene3d {
+            positions: vec![[0.0; 3]; node_count],
+            edges: (1..node_count).map(|index| (index - 1, index)).collect(),
+        };
+        let view = GraphView3d::new(scene(2), 64 << 20, Arc::new(|| {}));
+        let clone = view.clone();
+        assert!(Arc::ptr_eq(&view.inner, &clone.inner));
+        assert_eq!(
+            (view.node_count(), view.edge_count(), view.yaw_step()),
+            (2, 1, 0)
+        );
+        clone.step_yaw();
+        assert_eq!((view.yaw_step(), clone.yaw_step()), (1, 1));
+
+        let app = view.inner().app.clone();
+        clone.retarget(scene(3), Arc::new(|| {}));
+
+        assert!(Arc::ptr_eq(&app, &view.inner().app));
+        assert_eq!(
+            (view.node_count(), view.edge_count(), view.yaw_step()),
+            (3, 2, 0)
+        );
+        assert_eq!(
+            (clone.node_count(), clone.edge_count(), clone.yaw_step()),
+            (3, 2, 0)
+        );
     }
 
     #[test]

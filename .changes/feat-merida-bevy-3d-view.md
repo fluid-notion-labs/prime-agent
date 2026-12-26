@@ -1,0 +1,1 @@
+- Merida’s 3D graph view can now be shared and retargeted without restarting its Bevy renderer.

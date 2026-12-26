@@ -1019,6 +1019,14 @@ fn graph_3d_demo_lists_nodes_and_steps_yaw_without_a_gpu(cx: &mut TestAppContext
     click(cx, "Button", "3D");
     click(cx, "Button", "graph 3d");
     assert_eq!(open_demo(&app, cx), Some(DemoId::Graph3d));
+    let node_count = app
+        .window
+        .read_with(cx, |app, cx| {
+            app.demo()
+                .and_then(|demo| demo.read(cx).graph_3d_node_count(cx))
+        })
+        .expect("read mounted 3D view");
+    assert_eq!(node_count, Some(6));
     let all = nodes(cx);
     assert!(
         find(&all, "Image", "graph 3d: 6 nodes, 7 edges, yaw 0").is_some(),
