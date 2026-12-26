@@ -1,0 +1,1 @@
+- Documented fact metadata and added shape validation for harness refinement edits.
