@@ -3,16 +3,17 @@
 //! Bevy is used for 3D only: it draws the scene offscreen on its own wgpu
 //! device and the pixels come back as a [`Bitmap`] through the shared
 //! [`ViewSurface`] seam. Layout, labels and everything 2D stay in gpui.
-//! Each render builds a short-lived headless bevy app on the worker thread,
-//! so paint never waits on it and a cached bitmap is reused until the view
-//! key changes.
+//! One dedicated thread owns a long-lived headless bevy app. Render requests
+//! arrive over a channel, so paint never waits for app startup or readback.
 
+use std::any::Any;
 use std::collections::HashMap;
-use std::sync::mpsc;
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 
 use bevy::{
-    app::{App, PluginsState},
+    app::{App, PluginsState, SubApps},
     camera::RenderTarget,
     prelude::*,
     render::{
@@ -31,19 +32,274 @@ use crate::view_surface::{Bitmap, Renderer, Slot, ViewKey, ViewSurface};
 const NODE_RADIUS: f32 = 0.04;
 const EDGE_THICKNESS: f32 = 0.008;
 const CAMERA_DISTANCE: f32 = 3.2;
-/// Frames drawn before the screenshot is requested: a capture on the first
-/// frame reads back the still-empty target.
+/// Frames drawn once when the render thread starts.
 const WARMUP_FRAMES: usize = 3;
-/// Frames pumped before giving up on the screenshot readback.
+/// Frames pumped before giving up on one screenshot readback.
 const MAX_FRAMES: usize = 120;
 /// Orbit steps per full turn: yaw is a whole number of steps so the cache
 /// key stays discrete.
 pub(crate) const YAW_STEPS: u32 = 72;
 
+type UpdateWorld = Box<dyn FnOnce(&mut World, Handle<Image>) + Send + 'static>;
+type RenderResult = Result<Bitmap, String>;
+
+struct RenderRequest {
+    width: u32,
+    height: u32,
+    update: UpdateWorld,
+    response: Sender<RenderResult>,
+}
+
+enum RenderCommand {
+    Render(RenderRequest),
+    Shutdown,
+}
+
+/// Client handle for the one app owned by the render thread.
+struct PersistentApp {
+    commands: Sender<RenderCommand>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl PersistentApp {
+    fn new() -> Self {
+        let (commands, requests) = mpsc::channel();
+        let thread = std::thread::Builder::new()
+            .name("bevy-3d-render".to_string())
+            .spawn(move || render_thread(requests))
+            .expect("spawn bevy render thread");
+        Self {
+            commands,
+            thread: Some(thread),
+        }
+    }
+
+    /// Runs on the render thread. Callers are ViewSurface workers or tests,
+    /// never the paint thread.
+    fn render_with(
+        &self,
+        width: u32,
+        height: u32,
+        update: impl FnOnce(&mut World, Handle<Image>) + Send + 'static,
+    ) -> RenderResult {
+        let (response, result) = mpsc::channel();
+        self.commands
+            .send(RenderCommand::Render(RenderRequest {
+                width,
+                height,
+                update: Box::new(update),
+                response,
+            }))
+            .map_err(|_| "bevy render thread is not running".to_string())?;
+        result
+            .recv()
+            .map_err(|_| "bevy render thread stopped without a result".to_string())?
+    }
+}
+
+impl Drop for PersistentApp {
+    fn drop(&mut self) {
+        // The thread may already have stopped after returning a render error.
+        let _ = self.commands.send(RenderCommand::Shutdown);
+        if let Some(thread) = self.thread.take() {
+            if thread.join().is_err() {
+                tracing::error!("bevy render thread panicked during shutdown");
+            }
+        }
+    }
+}
+
+struct RenderState {
+    sub_apps: SubApps,
+    target: Handle<Image>,
+    size: (u32, u32),
+    next_request_id: u64,
+    screenshot_tx: Sender<(u64, Image)>,
+    screenshot_rx: Receiver<(u64, Image)>,
+}
+
+impl RenderState {
+    fn new() -> Result<Self, String> {
+        let mut app = App::new();
+        app.add_plugins(
+            DefaultPlugins
+                .set(WindowPlugin {
+                    primary_window: None,
+                    exit_condition: ExitCondition::DontExit,
+                    ..default()
+                })
+                .set(RenderPlugin {
+                    synchronous_pipeline_compilation: true,
+                    ..default()
+                })
+                .disable::<PipelinedRenderingPlugin>(),
+        );
+        while app.plugins_state() == PluginsState::Adding {
+            std::thread::yield_now();
+        }
+        app.finish();
+        app.cleanup();
+        let mut sub_apps = std::mem::take(app.sub_apps_mut());
+        let target = sub_apps
+            .main
+            .world_mut()
+            .resource_mut::<Assets<Image>>()
+            .add(Image::new_target_texture(
+                1,
+                1,
+                TextureFormat::Rgba8UnormSrgb,
+                None,
+            ));
+        let (screenshot_tx, screenshot_rx) = mpsc::channel();
+        let mut state = Self {
+            sub_apps,
+            target,
+            size: (1, 1),
+            next_request_id: 0,
+            screenshot_tx,
+            screenshot_rx,
+        };
+        for _ in 0..WARMUP_FRAMES {
+            state.update()?;
+        }
+        Ok(state)
+    }
+
+    fn update(&mut self) -> Result<(), String> {
+        self.sub_apps.update();
+        self.sub_apps
+            .main
+            .world()
+            .resource::<RenderDevice>()
+            .wgpu_device()
+            .poll(PollType::Wait {
+                submission_index: None,
+                timeout: None,
+            })
+            .map_err(|error| format!("gpu poll failed: {error}"))
+    }
+
+    fn render(&mut self, request: RenderRequest) -> RenderResult {
+        if self.size != (request.width, request.height) {
+            let old_target = self.target.clone();
+            self.target = {
+                let mut images = self
+                    .sub_apps
+                    .main
+                    .world_mut()
+                    .resource_mut::<Assets<Image>>();
+                images.remove(&old_target);
+                images.add(Image::new_target_texture(
+                    request.width,
+                    request.height,
+                    TextureFormat::Rgba8UnormSrgb,
+                    None,
+                ))
+            };
+            self.size = (request.width, request.height);
+        }
+        let RenderRequest {
+            width,
+            height,
+            update,
+            ..
+        } = request;
+        let request_id = self.next_request_id;
+        self.next_request_id = self.next_request_id.wrapping_add(1);
+        update(self.sub_apps.main.world_mut(), self.target.clone());
+        let screenshot_tx = self.screenshot_tx.clone();
+        self.sub_apps
+            .main
+            .world_mut()
+            .spawn(Screenshot::image(self.target.clone()))
+            .observe(move |captured: On<ScreenshotCaptured>| {
+                let _ = screenshot_tx.send((request_id, captured.image.clone()));
+            });
+        for _ in 0..MAX_FRAMES {
+            self.update()?;
+            if let Ok((captured_id, image)) = self.screenshot_rx.try_recv() {
+                if captured_id != request_id {
+                    continue;
+                }
+                let pixels = image.data.ok_or("screenshot has no pixel data")?;
+                if pixels.len() != (width * height * 4) as usize {
+                    return Err(format!(
+                        "screenshot has {} bytes, want {width}x{height}x4",
+                        pixels.len(),
+                    ));
+                }
+                return Ok(Bitmap {
+                    width,
+                    height,
+                    pixels: pixels.into(),
+                });
+            }
+        }
+        Err("3D render produced no frame".to_string())
+    }
+}
+
+fn panic_message(panic: &(dyn Any + Send)) -> String {
+    panic
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| panic.downcast_ref::<&str>().map(ToString::to_string))
+        .unwrap_or_default()
+}
+
+fn render_thread(requests: Receiver<RenderCommand>) {
+    let (mut state, startup_error) = match std::panic::catch_unwind(RenderState::new) {
+        Ok(Ok(state)) => (Some(state), None),
+        Ok(Err(message)) => (None, Some(message)),
+        Err(panic) => (
+            None,
+            Some(format!(
+                "bevy render thread panicked: {}",
+                panic_message(panic.as_ref())
+            )),
+        ),
+    };
+    while let Ok(command) = requests.recv() {
+        match command {
+            RenderCommand::Shutdown => break,
+            RenderCommand::Render(request) => {
+                let response = request.response.clone();
+                let Some(state) = state.as_mut() else {
+                    let message = startup_error
+                        .clone()
+                        .unwrap_or_else(|| "bevy renderer is unavailable".to_string());
+                    if response.send(Err(message)).is_err() {
+                        break;
+                    }
+                    continue;
+                };
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    state.render(request)
+                }));
+                let (result, failed) = match result {
+                    Ok(Ok(bitmap)) => (Ok(bitmap), false),
+                    Ok(Err(message)) => (Err(message), true),
+                    Err(panic) => (
+                        Err(format!(
+                            "bevy render thread panicked: {}",
+                            panic_message(panic.as_ref())
+                        )),
+                        true,
+                    ),
+                };
+                if response.send(result).is_err() || failed {
+                    break;
+                }
+            }
+        }
+    }
+}
+
 struct SceneRenderer {
     scene: Scene3d,
     /// Yaw step per content hash, filled by the view before it asks for a slot.
     yaw_steps: Arc<Mutex<HashMap<u64, u32>>>,
+    app: PersistentApp,
 }
 
 impl Renderer for SceneRenderer {
@@ -55,160 +311,162 @@ impl Renderer for SceneRenderer {
             .get(&key.content_hash)
             .copied()
             .ok_or_else(|| "no orbit registered for view".to_string())?;
-        render_scene(&self.scene, yaw_step, key.width, key.height)
+        render_scene(&self.app, &self.scene, yaw_step, key.width, key.height)
     }
 }
 
-fn render_scene(scene: &Scene3d, yaw_step: u32, width: u32, height: u32) -> Result<Bitmap, String> {
+fn render_scene(
+    app: &PersistentApp,
+    scene: &Scene3d,
+    yaw_step: u32,
+    width: u32,
+    height: u32,
+) -> Result<Bitmap, String> {
     let yaw = yaw_step as f32 / YAW_STEPS as f32 * std::f32::consts::TAU;
-    render_with(width, height, |world, target| {
-        spawn_scene(world, scene, target, yaw);
+    let scene = scene.clone();
+    app.render_with(width, height, move |world, target| {
+        spawn_scene(world, &scene, target, yaw);
     })
 }
 
-/// Builds a headless bevy app, lets `spawn` fill the world (one camera
-/// drawing into the given target) and reads the frame back.
-fn render_with(
-    width: u32,
-    height: u32,
-    spawn: impl FnOnce(&mut World, Handle<Image>),
-) -> Result<Bitmap, String> {
-    let mut app = App::new();
-    app.add_plugins(
-        DefaultPlugins
-            .set(WindowPlugin {
-                primary_window: None,
-                exit_condition: ExitCondition::DontExit,
-                ..default()
-            })
-            .set(RenderPlugin {
-                synchronous_pipeline_compilation: true,
-                ..default()
-            })
-            .disable::<PipelinedRenderingPlugin>(),
-    );
-    while app.plugins_state() == PluginsState::Adding {
-        std::thread::yield_now();
-    }
-    app.finish();
-    app.cleanup();
-    let mut sub_apps = std::mem::take(app.sub_apps_mut());
-
-    let target = Image::new_target_texture(width, height, TextureFormat::Rgba8UnormSrgb, None);
-    let target = sub_apps
-        .main
-        .world_mut()
-        .resource_mut::<Assets<Image>>()
-        .add(target);
-
-    spawn(sub_apps.main.world_mut(), target.clone());
-
-    let (tx, rx) = mpsc::channel();
-    for frame in 0..MAX_FRAMES {
-        if frame == WARMUP_FRAMES {
-            let tx = tx.clone();
-            sub_apps
-                .main
-                .world_mut()
-                .spawn(Screenshot::image(target.clone()))
-                .observe(move |captured: On<ScreenshotCaptured>| {
-                    let _ = tx.send(captured.image.clone());
-                });
-        }
-        sub_apps.update();
-        sub_apps
-            .main
-            .world()
-            .resource::<RenderDevice>()
-            .wgpu_device()
-            .poll(PollType::Wait {
-                submission_index: None,
-                timeout: None,
-            })
-            .map_err(|e| format!("gpu poll failed: {e}"))?;
-        if let Ok(image) = rx.try_recv() {
-            let pixels = image.data.ok_or("screenshot has no pixel data")?;
-            if pixels.len() != (width * height * 4) as usize {
-                return Err(format!(
-                    "screenshot has {} bytes, want {}x{}x4",
-                    pixels.len(),
-                    width,
-                    height
-                ));
-            }
-            return Ok(Bitmap {
-                width,
-                height,
-                pixels: pixels.into(),
-            });
-        }
-    }
-    Err("3D render produced no frame".to_string())
+#[derive(Resource)]
+struct GraphAssets {
+    node_mesh: Handle<Mesh>,
+    edge_mesh: Handle<Mesh>,
+    node_material: Handle<StandardMaterial>,
+    edge_material: Handle<StandardMaterial>,
 }
 
-fn spawn_scene(world: &mut World, scene: &Scene3d, target: Handle<Image>, yaw: f32) {
-    let node_mesh = world
-        .resource_mut::<Assets<Mesh>>()
-        .add(Sphere::new(NODE_RADIUS).mesh().uv(24, 16));
-    let edge_mesh =
-        world
-            .resource_mut::<Assets<Mesh>>()
-            .add(Cuboid::new(EDGE_THICKNESS, EDGE_THICKNESS, 1.0));
-    let mut materials = world.resource_mut::<Assets<StandardMaterial>>();
-    let node_material = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.54, 0.71, 0.98),
-        perceptual_roughness: 0.5,
-        ..default()
-    });
-    let edge_material = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.42, 0.44, 0.53),
-        perceptual_roughness: 0.8,
-        ..default()
-    });
+#[derive(Resource)]
+struct GraphSceneState {
+    scene: Option<Scene3d>,
+    nodes: Vec<Entity>,
+    edges: Vec<Entity>,
+    camera: Entity,
+}
 
-    world.insert_resource(ClearColor(Color::srgb(0.07, 0.07, 0.11)));
-    world.insert_resource(GlobalAmbientLight {
-        brightness: 300.0,
-        ..default()
-    });
-    world.spawn((
-        DirectionalLight {
-            shadow_maps_enabled: false,
+/// Reuses graph entities and GPU assets until the scene itself changes.
+/// Camera yaw and the render target are updated for every request.
+fn spawn_scene(world: &mut World, scene: &Scene3d, target: Handle<Image>, yaw: f32) {
+    if world.get_resource::<GraphSceneState>().is_none() {
+        let node_mesh = world
+            .resource_mut::<Assets<Mesh>>()
+            .add(Sphere::new(NODE_RADIUS).mesh().uv(24, 16));
+        let edge_mesh = world.resource_mut::<Assets<Mesh>>().add(Cuboid::new(
+            EDGE_THICKNESS,
+            EDGE_THICKNESS,
+            1.0,
+        ));
+        let (node_material, edge_material) = {
+            let mut materials = world.resource_mut::<Assets<StandardMaterial>>();
+            let node_material = materials.add(StandardMaterial {
+                base_color: Color::srgb(0.54, 0.71, 0.98),
+                perceptual_roughness: 0.5,
+                ..default()
+            });
+            let edge_material = materials.add(StandardMaterial {
+                base_color: Color::srgb(0.42, 0.44, 0.53),
+                perceptual_roughness: 0.8,
+                ..default()
+            });
+            (node_material, edge_material)
+        };
+        world.insert_resource(GraphAssets {
+            node_mesh,
+            edge_mesh,
+            node_material,
+            edge_material,
+        });
+        world.insert_resource(ClearColor(Color::srgb(0.07, 0.07, 0.11)));
+        world.insert_resource(GlobalAmbientLight {
+            brightness: 300.0,
             ..default()
-        },
-        Transform::from_xyz(3.0, 6.0, 4.0).looking_at(Vec3::ZERO, Vec3::Y),
-    ));
+        });
+        world.spawn((
+            DirectionalLight {
+                shadow_maps_enabled: false,
+                ..default()
+            },
+            Transform::from_xyz(3.0, 6.0, 4.0).looking_at(Vec3::ZERO, Vec3::Y),
+        ));
+        let camera = world
+            .spawn((
+                Camera3d::default(),
+                RenderTarget::Image(target.clone().into()),
+                Transform::IDENTITY,
+            ))
+            .id();
+        world.insert_resource(GraphSceneState {
+            scene: None,
+            nodes: Vec::new(),
+            edges: Vec::new(),
+            camera,
+        });
+    }
+
+    let scene_changed = world.resource::<GraphSceneState>().scene.as_ref() != Some(scene);
+    if scene_changed {
+        let (old_nodes, old_edges) = {
+            let mut state = world.resource_mut::<GraphSceneState>();
+            (
+                std::mem::take(&mut state.nodes),
+                std::mem::take(&mut state.edges),
+            )
+        };
+        for entity in old_nodes.into_iter().chain(old_edges) {
+            assert!(world.despawn(entity), "graph entity already despawned");
+        }
+        let assets = world.resource::<GraphAssets>();
+        let node_mesh = assets.node_mesh.clone();
+        let edge_mesh = assets.edge_mesh.clone();
+        let node_material = assets.node_material.clone();
+        let edge_material = assets.edge_material.clone();
+        let mut nodes = Vec::with_capacity(scene.positions.len());
+        for position in &scene.positions {
+            nodes.push(
+                world
+                    .spawn((
+                        Mesh3d(node_mesh.clone()),
+                        MeshMaterial3d(node_material.clone()),
+                        Transform::from_translation(Vec3::from(*position)),
+                    ))
+                    .id(),
+            );
+        }
+        let mut edges = Vec::with_capacity(scene.edges.len());
+        for &(a, b) in &scene.edges {
+            let (from, to) = (
+                Vec3::from(scene.positions[a]),
+                Vec3::from(scene.positions[b]),
+            );
+            let length = from.distance(to);
+            if length <= f32::EPSILON {
+                continue;
+            }
+            edges.push(
+                world
+                    .spawn((
+                        Mesh3d(edge_mesh.clone()),
+                        MeshMaterial3d(edge_material.clone()),
+                        Transform::from_translation((from + to) / 2.0)
+                            .looking_at(to, Vec3::Y)
+                            .with_scale(Vec3::new(1.0, 1.0, length)),
+                    ))
+                    .id(),
+            );
+        }
+        let mut state = world.resource_mut::<GraphSceneState>();
+        state.scene = Some(scene.clone());
+        state.nodes = nodes;
+        state.edges = edges;
+    }
+
+    let camera = world.resource::<GraphSceneState>().camera;
     let eye = Quat::from_rotation_y(yaw) * Vec3::new(0.0, 0.8, CAMERA_DISTANCE);
-    world.spawn((
-        Camera3d::default(),
+    world.entity_mut(camera).insert((
         RenderTarget::Image(target.into()),
         Transform::from_translation(eye).looking_at(Vec3::ZERO, Vec3::Y),
     ));
-
-    for p in &scene.positions {
-        world.spawn((
-            Mesh3d(node_mesh.clone()),
-            MeshMaterial3d(node_material.clone()),
-            Transform::from_translation(Vec3::from(*p)),
-        ));
-    }
-    for &(a, b) in &scene.edges {
-        let (from, to) = (
-            Vec3::from(scene.positions[a]),
-            Vec3::from(scene.positions[b]),
-        );
-        let length = from.distance(to);
-        if length <= f32::EPSILON {
-            continue;
-        }
-        world.spawn((
-            Mesh3d(edge_mesh.clone()),
-            MeshMaterial3d(edge_material.clone()),
-            Transform::from_translation((from + to) / 2.0)
-                .looking_at(to, Vec3::Y)
-                .with_scale(Vec3::new(1.0, 1.0, length)),
-        ));
-    }
 }
 
 /// The 3D graph view: a [`Scene3d`] drawn by bevy behind a [`ViewSurface`].
@@ -230,6 +488,7 @@ impl GraphView3d {
         let renderer = Arc::new(SceneRenderer {
             scene,
             yaw_steps: yaw_steps.clone(),
+            app: PersistentApp::new(),
         });
         Self {
             surface: ViewSurface::new(renderer, budget_bytes, on_ready),
@@ -308,17 +567,19 @@ mod tests {
 
     /// Bevy panics on the calling thread when wgpu finds no adapter. Only that
     /// panic skips the test (with a printed reason); any other failure fails it.
-    fn or_skip(
-        render: impl FnOnce() -> Result<Bitmap, String> + std::panic::UnwindSafe,
-    ) -> Option<Bitmap> {
-        match std::panic::catch_unwind(render) {
-            Ok(result) => Some(result.expect("render")),
+    fn or_skip(render: impl FnOnce() -> Result<Bitmap, String>) -> Option<Bitmap> {
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(render)) {
+            Ok(Ok(bitmap)) => Some(bitmap),
+            Ok(Err(message)) => {
+                if message.contains("adapter") || message.contains("GPU") {
+                    eprintln!("SKIPPED bevy 3D render: no GPU adapter ({message})");
+                    None
+                } else {
+                    panic!("render failed: {message}");
+                }
+            }
             Err(panic) => {
-                let message = panic
-                    .downcast_ref::<String>()
-                    .cloned()
-                    .or_else(|| panic.downcast_ref::<&str>().map(ToString::to_string))
-                    .unwrap_or_default();
+                let message = panic_message(panic.as_ref());
                 if message.contains("adapter") || message.contains("GPU") {
                     eprintln!("SKIPPED bevy 3D render: no GPU adapter ({message})");
                     None
@@ -508,7 +769,10 @@ mod tests {
     #[test]
     fn flat_square_is_cut_out_and_composite_over_backdrop() {
         let started = Instant::now();
-        let Some(bitmap) = or_skip(|| render_with(SIZE.0, SIZE.1, spawn_primitives)) else {
+        let Some(bitmap) = or_skip(|| {
+            let app = PersistentApp::new();
+            app.render_with(SIZE.0, SIZE.1, spawn_primitives)
+        }) else {
             return;
         };
         eprintln!(
@@ -569,7 +833,8 @@ mod tests {
     fn graph_view_renders_orbits_and_caches() {
         let scene = Scene3d::from_graph(&ring_with_chords(8));
         let started = Instant::now();
-        let Some(first) = or_skip(|| render_scene(&scene, 0, SIZE.0, SIZE.1)) else {
+        let app = PersistentApp::new();
+        let Some(first) = or_skip(|| render_scene(&app, &scene, 0, SIZE.0, SIZE.1)) else {
             return;
         };
         eprintln!("graph render (cold): {:?}", started.elapsed());
@@ -578,9 +843,10 @@ mod tests {
         save_png(&first, "render.png");
 
         let started = Instant::now();
-        let turned = render_scene(&scene, YAW_STEPS / 8, SIZE.0, SIZE.1).expect("second render");
+        let turned =
+            render_scene(&app, &scene, YAW_STEPS / 8, SIZE.0, SIZE.1).expect("second render");
         eprintln!(
-            "graph render (second app, yaw step): {:?}",
+            "graph render (persistent app, yaw step): {:?}",
             started.elapsed()
         );
         assert_ne!(
@@ -588,6 +854,7 @@ mod tests {
             "yaw step did not change the image"
         );
         save_png(&turned, "render-1.png");
+        drop(app);
 
         let (tx, rx) = mpsc::channel();
         let mut view = GraphView3d::new(
@@ -607,5 +874,33 @@ mod tests {
         };
         eprintln!("cached slot: {:?}", started.elapsed());
         assert_eq!((bitmap.width, bitmap.height), SIZE);
+    }
+
+    #[test]
+    fn persistent_app_makes_successive_orbit_renders_fast() {
+        let scene = Scene3d::from_graph(&ring_with_chords(8));
+        let started = Instant::now();
+        let app = PersistentApp::new();
+        let Some(first) = or_skip(|| render_scene(&app, &scene, 0, SIZE.0, SIZE.1)) else {
+            return;
+        };
+        let first_elapsed = started.elapsed();
+
+        let started = Instant::now();
+        let second = render_scene(&app, &scene, YAW_STEPS / 8, SIZE.0, SIZE.1)
+            .expect("second persistent render");
+        let second_elapsed = started.elapsed();
+        let speedup = first_elapsed.as_secs_f64() / second_elapsed.as_secs_f64().max(f64::EPSILON);
+        eprintln!(
+            "persistent app renders: first {first_elapsed:?}, second {second_elapsed:?}, speedup {speedup:.1}x"
+        );
+        assert_ne!(
+            first.pixels, second.pixels,
+            "yaw step did not change the image on the persistent app"
+        );
+        assert!(
+            speedup >= 5.0,
+            "second render was only {speedup:.1}x faster; first {first_elapsed:?}, second {second_elapsed:?}"
+        );
     }
 }
