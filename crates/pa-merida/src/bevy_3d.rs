@@ -651,6 +651,13 @@ mod tests {
     /// Pixels this close to a shape outline are anti-aliased: not sampled.
     const BAND_PX: f32 = 4.0;
 
+    /// Bevy apps built concurrently in one process race on shader loading and
+    /// render blank frames, so every rendering test holds this for its duration.
+    fn serialize_gpu() -> MutexGuard<'static, ()> {
+        static GPU: Mutex<()> = Mutex::new(());
+        GPU.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn ring_with_chords(n: usize) -> Graph {
         let edge = |from, to| Edge {
             from,
@@ -895,6 +902,7 @@ mod tests {
 
     #[test]
     fn flat_square_is_cut_out_and_composite_over_backdrop() {
+        let _gpu = serialize_gpu();
         let started = Instant::now();
         let Some(bitmap) = or_skip(|| {
             let app = PersistentApp::new();
@@ -1043,6 +1051,7 @@ mod tests {
 
     #[test]
     fn perspective_square_stays_square_when_target_resizes() {
+        let _gpu = serialize_gpu();
         let app = PersistentApp::new();
         for (index, (width, height)) in [(640, 480), (322, 482), (655, 320)].into_iter().enumerate()
         {
@@ -1078,6 +1087,7 @@ mod tests {
 
     #[test]
     fn perspective_square_stays_square_at_scale_factor() {
+        let _gpu = serialize_gpu();
         let app = PersistentApp::new();
         for (index, dpi_milli) in [1000, 2000].into_iter().enumerate() {
             let result = app.render_with(320, 240, dpi_milli, update_perspective_square);
@@ -1112,6 +1122,7 @@ mod tests {
 
     #[test]
     fn graph_view_renders_orbits_and_caches() {
+        let _gpu = serialize_gpu();
         let scene = Scene3d::from_graph(&ring_with_chords(8));
         let started = Instant::now();
         let app = PersistentApp::new();
@@ -1171,6 +1182,7 @@ mod tests {
 
     #[test]
     fn clones_share_one_view_and_retarget_it_together() {
+        let _gpu = serialize_gpu();
         let scene = |node_count| Scene3d {
             positions: vec![[0.0; 3]; node_count],
             edges: (1..node_count).map(|index| (index - 1, index)).collect(),
@@ -1205,6 +1217,7 @@ mod tests {
 
     #[test]
     fn persistent_app_makes_successive_orbit_renders_fast() {
+        let _gpu = serialize_gpu();
         let scene = Scene3d::from_graph(&ring_with_chords(8));
         let started = Instant::now();
         let app = PersistentApp::new();
