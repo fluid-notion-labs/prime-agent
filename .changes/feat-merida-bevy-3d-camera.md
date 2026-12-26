@@ -1,0 +1,1 @@
+- Merida's 3D graph view now renders at the display's scale and supports mouse-drag orbit and wheel zoom.

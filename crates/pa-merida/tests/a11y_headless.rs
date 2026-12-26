@@ -1012,6 +1012,14 @@ fn chart_demo_lists_the_title_and_all_twelve_points(cx: &mut TestAppContext) {
 }
 
 #[cfg(feature = "bevy-3d")]
+fn graph_3d_camera_node(cx: &mut VisualTestContext) -> Node {
+    nodes(cx)
+        .into_iter()
+        .find(|node| node.role == "Image" && node.label.starts_with("graph 3d:"))
+        .expect("graph 3d camera node")
+}
+
+#[cfg(feature = "bevy-3d")]
 #[gpui::test]
 fn graph_3d_demo_lists_nodes_and_steps_yaw_without_a_gpu(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
@@ -1050,6 +1058,54 @@ fn graph_3d_demo_lists_nodes_and_steps_yaw_without_a_gpu(cx: &mut TestAppContext
     );
     cx.simulate_keystrokes("ctrl-alt-r");
     assert!(has(cx, "Image", "graph 3d: 6 nodes, 7 edges, yaw 1"));
+}
+
+#[cfg(feature = "bevy-3d")]
+#[gpui::test]
+fn graph_3d_mouse_drag_and_wheel_change_camera_without_changing_nodes(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, ScrollDelta, ScrollWheelEvent, point, px};
+
+    let (app, cx) = open(cx);
+    cx.simulate_keystrokes("ctrl-alt-d");
+    click(cx, "Button", "3D");
+    click(cx, "Button", "graph 3d");
+    let node_count_before = app
+        .window
+        .read_with(cx, |app, cx| {
+            app.demo()
+                .and_then(|demo| demo.read(cx).graph_3d_node_count(cx))
+        })
+        .expect("read mounted 3D view");
+    let initial = graph_3d_camera_node(cx);
+    assert!(initial.description.contains("pitch 0.24"), "{initial:?}");
+    assert!(initial.description.contains("distance 3.30"), "{initial:?}");
+
+    let bounds = cx.debug_bounds("graph-3d-plot").expect("3D plot bounds");
+    let start = bounds.center();
+    let drag_end = point(start.x + px(30.0), start.y + px(40.0));
+    cx.simulate_mouse_move(start, None, Modifiers::default());
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(drag_end, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_up(drag_end, MouseButton::Left, Modifiers::default());
+    let dragged = graph_3d_camera_node(cx);
+    assert!(dragged.description.contains("pitch 0.36"), "{dragged:?}");
+    assert!(dragged.description.contains("distance 3.30"), "{dragged:?}");
+
+    cx.simulate_event(ScrollWheelEvent {
+        position: drag_end,
+        delta: ScrollDelta::Pixels(point(px(0.0), px(100.0))),
+        ..Default::default()
+    });
+    let zoomed = graph_3d_camera_node(cx);
+    assert!(zoomed.description.contains("distance 1.21"), "{zoomed:?}");
+    let node_count_after = app
+        .window
+        .read_with(cx, |app, cx| {
+            app.demo()
+                .and_then(|demo| demo.read(cx).graph_3d_node_count(cx))
+        })
+        .expect("read mounted 3D view after camera input");
+    assert_eq!((node_count_before, node_count_after), (Some(6), Some(6)));
 }
 
 #[gpui::test]
