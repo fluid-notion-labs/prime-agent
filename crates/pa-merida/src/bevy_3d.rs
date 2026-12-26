@@ -46,6 +46,7 @@ type RenderResult = Result<Bitmap, String>;
 struct RenderRequest {
     width: u32,
     height: u32,
+    dpi_milli: u32,
     update: UpdateWorld,
     response: Sender<RenderResult>,
 }
@@ -80,6 +81,7 @@ impl PersistentApp {
         &self,
         width: u32,
         height: u32,
+        dpi_milli: u32,
         update: impl FnOnce(&mut World, Handle<Image>) + Send + 'static,
     ) -> RenderResult {
         let (response, result) = mpsc::channel();
@@ -87,6 +89,7 @@ impl PersistentApp {
             .send(RenderCommand::Render(RenderRequest {
                 width,
                 height,
+                dpi_milli,
                 update: Box::new(update),
                 response,
             }))
@@ -107,6 +110,14 @@ impl Drop for PersistentApp {
             }
         }
     }
+}
+
+fn physical_size(width: u32, height: u32, dpi_milli: u32) -> (u32, u32) {
+    let physical_dimension = |logical| {
+        let scaled = (u64::from(logical) * u64::from(dpi_milli) + 500) / 1000;
+        u32::try_from(scaled).unwrap_or(u32::MAX).max(1)
+    };
+    (physical_dimension(width), physical_dimension(height))
 }
 
 struct RenderState {
@@ -179,7 +190,15 @@ impl RenderState {
     }
 
     fn render(&mut self, request: RenderRequest) -> RenderResult {
-        if self.size != (request.width, request.height) {
+        let RenderRequest {
+            width: logical_width,
+            height: logical_height,
+            dpi_milli,
+            update,
+            ..
+        } = request;
+        let (width, height) = physical_size(logical_width, logical_height, dpi_milli);
+        if self.size != (width, height) {
             let old_target = self.target.clone();
             self.target = {
                 let mut images = self
@@ -189,20 +208,14 @@ impl RenderState {
                     .resource_mut::<Assets<Image>>();
                 images.remove(&old_target);
                 images.add(Image::new_target_texture(
-                    request.width,
-                    request.height,
+                    width,
+                    height,
                     TextureFormat::Rgba8UnormSrgb,
                     None,
                 ))
             };
-            self.size = (request.width, request.height);
+            self.size = (width, height);
         }
-        let RenderRequest {
-            width,
-            height,
-            update,
-            ..
-        } = request;
         let request_id = self.next_request_id;
         self.next_request_id = self.next_request_id.wrapping_add(1);
         let target = self.target.clone();
@@ -329,7 +342,14 @@ impl Renderer for SceneRenderer {
             .get(&key.content_hash)
             .copied()
             .ok_or_else(|| "no orbit registered for view".to_string())?;
-        render_scene(&self.app, &self.scene, yaw_step, key.width, key.height)
+        render_scene(
+            &self.app,
+            &self.scene,
+            yaw_step,
+            key.width,
+            key.height,
+            key.dpi_milli,
+        )
     }
 }
 
@@ -339,10 +359,11 @@ fn render_scene(
     yaw_step: u32,
     width: u32,
     height: u32,
+    dpi_milli: u32,
 ) -> Result<Bitmap, String> {
     let yaw = yaw_step as f32 / YAW_STEPS as f32 * std::f32::consts::TAU;
     let scene = scene.clone();
-    app.render_with(width, height, move |world, target| {
+    app.render_with(width, height, dpi_milli, move |world, target| {
         spawn_scene(world, &scene, target, yaw);
     })
 }
@@ -859,7 +880,7 @@ mod tests {
         let started = Instant::now();
         let Some(bitmap) = or_skip(|| {
             let app = PersistentApp::new();
-            app.render_with(SIZE.0, SIZE.1, spawn_primitives)
+            app.render_with(SIZE.0, SIZE.1, 1000, spawn_primitives)
         }) else {
             return;
         };
@@ -1007,7 +1028,7 @@ mod tests {
         let app = PersistentApp::new();
         for (index, (width, height)) in [(640, 480), (322, 482), (655, 320)].into_iter().enumerate()
         {
-            let result = app.render_with(width, height, update_perspective_square);
+            let result = app.render_with(width, height, 1000, update_perspective_square);
             let bitmap = if index == 0 {
                 let Some(bitmap) = or_skip(|| result) else {
                     return;
@@ -1038,11 +1059,45 @@ mod tests {
     }
 
     #[test]
+    fn perspective_square_stays_square_at_scale_factor() {
+        let app = PersistentApp::new();
+        for (index, dpi_milli) in [1000, 2000].into_iter().enumerate() {
+            let result = app.render_with(320, 240, dpi_milli, update_perspective_square);
+            let bitmap = if index == 0 {
+                let Some(bitmap) = or_skip(|| result) else {
+                    return;
+                };
+                bitmap
+            } else {
+                result.expect("perspective square render at scale 2")
+            };
+            let expected_size = (320 * dpi_milli / 1000, 240 * dpi_milli / 1000);
+            assert_eq!(
+                (bitmap.width, bitmap.height),
+                expected_size,
+                "wrong physical target size at dpi_milli {dpi_milli}"
+            );
+            save_png(&bitmap, &format!("dpi-{dpi_milli}.png"));
+            let geometry = square_geometry(&bitmap);
+            eprintln!(
+                "perspective square dpi {dpi_milli}: {}x{} px in {:?}",
+                geometry.width, geometry.height, expected_size,
+            );
+            assert!(
+                geometry.width.abs_diff(geometry.height) <= 2,
+                "perspective square skewed at dpi_milli {dpi_milli}: {}x{} px",
+                geometry.width,
+                geometry.height
+            );
+        }
+    }
+
+    #[test]
     fn graph_view_renders_orbits_and_caches() {
         let scene = Scene3d::from_graph(&ring_with_chords(8));
         let started = Instant::now();
         let app = PersistentApp::new();
-        let Some(first) = or_skip(|| render_scene(&app, &scene, 0, SIZE.0, SIZE.1)) else {
+        let Some(first) = or_skip(|| render_scene(&app, &scene, 0, SIZE.0, SIZE.1, 1000)) else {
             return;
         };
         eprintln!("graph render (cold): {:?}", started.elapsed());
@@ -1052,7 +1107,7 @@ mod tests {
 
         let started = Instant::now();
         let turned =
-            render_scene(&app, &scene, YAW_STEPS / 8, SIZE.0, SIZE.1).expect("second render");
+            render_scene(&app, &scene, YAW_STEPS / 8, SIZE.0, SIZE.1, 1000).expect("second render");
         eprintln!(
             "graph render (persistent app, yaw step): {:?}",
             started.elapsed()
@@ -1122,13 +1177,13 @@ mod tests {
         let scene = Scene3d::from_graph(&ring_with_chords(8));
         let started = Instant::now();
         let app = PersistentApp::new();
-        let Some(first) = or_skip(|| render_scene(&app, &scene, 0, SIZE.0, SIZE.1)) else {
+        let Some(first) = or_skip(|| render_scene(&app, &scene, 0, SIZE.0, SIZE.1, 1000)) else {
             return;
         };
         let first_elapsed = started.elapsed();
 
         let started = Instant::now();
-        let second = render_scene(&app, &scene, YAW_STEPS / 8, SIZE.0, SIZE.1)
+        let second = render_scene(&app, &scene, YAW_STEPS / 8, SIZE.0, SIZE.1, 1000)
             .expect("second persistent render");
         let second_elapsed = started.elapsed();
         let speedup = first_elapsed.as_secs_f64() / second_elapsed.as_secs_f64().max(f64::EPSILON);
