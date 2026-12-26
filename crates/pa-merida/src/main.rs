@@ -116,9 +116,11 @@ fn main() {
                         // Settings and install-id disk work stays off the paint thread.
                         drop(runtime_handle.spawn_blocking(move || {
                             let agent_dir = match pa_types::platform::dirs::agent_dir() {
-                                Ok(path) => path,
-                                Err(error) => {
-                                    eprintln!("pa-merida: telemetry disabled: {error}");
+                                Some(path) => path,
+                                None => {
+                                    eprintln!(
+                                        "pa-merida: telemetry disabled: agent dir unavailable"
+                                    );
                                     return;
                                 }
                             };
