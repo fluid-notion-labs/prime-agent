@@ -32,7 +32,7 @@ use crate::view_surface::{Bitmap, Renderer, Slot, ViewKey, ViewSurface};
 const NODE_RADIUS: f32 = 0.04;
 const EDGE_THICKNESS: f32 = 0.008;
 const CAMERA_DISTANCE: f32 = 3.2;
-/// Frames drawn once when the render thread starts.
+/// Frames drawn after the first scene is installed. Later requests reuse the app.
 const WARMUP_FRAMES: usize = 3;
 /// Frames pumped before giving up on one screenshot readback.
 const MAX_FRAMES: usize = 120;
@@ -113,6 +113,7 @@ struct RenderState {
     sub_apps: SubApps,
     target: Handle<Image>,
     size: (u32, u32),
+    warmed_up: bool,
     next_request_id: u64,
     screenshot_tx: Sender<(u64, Image)>,
     screenshot_rx: Receiver<(u64, Image)>,
@@ -151,18 +152,15 @@ impl RenderState {
                 None,
             ));
         let (screenshot_tx, screenshot_rx) = mpsc::channel();
-        let mut state = Self {
+        Ok(Self {
             sub_apps,
             target,
             size: (1, 1),
+            warmed_up: false,
             next_request_id: 0,
             screenshot_tx,
             screenshot_rx,
-        };
-        for _ in 0..WARMUP_FRAMES {
-            state.update()?;
-        }
-        Ok(state)
+        })
     }
 
     fn update(&mut self) -> Result<(), String> {
@@ -208,6 +206,12 @@ impl RenderState {
         let request_id = self.next_request_id;
         self.next_request_id = self.next_request_id.wrapping_add(1);
         update(self.sub_apps.main.world_mut(), self.target.clone());
+        if !self.warmed_up {
+            for _ in 0..WARMUP_FRAMES {
+                self.update()?;
+            }
+            self.warmed_up = true;
+        }
         let screenshot_tx = self.screenshot_tx.clone();
         self.sub_apps
             .main
