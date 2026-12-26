@@ -9,13 +9,14 @@ use std::sync::Arc;
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    Context, Entity, ImageSource, ObjectFit, Render, RenderImage, SharedString, Window, canvas,
+    Context, Entity, ImageSource, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ObjectFit, Pixels, Point, Render, RenderImage, ScrollWheelEvent, SharedString, Window, canvas,
     div, img, px, rgb,
 };
 use serde_json::{Map, Value};
 
 use crate::bevy_3d::GraphView3d;
-use crate::graph_3d::Scene3d;
+use crate::graph_3d::{CameraState, Scene3d};
 use crate::spring_graph::{Edge, EdgeKind, Graph, GraphNode};
 use crate::theme;
 use crate::tree_view::TreeView;
@@ -24,7 +25,7 @@ use crate::view_surface::{Bitmap, Slot};
 const CACHE_BUDGET_BYTES: usize = 67_108_864;
 const DEMO_NODE_NAMES: [&str; 6] = ["origin", "layout", "scene", "render", "bitmap", "demo"];
 
-type ImageKey = (u32, u32, u32, u32);
+type ImageKey = (u32, u32, u32, CameraState);
 
 /// The small fixed graph shown by the 3D demo.
 pub fn demo_graph() -> Graph {
@@ -57,6 +58,7 @@ pub struct Graph3dView {
     graph: GraphView3d,
     tree: Entity<TreeView>,
     measured: Rc<SharedCell<(f32, f32)>>,
+    drag_position: Option<Point<Pixels>>,
     image_cache: Option<(ImageKey, Arc<RenderImage>)>,
 }
 
@@ -85,6 +87,7 @@ impl Graph3dView {
             graph: GraphView3d::new(scene, CACHE_BUDGET_BYTES, on_ready),
             tree,
             measured: Rc::new(SharedCell::new((0.0, 0.0))),
+            drag_position: None,
             image_cache: None,
         }
     }
@@ -131,14 +134,15 @@ fn clamped_u32(value: f32, min: f32, max: f32) -> u32 {
 }
 
 impl Render for Graph3dView {
-    fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.graph.poll();
         let (measured_width, measured_height) = self.measured.get();
         let width = clamped_u32(measured_width, 1.0, 2048.0);
         let height = clamped_u32(measured_height, 1.0, 2048.0);
         let dpi_milli = clamped_u32(window.scale_factor() * 1000.0, 500.0, 4000.0);
         let yaw_step = self.graph.yaw_step();
-        let key = (width, height, dpi_milli, yaw_step);
+        let camera = self.graph.camera();
+        let key = (width, height, dpi_milli, camera);
         let has_size = measured_width >= 1.0 && measured_height >= 1.0;
         let slot = (window.is_window_active() && has_size)
             .then(|| self.graph.slot(width, height, dpi_milli));
@@ -170,6 +174,11 @@ impl Render for Graph3dView {
             }
             None => div().child(status.clone()).into_any_element(),
         };
+        let yaw = camera.yaw;
+        let pitch = camera.pitch;
+        let distance = camera.distance;
+        let aria_description: SharedString =
+            format!("{status}; yaw {yaw:.2}, pitch {pitch:.2}, distance {distance:.2}").into();
         let measured = self.measured.clone();
         let probe = canvas(
             move |bounds, window, _| {
@@ -199,15 +208,54 @@ impl Render for Graph3dView {
             .child(
                 div()
                     .id("graph-3d-plot")
+                    .debug_selector(|| "graph-3d-plot".to_owned())
                     .role(Role::Image)
                     .aria_label(aria)
-                    .aria_description(status.clone())
+                    .aria_description(aria_description)
                     .relative()
                     .flex_1()
                     .min_w_0()
                     .min_h_0()
                     .h_full()
                     .overflow_hidden()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &MouseDownEvent, _, _| {
+                            this.drag_position = Some(event.position);
+                        }),
+                    )
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(|this, _: &MouseUpEvent, _, _| {
+                            this.drag_position = None;
+                        }),
+                    )
+                    .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                        if event.pressed_button != Some(MouseButton::Left) {
+                            this.drag_position = None;
+                            return;
+                        }
+                        let Some(previous) = this.drag_position else {
+                            return;
+                        };
+                        this.drag_position = Some(event.position);
+                        let delta_x = f32::from(event.position.x - previous.x);
+                        let delta_y = f32::from(event.position.y - previous.y);
+                        if delta_x == 0.0 && delta_y == 0.0 {
+                            return;
+                        }
+                        this.graph.orbit(delta_x, delta_y);
+                        cx.notify();
+                    }))
+                    .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, _, cx| {
+                        let delta = event.delta.pixel_delta(px(20.0));
+                        let delta_y = f32::from(delta.y);
+                        if delta_y == 0.0 {
+                            return;
+                        }
+                        this.graph.zoom(delta_y);
+                        cx.notify();
+                    }))
                     .child(probe)
                     .child(content)
                     .child(

@@ -26,20 +26,15 @@ use bevy::{
     window::{ExitCondition, WindowPlugin},
 };
 
-use crate::graph_3d::Scene3d;
+use crate::graph_3d::{CameraState, Scene3d};
 use crate::view_surface::{Bitmap, Renderer, Slot, ViewKey, ViewSurface};
 
 const NODE_RADIUS: f32 = 0.04;
 const EDGE_THICKNESS: f32 = 0.008;
-const CAMERA_DISTANCE: f32 = 3.2;
 /// Frames drawn after the first scene is installed. Later requests reuse the app.
 const WARMUP_FRAMES: usize = 3;
 /// Frames pumped before giving up on one screenshot readback.
 const MAX_FRAMES: usize = 120;
-/// Orbit steps per full turn: yaw is a whole number of steps so the cache
-/// key stays discrete.
-pub(crate) const YAW_STEPS: u32 = 72;
-
 type UpdateWorld = Box<dyn FnOnce(&mut World, Handle<Image>) + Send + 'static>;
 type RenderResult = Result<Bitmap, String>;
 
@@ -328,24 +323,24 @@ fn render_thread(requests: Receiver<RenderCommand>) {
 
 struct SceneRenderer {
     scene: Scene3d,
-    /// Yaw step per content hash, filled by the view before it asks for a slot.
-    yaw_steps: Arc<Mutex<HashMap<u64, u32>>>,
+    /// Camera state per content hash, filled by the view before it asks for a slot.
+    cameras: Arc<Mutex<HashMap<u64, CameraState>>>,
     app: Arc<PersistentApp>,
 }
 
 impl Renderer for SceneRenderer {
     fn render(&self, key: ViewKey) -> Result<Bitmap, String> {
-        let yaw_step = self
-            .yaw_steps
+        let camera = self
+            .cameras
             .lock()
-            .map_err(|_| "orbit table poisoned".to_string())?
+            .map_err(|_| "camera table poisoned".to_string())?
             .get(&key.content_hash)
             .copied()
-            .ok_or_else(|| "no orbit registered for view".to_string())?;
+            .ok_or_else(|| "no camera registered for view".to_string())?;
         render_scene(
             &self.app,
             &self.scene,
-            yaw_step,
+            camera,
             key.width,
             key.height,
             key.dpi_milli,
@@ -356,15 +351,14 @@ impl Renderer for SceneRenderer {
 fn render_scene(
     app: &PersistentApp,
     scene: &Scene3d,
-    yaw_step: u32,
+    camera: CameraState,
     width: u32,
     height: u32,
     dpi_milli: u32,
 ) -> Result<Bitmap, String> {
-    let yaw = yaw_step as f32 / YAW_STEPS as f32 * std::f32::consts::TAU;
     let scene = scene.clone();
     app.render_with(width, height, dpi_milli, move |world, target| {
-        spawn_scene(world, &scene, target, yaw);
+        spawn_scene(world, &scene, target, camera);
     })
 }
 
@@ -385,8 +379,13 @@ struct GraphSceneState {
 }
 
 /// Reuses graph entities and GPU assets until the scene itself changes.
-/// Camera yaw and the render target are updated for every request.
-fn spawn_scene(world: &mut World, scene: &Scene3d, target: Handle<Image>, yaw: f32) {
+/// Camera orbit and the render target are updated for every request.
+fn spawn_scene(
+    world: &mut World,
+    scene: &Scene3d,
+    target: Handle<Image>,
+    camera_state: CameraState,
+) {
     if world.get_resource::<GraphSceneState>().is_none() {
         let node_mesh = world
             .resource_mut::<Assets<Mesh>>()
@@ -501,7 +500,7 @@ fn spawn_scene(world: &mut World, scene: &Scene3d, target: Handle<Image>, yaw: f
     }
 
     let camera = world.resource::<GraphSceneState>().camera;
-    let eye = Quat::from_rotation_y(yaw) * Vec3::new(0.0, 0.8, CAMERA_DISTANCE);
+    let eye = Vec3::from(camera_state.eye());
     world.entity_mut(camera).insert((
         RenderTarget::Image(target.into()),
         Transform::from_translation(eye).looking_at(Vec3::ZERO, Vec3::Y),
@@ -521,8 +520,8 @@ struct GraphView3dInner {
     content_hash: u64,
     node_count: usize,
     edge_count: usize,
-    yaw_step: u32,
-    yaw_steps: Arc<Mutex<HashMap<u64, u32>>>,
+    camera: CameraState,
+    cameras: Arc<Mutex<HashMap<u64, CameraState>>>,
     budget_bytes: usize,
 }
 
@@ -536,10 +535,10 @@ impl GraphView3dInner {
         let content_hash = scene.content_hash();
         let node_count = scene.positions.len();
         let edge_count = scene.edges.len();
-        let yaw_steps = Arc::new(Mutex::new(HashMap::new()));
+        let cameras = Arc::new(Mutex::new(HashMap::new()));
         let renderer = Arc::new(SceneRenderer {
             scene,
-            yaw_steps: yaw_steps.clone(),
+            cameras: cameras.clone(),
             app: app.clone(),
         });
         Self {
@@ -548,8 +547,8 @@ impl GraphView3dInner {
             content_hash,
             node_count,
             edge_count,
-            yaw_step: 0,
-            yaw_steps,
+            camera: CameraState::default(),
+            cameras,
             budget_bytes,
         }
     }
@@ -594,26 +593,36 @@ impl GraphView3d {
         self.inner().edge_count
     }
 
+    pub(crate) fn camera(&self) -> CameraState {
+        self.inner().camera
+    }
+
     pub(crate) fn yaw_step(&self) -> u32 {
-        self.inner().yaw_step
+        self.inner().camera.yaw_step()
     }
 
     pub(crate) fn step_yaw(&self) {
-        let mut inner = self.inner();
-        inner.yaw_step = (inner.yaw_step + 1) % YAW_STEPS;
+        self.inner().camera.step_yaw();
+    }
+
+    pub(crate) fn orbit(&self, delta_x: f32, delta_y: f32) {
+        self.inner().camera.orbit(delta_x, delta_y);
+    }
+
+    pub(crate) fn zoom(&self, delta_y: f32) {
+        self.inner().camera.zoom(delta_y);
     }
 
     /// Non-blocking. Starts a render only when this view key is not cached.
     pub(crate) fn slot(&self, width: u32, height: u32, dpi_milli: u32) -> Slot {
         let mut inner = self.inner();
-        let yaw_step = inner.yaw_step;
-        let content_hash =
-            inner.content_hash ^ (u64::from(yaw_step) + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        let Ok(mut steps) = inner.yaw_steps.lock() else {
-            return Slot::Failed("orbit table poisoned".to_string());
+        let camera = inner.camera;
+        let content_hash = camera.content_hash(inner.content_hash);
+        let Ok(mut cameras) = inner.cameras.lock() else {
+            return Slot::Failed("camera table poisoned".to_string());
         };
-        steps.insert(content_hash, yaw_step);
-        drop(steps);
+        cameras.insert(content_hash, camera);
+        drop(cameras);
         inner.surface.slot(ViewKey {
             content_hash,
             width,
@@ -631,6 +640,7 @@ impl GraphView3d {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graph_3d::YAW_STEPS;
     use crate::spring_graph::{Edge, EdgeKind, Graph, GraphNode};
     use bevy::camera::ScalingMode;
     use std::time::{Duration, Instant};
@@ -659,6 +669,14 @@ mod tests {
                 .chain([edge(0, n / 2), edge(1, n - 2)])
                 .collect(),
         }
+    }
+
+    fn camera_at_yaw_step(step: u32) -> CameraState {
+        let mut camera = CameraState::default();
+        for _ in 0..step {
+            camera.step_yaw();
+        }
+        camera
     }
 
     fn save_png(bitmap: &Bitmap, name: &str) {
@@ -1097,7 +1115,9 @@ mod tests {
         let scene = Scene3d::from_graph(&ring_with_chords(8));
         let started = Instant::now();
         let app = PersistentApp::new();
-        let Some(first) = or_skip(|| render_scene(&app, &scene, 0, SIZE.0, SIZE.1, 1000)) else {
+        let Some(first) =
+            or_skip(|| render_scene(&app, &scene, CameraState::default(), SIZE.0, SIZE.1, 1000))
+        else {
             return;
         };
         eprintln!("graph render (cold): {:?}", started.elapsed());
@@ -1106,8 +1126,15 @@ mod tests {
         save_png(&first, "render.png");
 
         let started = Instant::now();
-        let turned =
-            render_scene(&app, &scene, YAW_STEPS / 8, SIZE.0, SIZE.1, 1000).expect("second render");
+        let turned = render_scene(
+            &app,
+            &scene,
+            camera_at_yaw_step(YAW_STEPS / 8),
+            SIZE.0,
+            SIZE.1,
+            1000,
+        )
+        .expect("second render");
         eprintln!(
             "graph render (persistent app, yaw step): {:?}",
             started.elapsed()
@@ -1157,6 +1184,9 @@ mod tests {
         );
         clone.step_yaw();
         assert_eq!((view.yaw_step(), clone.yaw_step()), (1, 1));
+        clone.orbit(30.0, 40.0);
+        clone.zoom(100.0);
+        assert_eq!(view.camera(), clone.camera());
 
         let app = view.inner().app.clone();
         clone.retarget(scene(3), Arc::new(|| {}));
@@ -1170,6 +1200,7 @@ mod tests {
             (clone.node_count(), clone.edge_count(), clone.yaw_step()),
             (3, 2, 0)
         );
+        assert_eq!(view.camera(), CameraState::default());
     }
 
     #[test]
@@ -1177,14 +1208,23 @@ mod tests {
         let scene = Scene3d::from_graph(&ring_with_chords(8));
         let started = Instant::now();
         let app = PersistentApp::new();
-        let Some(first) = or_skip(|| render_scene(&app, &scene, 0, SIZE.0, SIZE.1, 1000)) else {
+        let Some(first) =
+            or_skip(|| render_scene(&app, &scene, CameraState::default(), SIZE.0, SIZE.1, 1000))
+        else {
             return;
         };
         let first_elapsed = started.elapsed();
 
         let started = Instant::now();
-        let second = render_scene(&app, &scene, YAW_STEPS / 8, SIZE.0, SIZE.1, 1000)
-            .expect("second persistent render");
+        let second = render_scene(
+            &app,
+            &scene,
+            camera_at_yaw_step(YAW_STEPS / 8),
+            SIZE.0,
+            SIZE.1,
+            1000,
+        )
+        .expect("second persistent render");
         let second_elapsed = started.elapsed();
         let speedup = first_elapsed.as_secs_f64() / second_elapsed.as_secs_f64().max(f64::EPSILON);
         eprintln!(
