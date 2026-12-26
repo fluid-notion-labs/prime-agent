@@ -904,6 +904,126 @@ mod tests {
         }
     }
 
+    #[derive(Resource)]
+    struct PerspectiveSquareState {
+        camera: Entity,
+    }
+
+    fn update_perspective_square(world: &mut World, target: Handle<Image>) {
+        if world.get_resource::<PerspectiveSquareState>().is_some() {
+            let camera = world.resource::<PerspectiveSquareState>().camera;
+            world
+                .entity_mut(camera)
+                .insert(RenderTarget::Image(target.into()));
+            return;
+        }
+
+        let mesh = world
+            .resource_mut::<Assets<Mesh>>()
+            .add(Cuboid::new(1.0, 1.0, 0.02));
+        let material = world
+            .resource_mut::<Assets<StandardMaterial>>()
+            .add(StandardMaterial {
+                base_color: Color::srgb_u8(30, 190, 60),
+                unlit: true,
+                ..default()
+            });
+        world.spawn((Mesh3d(mesh), MeshMaterial3d(material), Transform::IDENTITY));
+        world.insert_resource(ClearColor(Color::NONE));
+        let camera = world
+            .spawn((
+                Camera3d::default(),
+                bevy::render::view::Tonemapping::None,
+                RenderTarget::Image(target.into()),
+                Transform::from_xyz(0.0, 0.0, CAMERA_Z).looking_at(Vec3::ZERO, Vec3::Y),
+            ))
+            .id();
+        world.insert_resource(PerspectiveSquareState { camera });
+    }
+
+    struct SquareGeometry {
+        width: u32,
+        height: u32,
+        left_drift: u32,
+        right_drift: u32,
+    }
+
+    fn square_geometry(bitmap: &Bitmap) -> SquareGeometry {
+        let mut rows = Vec::new();
+        for y in 0..bitmap.height {
+            let mut xs = (0..bitmap.width).filter(|&x| pixel(bitmap, x as f32, y as f32)[3] >= 128);
+            if let Some(left) = xs.next() {
+                let right = xs.last().unwrap_or(left);
+                rows.push((y, left, right));
+            }
+        }
+        assert!(rows.len() >= 5, "square silhouette is missing or too small");
+        let top = rows.first().expect("rows checked above").0;
+        let bottom = rows.last().expect("rows checked above").0;
+        let left = rows
+            .iter()
+            .map(|row| row.1)
+            .min()
+            .expect("rows checked above");
+        let right = rows
+            .iter()
+            .map(|row| row.2)
+            .max()
+            .expect("rows checked above");
+        let core = &rows[rows.len() / 5..rows.len() * 4 / 5];
+        let expected_left = core[0].1;
+        let expected_right = core[0].2;
+        SquareGeometry {
+            width: right - left + 1,
+            height: bottom - top + 1,
+            left_drift: core
+                .iter()
+                .map(|row| row.1.abs_diff(expected_left))
+                .max()
+                .unwrap_or(0),
+            right_drift: core
+                .iter()
+                .map(|row| row.2.abs_diff(expected_right))
+                .max()
+                .unwrap_or(0),
+        }
+    }
+
+    #[test]
+    fn perspective_square_stays_square_when_target_resizes() {
+        let app = PersistentApp::new();
+        for (index, (width, height)) in [(640, 480), (322, 482), (655, 320)].into_iter().enumerate()
+        {
+            let result = app.render_with(width, height, update_perspective_square);
+            let bitmap = if index == 0 {
+                let Some(bitmap) = or_skip(|| result) else {
+                    return;
+                };
+                bitmap
+            } else {
+                result.expect("perspective square render after resize")
+            };
+            save_png(&bitmap, &format!("skew-{width}x{height}.png"));
+            let geometry = square_geometry(&bitmap);
+            eprintln!(
+                "perspective square {width}x{height}: {}x{} px, left drift {}, right drift {}",
+                geometry.width, geometry.height, geometry.left_drift, geometry.right_drift
+            );
+            assert!(
+                geometry.width.abs_diff(geometry.height) <= 2,
+                "perspective square skewed at {width}x{height}: {}x{} px",
+                geometry.width,
+                geometry.height
+            );
+            assert!(
+                geometry.left_drift <= 2 && geometry.right_drift <= 2,
+                "perspective square edges shear at {width}x{height}: left drift {}, right drift {}",
+                geometry.left_drift,
+                geometry.right_drift
+            );
+        }
+    }
+
     #[test]
     fn graph_view_renders_orbits_and_caches() {
         let scene = Scene3d::from_graph(&ring_with_chords(8));
