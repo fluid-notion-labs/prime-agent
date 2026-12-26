@@ -1,7 +1,9 @@
 //! Root view: switches between the chat layout and the full-screen tasklist.
 
 use gpui::prelude::*;
-use gpui::{div, px, rgb, Entity, Focusable, KeyDownEvent, Render, Window};
+use gpui::{Entity, Focusable, KeyDownEvent, Render, Window, div, px, rgb};
+#[cfg(feature = "bevy-3d")]
+use pa_telemetry::{MeridaGraph3dDemoOpened, TelemetryClient};
 
 use crate::app_state::{AppMode, AppState, MessageSink};
 use crate::composer::Composer;
@@ -10,17 +12,17 @@ use crate::demo_screen::{CloseDemo, DemoScreen};
 use crate::demos::{DemoId, TreeFile};
 use crate::devforge_panel::DevforgePanel;
 use crate::facet_indicator::{FacetIndicator, strip_visible};
+use crate::help_view::HelpView;
+use crate::keymap::{KeyTier, lookup};
 use crate::model_chooser_view::ModelChooserView;
 use crate::session_tree::SessionTreeView;
 use crate::settings_menu::SettingsMenu;
 use crate::sidebar::SidebarView;
 use crate::status_bar::{ModelTitleClicked, StatusBar};
-use crate::help_view::HelpView;
-use crate::keymap::{lookup, KeyTier};
 use crate::synopsis_view::SynopsisView;
 use crate::tasks_panel::TasksPanel;
 use crate::transcript_view::TranscriptView;
-use crate::tree_view::{experimental_key, ExperimentalAction};
+use crate::tree_view::{ExperimentalAction, experimental_key};
 use crate::view_picker::ViewPicker;
 
 /// Palette: the root surface behind all regions.
@@ -51,6 +53,10 @@ pub struct MeridaApp {
     /// Focus rule: while true the demo screen owns focus and the composer is not rendered.
     demo_open: bool,
     demo_bar: Entity<DemoBar>,
+    #[cfg(feature = "bevy-3d")]
+    telemetry: Option<TelemetryClient>,
+    #[cfg(feature = "bevy-3d")]
+    pending_graph_3d_open: bool,
 }
 
 impl Render for MeridaApp {
@@ -230,8 +236,9 @@ impl Render for MeridaApp {
                 let inner = lookup(m.control, m.alt, m.shift, &ev.keystroke.key)
                     .filter(|b| b.tier == KeyTier::InnerCircle);
                 if let Some(binding) = inner {
-                    this.composer
-                        .update(cx, |composer, cx| composer.run_inner_circle(binding.action, cx));
+                    this.composer.update(cx, |composer, cx| {
+                        composer.run_inner_circle(binding.action, cx)
+                    });
                     cx.stop_propagation();
                     return;
                 }
@@ -293,6 +300,38 @@ impl MeridaApp {
         self.demo_open
     }
 
+    /// Install the background-built client and release one open that arrived first.
+    #[cfg(feature = "bevy-3d")]
+    pub fn set_telemetry(&mut self, client: TelemetryClient, cx: &gpui::App) {
+        self.telemetry = Some(client);
+        if self.pending_graph_3d_open {
+            self.pending_graph_3d_open = false;
+            self.track_demo_opened(DemoId::Graph3d, cx);
+        }
+    }
+
+    #[cfg(feature = "bevy-3d")]
+    fn track_demo_opened(&mut self, id: DemoId, cx: &gpui::App) {
+        if id != DemoId::Graph3d {
+            return;
+        }
+        let Some(client) = self.telemetry.clone() else {
+            self.pending_graph_3d_open = true;
+            return;
+        };
+        let Some(node_count) = self
+            .demo
+            .as_ref()
+            .and_then(|demo| demo.read(cx).graph_3d_node_count(cx))
+        else {
+            return;
+        };
+        let Ok(node_count) = u64::try_from(node_count) else {
+            return;
+        };
+        MeridaGraph3dDemoOpened { node_count }.track(&client);
+    }
+
     fn new_demo(
         &mut self,
         file: TreeFile,
@@ -315,6 +354,8 @@ impl MeridaApp {
             demo.update(cx, |d, cx| d.show(id, cx));
         }
         self.set_demo_open(true, window, cx);
+        #[cfg(feature = "bevy-3d")]
+        self.track_demo_opened(id, cx);
     }
 
     fn toggle_demo(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
@@ -323,6 +364,16 @@ impl MeridaApp {
         }
         let open = !self.demo_open;
         self.set_demo_open(open, window, cx);
+        #[cfg(feature = "bevy-3d")]
+        if open && self.demo.is_some() {
+            let id = self
+                .demo
+                .as_ref()
+                .expect("demo checked above")
+                .read(cx)
+                .open();
+            self.track_demo_opened(id, cx);
+        }
     }
 
     /// The only place focus moves for the demo screen: mode decides the owner.
@@ -400,6 +451,10 @@ impl MeridaApp {
             demo: None,
             demo_open: false,
             demo_bar,
+            #[cfg(feature = "bevy-3d")]
+            telemetry: None,
+            #[cfg(feature = "bevy-3d")]
+            pending_graph_3d_open: false,
         }
     }
 }

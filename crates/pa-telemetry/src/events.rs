@@ -11,8 +11,8 @@
 
 use serde_json::Value;
 
-use crate::properties::Properties;
 use crate::TelemetryClient;
+use crate::properties::Properties;
 
 /// A fresh prompt or a loop continuation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -209,6 +209,21 @@ impl AgentInstallationStage {
             properties.set("session_restore_failed", Value::from(failed));
         }
         client.track("agent installation stage", properties);
+    }
+}
+
+/// `merida graph 3d demo opened`: adoption of the bevy graph demo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MeridaGraph3dDemoOpened {
+    pub node_count: u64,
+}
+
+impl MeridaGraph3dDemoOpened {
+    /// Record the opening on the shared lifecycle telemetry client.
+    pub fn track(&self, client: &TelemetryClient) {
+        let mut properties = Properties::new();
+        properties.set("node_count", Value::from(self.node_count));
+        client.track("merida graph 3d demo opened", properties);
     }
 }
 

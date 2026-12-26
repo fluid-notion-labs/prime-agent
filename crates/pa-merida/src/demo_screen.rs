@@ -5,11 +5,13 @@
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    div, px, rgb, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Render,
-    SharedString, Window,
+    Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Render, SharedString,
+    Window, div, px, rgb,
 };
 
 use crate::demos::{DemoId, DemoView, TreeFile};
+#[cfg(feature = "bevy-3d")]
+use crate::keymap::{Action, lookup};
 use crate::theme;
 use crate::tree_view::TreeView;
 use crate::treemap_view::TreemapView;
@@ -30,7 +32,12 @@ impl EventEmitter<CloseDemo> for DemoScreen {}
 impl DemoScreen {
     /// `file`: a JSON value from `--tree`, shown in place of the sample data.
     pub fn new(file: TreeFile, cx: &mut Context<Self>) -> Self {
-        let mut screen = Self { file, built: Vec::new(), open: DemoId::Text, focus: cx.focus_handle() };
+        let mut screen = Self {
+            file,
+            built: Vec::new(),
+            open: DemoId::Text,
+            focus: cx.focus_handle(),
+        };
         screen.show(DemoId::Text, cx);
         screen
     }
@@ -46,9 +53,21 @@ impl DemoScreen {
         })
     }
 
+    #[cfg(feature = "bevy-3d")]
+    pub fn graph_3d_node_count(&self, cx: &gpui::App) -> Option<usize> {
+        self.built.iter().find_map(|(_, view)| match view {
+            DemoView::Graph3d(graph) => Some(graph.read(cx).node_count()),
+            DemoView::Tree(_) | DemoView::Spring(_) | DemoView::Treemap(_) | DemoView::Chart(_) => {
+                None
+            }
+        })
+    }
+
     /// Tree of the open demo.
     pub fn active_tree(&self, cx: &gpui::App) -> Entity<TreeView> {
-        self.view(self.open).expect("the open demo is built").tree(cx)
+        self.view(self.open)
+            .expect("the open demo is built")
+            .tree(cx)
     }
 
     pub fn show(&mut self, id: DemoId, cx: &mut Context<Self>) {
@@ -61,11 +80,29 @@ impl DemoScreen {
     }
 
     fn view(&self, id: DemoId) -> Option<&DemoView> {
-        self.built.iter().find(|(built, _)| *built == id).map(|(_, view)| view)
+        self.built
+            .iter()
+            .find(|(built, _)| *built == id)
+            .map(|(_, view)| view)
     }
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, _w: &mut Window, cx: &mut Context<Self>) {
         if ev.keystroke.modifiers.modified() {
+            #[cfg(feature = "bevy-3d")]
+            if let Some(binding) = lookup(
+                ev.keystroke.modifiers.control,
+                ev.keystroke.modifiers.alt,
+                ev.keystroke.modifiers.shift,
+                &ev.keystroke.key,
+            ) {
+                if binding.action == Action::StepGraph3dYaw {
+                    if let Some(DemoView::Graph3d(graph)) = self.view(self.open) {
+                        let graph = graph.clone();
+                        graph.update(cx, |graph, cx| graph.step_yaw(cx));
+                        cx.stop_propagation();
+                    }
+                }
+            }
             return;
         }
         let key = ev.keystroke.key.as_str();
@@ -94,17 +131,25 @@ impl Focusable for DemoScreen {
 
 impl Render for DemoScreen {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let content: gpui::AnyElement = match self.view(self.open).expect("the open demo is built") {
+        let content: gpui::AnyElement = match self.view(self.open).expect("the open demo is built")
+        {
             DemoView::Tree(tree) => tree.clone().into_any_element(),
             DemoView::Spring(spring) => spring.clone().into_any_element(),
             DemoView::Treemap(treemap) => treemap.clone().into_any_element(),
             DemoView::Chart(chart) => chart.clone().into_any_element(),
+            #[cfg(feature = "bevy-3d")]
+            DemoView::Graph3d(graph) => graph.clone().into_any_element(),
         };
         let tree = self.active_tree(cx);
         let title: SharedString = tree.read(cx).title().to_owned().into();
         let status: SharedString = {
             let path = tree.read(cx).model().reference().path;
-            if path.is_empty() { "/".to_owned() } else { path }.into()
+            if path.is_empty() {
+                "/".to_owned()
+            } else {
+                path
+            }
+            .into()
         };
         let header = div()
             .id("demo-header")

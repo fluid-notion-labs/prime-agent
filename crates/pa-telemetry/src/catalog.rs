@@ -776,6 +776,13 @@ const AUTOCOMPACT_THRESHOLD_CHANGED: EventRule = EventRule {
     )],
 };
 
+/// Adoption of the merida bevy graph demo; only the sample's node count.
+const MERIDA_GRAPH_3D_DEMO_OPENED: EventRule = EventRule {
+    name: "merida graph 3d demo opened",
+    since: 2,
+    properties: &[("node_count", required(count()))],
+};
+
 /// The onboarding journey's real stages only.
 const ONBOARDING_STAGE: EventRule = EventRule {
     name: "onboarding stage",
@@ -1268,6 +1275,7 @@ pub fn catalog() -> Vec<&'static EventRule> {
         &AGENT_SESSION_ENDED,
         &AGENT_COMMAND_USED,
         &AUTOCOMPACT_THRESHOLD_CHANGED,
+        &MERIDA_GRAPH_3D_DEMO_OPENED,
         &ONBOARDING_STAGE,
         &ONBOARDING_COMPLETED,
         &AGENT_STARTUP_STAGE,

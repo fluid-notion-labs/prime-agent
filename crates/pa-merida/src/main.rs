@@ -8,7 +8,7 @@
 //! via the keymap.
 
 use gpui::prelude::*;
-use gpui::{px, size, App, Bounds, Focusable, Point, WindowBounds, WindowOptions};
+use gpui::{App, Bounds, Focusable, Point, WindowBounds, WindowOptions, px, size};
 use gpui_platform::application;
 use pa_daemon::socket::resolve_daemon_socket_path;
 
@@ -60,10 +60,14 @@ fn tree_arg() -> Option<(String, serde_json::Value)> {
         .position(|a| a == "--tree")
         .and_then(|i| args.get(i + 1).cloned())
         .or_else(|| std::env::var("PA_MERIDA_TREE").ok())?;
-    let text = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| { eprintln!("pa-merida: cannot read {path}: {e}"); std::process::exit(1) });
-    let value = serde_json::from_str(&text)
-        .unwrap_or_else(|e| { eprintln!("pa-merida: {path} is not JSON: {e}"); std::process::exit(1) });
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+        eprintln!("pa-merida: cannot read {path}: {e}");
+        std::process::exit(1)
+    });
+    let value = serde_json::from_str(&text).unwrap_or_else(|e| {
+        eprintln!("pa-merida: {path} is not JSON: {e}");
+        std::process::exit(1)
+    });
     Some((path, value))
 }
 
@@ -105,6 +109,30 @@ fn main() {
                 },
                 |window, cx| {
                     let merida_root = project_root();
+                    #[cfg(feature = "bevy-3d")]
+                    let mut telemetry_rx = {
+                        let (telemetry_tx, telemetry_rx) = tokio::sync::mpsc::unbounded_channel();
+                        let telemetry_root = merida_root.clone();
+                        // Settings and install-id disk work stays off the paint thread.
+                        drop(runtime_handle.spawn_blocking(move || {
+                            let agent_dir = match pa_types::platform::dirs::agent_dir() {
+                                Ok(path) => path,
+                                Err(error) => {
+                                    eprintln!("pa-merida: telemetry disabled: {error}");
+                                    return;
+                                }
+                            };
+                            let settings = pa_core::settings::SettingsManager::create(
+                                &telemetry_root,
+                                &agent_dir,
+                            );
+                            let client = pa_core::session_engine::telemetry::build_client(
+                                &settings, &agent_dir,
+                            );
+                            let _ = telemetry_tx.send(client);
+                        }));
+                        telemetry_rx
+                    };
                     let (devforge_handle, mut devforge_events, devforge_seam) =
                         devforge::launch(&runtime_handle, merida_root);
                     let (sink, mut ui_rx) =
@@ -142,7 +170,10 @@ fn main() {
                         std::process::exit(1);
                     });
                     std::fs::create_dir_all(&merida_state).unwrap_or_else(|e| {
-                        eprintln!("pa-merida: cannot create state dir {}: {e}", merida_state.display());
+                        eprintln!(
+                            "pa-merida: cannot create state dir {}: {e}",
+                            merida_state.display()
+                        );
                         std::process::exit(1);
                     });
                     let sidebar_db = paths::sidebar_db_path(&merida_state);
@@ -154,6 +185,18 @@ fn main() {
 
                     let tree = tree_arg();
                     cx.new(|cx| {
+                        #[cfg(feature = "bevy-3d")]
+                        cx.spawn(async move |view, cx| {
+                            while let Some(client) = telemetry_rx.recv().await {
+                                if view
+                                    .update(cx, |app, cx| app.set_telemetry(client, cx))
+                                    .is_err()
+                                {
+                                    break;
+                                }
+                            }
+                        })
+                        .detach();
                         let mut app =
                             MeridaApp::new(state, devforge, sidebar, Box::new(sink), window, cx);
                         if let Some((path, value)) = tree {

@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::{
-    accesskit, AppContext, Entity, Keystroke, TestAppContext, VisualTestContext, WindowHandle,
+    AppContext, Entity, Keystroke, TestAppContext, VisualTestContext, WindowHandle, accesskit,
 };
 use pa_merida::app_state::{
     AppMode, AppState, ConnectionStatus, MessageSink, TranscriptRow, UiUpdate,
@@ -16,15 +16,15 @@ use pa_merida::build_info::BuildInfo;
 use pa_merida::composer::Composer;
 use pa_merida::current_model::CurrentModel;
 use pa_merida::demos::DemoId;
-use pa_merida::keymap::{swap_ctrl_alt, Action, Binding, KeyTier, BINDINGS};
 use pa_merida::dev_relay::{
-    dispatch_actions, relay_action_to_request, KeyAction, RelayAction, RelayActionKind,
+    KeyAction, RelayAction, RelayActionKind, dispatch_actions, relay_action_to_request,
 };
-use pa_merida::devforge::{dead_seam, DevforgeCmd, DevforgeEvent, ScenarioStatus};
+use pa_merida::devforge::{DevforgeCmd, DevforgeEvent, ScenarioStatus, dead_seam};
 use pa_merida::devforge_panel::DevforgePanel;
+use pa_merida::keymap::{Action, BINDINGS, Binding, KeyTier, swap_ctrl_alt};
 use pa_merida::merida_app::MeridaApp;
 use pa_merida::sidebar::SidebarView;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 #[derive(Clone, Default)]
@@ -997,13 +997,51 @@ fn chart_demo_lists_the_title_and_all_twelve_points(cx: &mut TestAppContext) {
         find(&all, "Image", "chart: token usage per turn, 12 points").is_some(),
         "chart node"
     );
-    for (i, value) in [1200, 1850, 2400, 2100, 3300, 2900, 4100, 3800, 5200, 4700, 6100, 5600]
-        .iter()
-        .enumerate()
+    for (i, value) in [
+        1200, 1850, 2400, 2100, 3300, 2900, 4100, 3800, 5200, 4700, 6100, 5600,
+    ]
+    .iter()
+    .enumerate()
     {
         let label = format!("t{}: {value}", i + 1);
-        assert!(find(&all, "TreeItem", &label).is_some(), "missing point {label}");
+        assert!(
+            find(&all, "TreeItem", &label).is_some(),
+            "missing point {label}"
+        );
     }
+}
+
+#[cfg(feature = "bevy-3d")]
+#[gpui::test]
+fn graph_3d_demo_lists_nodes_and_steps_yaw_without_a_gpu(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    cx.simulate_keystrokes("ctrl-alt-d");
+    click(cx, "Button", "3D");
+    click(cx, "Button", "graph 3d");
+    assert_eq!(open_demo(&app, cx), Some(DemoId::Graph3d));
+    let all = nodes(cx);
+    assert!(
+        find(&all, "Image", "graph 3d: 6 nodes, 7 edges, yaw 0").is_some(),
+        "graph node: {all:#?}"
+    );
+    let labels: std::collections::BTreeSet<String> = all
+        .iter()
+        .filter(|node| node.role == "TreeItem" && node.label.ends_with(": \"node\""))
+        .map(|node| node.label.clone())
+        .collect();
+    assert_eq!(
+        labels,
+        std::collections::BTreeSet::from([
+            "origin: \"node\"".to_owned(),
+            "layout: \"node\"".to_owned(),
+            "scene: \"node\"".to_owned(),
+            "render: \"node\"".to_owned(),
+            "bitmap: \"node\"".to_owned(),
+            "demo: \"node\"".to_owned(),
+        ])
+    );
+    cx.simulate_keystrokes("ctrl-alt-r");
+    assert!(has(cx, "Image", "graph 3d: 6 nodes, 7 edges, yaw 1"));
 }
 
 #[gpui::test]
@@ -1049,7 +1087,12 @@ fn type_draft(cx: &mut VisualTestContext, text: &str) {
 fn the_bar_shows_text_2d_and_a_named_3d_when_ctrl_alt_d_opens_the_demo(cx: &mut TestAppContext) {
     let (_app, cx) = open(cx);
     cx.simulate_keystrokes("ctrl-alt-d");
-    for label in ["Text", "2D", "3D (soon)"] {
+    let three_d_label = if cfg!(feature = "bevy-3d") {
+        "3D"
+    } else {
+        "3D (soon)"
+    };
+    for label in ["Text", "2D", three_d_label] {
         assert!(has(cx, "Button", label), "{label}: {:#?}", nodes(cx));
     }
     assert!(
@@ -1123,15 +1166,18 @@ fn clicking_text_closes_the_open_demo_and_hides_the_bar_keeping_the_draft(cx: &m
     type_draft(cx, "abc");
     cx.simulate_keystrokes("ctrl-alt-d");
     assert_eq!(open_demo(&app, cx), Some(DemoId::Text));
-    assert!(nodes(cx)
-        .iter()
-        .any(|n| n.role == "TreeItem" && n.label == "project"));
+    assert!(
+        nodes(cx)
+            .iter()
+            .any(|n| n.role == "TreeItem" && n.label == "project")
+    );
     click(cx, "Button", "Text");
     assert!(!has(cx, "Group", "demo") && !has(cx, "Button", "Text"));
     cx.simulate_keystrokes("enter");
     assert_eq!(*app.sent.borrow(), vec!["abc".to_owned()], "draft survived");
 }
 
+#[cfg(not(feature = "bevy-3d"))]
 #[gpui::test]
 fn two_d_opens_types_remembers_the_last_one_and_3d_does_nothing(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
@@ -1725,7 +1771,8 @@ fn mode_from_chat(action: Action) -> Option<AppMode> {
         | Action::MoveUp
         | Action::ToggleExpand
         | Action::Send
-        | Action::ToggleSettings => None,
+        | Action::ToggleSettings
+        | Action::StepGraph3dYaw => None,
     }
 }
 
@@ -1735,7 +1782,10 @@ fn wrong_inner_circle_keys(app: &App, cx: &mut VisualTestContext, swapped: bool)
     let mut wrong = Vec::new();
     for b in BINDINGS.iter().filter(|b| b.tier == KeyTier::InnerCircle) {
         let Some(expected) = mode_from_chat(b.action) else {
-            wrong.push(format!("{:?} is inner-circle but not a mode switch", b.action));
+            wrong.push(format!(
+                "{:?} is inner-circle but not a mode switch",
+                b.action
+            ));
             continue;
         };
         let text = keystroke_text(b, swapped);
@@ -1787,13 +1837,82 @@ fn inner_circle_keys_from_every_mode_follow_the_matrix(cx: &mut TestAppContext) 
     ];
     // (key that opens the start mode from Chat, start mode, expected result per column)
     let rows: [(Option<&str>, AppMode, [AppMode; 8]); 7] = [
-        (None, Chat, [Tasklist, ViewPicker, ModelChooser, SessionTree, Synopsis, Synopsis, SessionTree, Help]),
-        (Some("ctrl-t"), Tasklist, [Chat, Tasklist, Tasklist, Tasklist, Tasklist, Tasklist, Tasklist, Tasklist]),
-        (Some("ctrl-p"), ViewPicker, [ViewPicker, Chat, ViewPicker, ViewPicker, ViewPicker, ViewPicker, ViewPicker, ViewPicker]),
-        (Some("alt-m"), ModelChooser, [ModelChooser, ModelChooser, Chat, ModelChooser, ModelChooser, ModelChooser, ModelChooser, ModelChooser]),
-        (Some("ctrl-shift-s"), SessionTree, [SessionTree, SessionTree, SessionTree, Chat, Synopsis, Chat, Synopsis, SessionTree]),
-        (Some("ctrl-shift-y"), Synopsis, [Synopsis, Synopsis, Synopsis, SessionTree, Chat, SessionTree, Chat, Synopsis]),
-        (Some("f1"), Help, [Help, Help, Help, Help, Help, Help, Help, Chat]),
+        (
+            None,
+            Chat,
+            [
+                Tasklist,
+                ViewPicker,
+                ModelChooser,
+                SessionTree,
+                Synopsis,
+                Synopsis,
+                SessionTree,
+                Help,
+            ],
+        ),
+        (
+            Some("ctrl-t"),
+            Tasklist,
+            [
+                Chat, Tasklist, Tasklist, Tasklist, Tasklist, Tasklist, Tasklist, Tasklist,
+            ],
+        ),
+        (
+            Some("ctrl-p"),
+            ViewPicker,
+            [
+                ViewPicker, Chat, ViewPicker, ViewPicker, ViewPicker, ViewPicker, ViewPicker,
+                ViewPicker,
+            ],
+        ),
+        (
+            Some("alt-m"),
+            ModelChooser,
+            [
+                ModelChooser,
+                ModelChooser,
+                Chat,
+                ModelChooser,
+                ModelChooser,
+                ModelChooser,
+                ModelChooser,
+                ModelChooser,
+            ],
+        ),
+        (
+            Some("ctrl-shift-s"),
+            SessionTree,
+            [
+                SessionTree,
+                SessionTree,
+                SessionTree,
+                Chat,
+                Synopsis,
+                Chat,
+                Synopsis,
+                SessionTree,
+            ],
+        ),
+        (
+            Some("ctrl-shift-y"),
+            Synopsis,
+            [
+                Synopsis,
+                Synopsis,
+                Synopsis,
+                SessionTree,
+                Chat,
+                SessionTree,
+                Chat,
+                Synopsis,
+            ],
+        ),
+        (
+            Some("f1"),
+            Help,
+            [Help, Help, Help, Help, Help, Help, Help, Chat],
+        ),
     ];
     let (app, cx) = open(cx);
     let mut wrong = Vec::new();
@@ -1804,7 +1923,9 @@ fn inner_circle_keys_from_every_mode_follow_the_matrix(cx: &mut TestAppContext) 
             }
             let at_start = app.state.read_with(cx, |s, _| s.mode());
             if at_start != start {
-                wrong.push(format!("{opener:?}: expected start {start:?}, got {at_start:?}"));
+                wrong.push(format!(
+                    "{opener:?}: expected start {start:?}, got {at_start:?}"
+                ));
             }
             press(&app, cx, key);
             let got = app.state.read_with(cx, |s, _| s.mode());
