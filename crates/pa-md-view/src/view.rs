@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use gpui::prelude::*;
 use gpui::{
-    div, point, px, rgb, AnyElement, ClickEvent, Context, EventEmitter, FocusHandle, Focusable,
-    FontWeight, IntoElement, KeyDownEvent, Render, Role, ScrollHandle, SharedString, Window,
+    AnyElement, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, FontWeight, IntoElement,
+    KeyDownEvent, Render, Role, ScrollHandle, SharedString, Window, div, point, px, rgb,
 };
 
 use crate::model::{self, Block, Doc, Inline};
@@ -39,7 +39,7 @@ pub struct MdView {
     /// Index into `links` of the focused link.
     focused_link: Option<usize>,
     on_link: Option<LinkHandler>,
-    focus_handle: Option<FocusHandle>,
+    focus_handle: FocusHandle,
     scroll: ScrollHandle,
 }
 
@@ -55,7 +55,11 @@ struct Marks {
 impl MdView {
     /// View over markdown `source`; `id` must be unique among live views.
     #[must_use]
-    pub fn new(id: impl Into<SharedString>, source: impl Into<SharedString>) -> Self {
+    pub fn new(
+        id: impl Into<SharedString>,
+        source: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let source = source.into();
         let doc = model::parse(&source);
         let links = doc.links().into_iter().map(str::to_owned).collect();
@@ -66,7 +70,7 @@ impl MdView {
             links,
             focused_link: None,
             on_link: None,
-            focus_handle: None,
+            focus_handle: cx.focus_handle(),
             scroll: ScrollHandle::new(),
         }
     }
@@ -75,9 +79,9 @@ impl MdView {
     ///
     /// # Errors
     /// Fails when the file cannot be read as UTF-8 text.
-    pub fn from_file(path: &std::path::Path) -> std::io::Result<Self> {
+    pub fn from_file(path: &std::path::Path, cx: &mut Context<Self>) -> std::io::Result<Self> {
         let source = std::fs::read_to_string(path)?;
-        Ok(Self::new(path.display().to_string(), source))
+        Ok(Self::new(path.display().to_string(), source, cx))
     }
 
     /// Route link activation to `handler` as well as emitting [`MdEvent::Link`].
@@ -460,18 +464,12 @@ impl EventEmitter<MdEvent> for MdView {}
 
 impl Focusable for MdView {
     fn focus_handle(&self, _cx: &gpui::App) -> FocusHandle {
-        self.focus_handle
-            .clone()
-            .expect("focus handle exists after the first render")
+        self.focus_handle.clone()
     }
 }
 
 impl Render for MdView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let focus = self
-            .focus_handle
-            .get_or_insert_with(|| cx.focus_handle())
-            .clone();
         let doc = std::mem::take(&mut self.doc);
         let mut next_link = 0;
         let blocks = self.render_blocks(&doc.blocks, &mut next_link, cx);
@@ -480,7 +478,7 @@ impl Render for MdView {
         div()
             .id(self.id.clone())
             .key_context("MdView")
-            .track_focus(&focus)
+            .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::on_key_down))
             .size_full()
             .bg(rgb(BG))

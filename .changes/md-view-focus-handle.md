@@ -1,0 +1,1 @@
+- Fixed the markdown viewer crashing when it received focus before its first render.
