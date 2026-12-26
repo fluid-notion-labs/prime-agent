@@ -81,12 +81,13 @@ fn main() {
 
     let app = move |cx: &mut App| {
         if let Some(path) = md_file_arg() {
-            let view = MdView::from_file(&path).unwrap_or_else(|e| {
-                eprintln!("pa-merida: cannot read {}: {e}", path.display());
-                std::process::exit(1);
-            });
-            cx.open_window(WindowOptions::default(), |window, cx| {
-                let view = cx.new(|_| view);
+            cx.open_window(WindowOptions::default(), move |window, cx| {
+                let view = cx.new(|cx| {
+                    MdView::from_file(&path, cx).unwrap_or_else(|e| {
+                        eprintln!("pa-merida: cannot read {}: {e}", path.display());
+                        std::process::exit(1);
+                    })
+                });
                 let handle = view.focus_handle(cx);
                 window.focus(&handle, cx);
                 view

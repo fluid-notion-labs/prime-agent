@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use gpui::{px, size, AppContext, HeadlessAppContext};
+use gpui::{AppContext, HeadlessAppContext, px, size};
 use pa_merida::md_view::MdView;
 
 const SAMPLE: &str = "# Heading one\n\nA paragraph with **bold**, *italic*, `code` and a [link](https://example.com).\n\n- first\n- second\n\n> quoted text\n\n```rust\nfn main() {}\n```\n";
@@ -24,7 +24,7 @@ fn renders_a_non_blank_frame() {
     );
     let window = cx
         .open_window(size(px(480.0), px(360.0)), |_, cx| {
-            cx.new(|_| MdView::new("shot", SAMPLE))
+            cx.new(|cx| MdView::new("shot", SAMPLE, cx))
         })
         .expect("open window");
     cx.run_until_parked();

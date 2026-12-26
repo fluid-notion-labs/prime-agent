@@ -31,8 +31,8 @@ fn node(role: &str, label: &str, value: &str, level: Option<u64>) -> Node {
 fn open(cx: &mut TestAppContext) -> (&mut VisualTestContext, Arc<Mutex<Vec<String>>>) {
     let clicked = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&clicked);
-    let window = cx.add_window(move |_, _| {
-        MdView::new("sample", SAMPLE).on_link(Arc::new(move |href| {
+    let window = cx.add_window(move |_, cx| {
+        MdView::new("sample", SAMPLE, cx).on_link(Arc::new(move |href| {
             sink.lock().expect("clicked lock").push(href.to_owned());
         }))
     });
@@ -108,7 +108,7 @@ fn structure_has_heading_list_link_code_and_paragraph_roles(cx: &mut TestAppCont
 #[gpui::test]
 fn focus_handle_is_available_before_the_first_render(cx: &mut TestAppContext) {
     cx.add_window(|window, cx| {
-        let view = MdView::new("early-focus", SAMPLE);
+        let view = MdView::new("early-focus", SAMPLE, cx);
         let handle = gpui::Focusable::focus_handle(&view, cx);
         window.focus(&handle, cx);
         view
