@@ -1,0 +1,1 @@
+- Added a feature-gated bevy 3D graph demo with a text accessibility fallback and keyboard yaw control.

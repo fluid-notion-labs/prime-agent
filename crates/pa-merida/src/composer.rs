@@ -1,16 +1,16 @@
 //! Bottom message box: bash/zsh/VSCode-style draft editing (motions,
 //! kills, selection via the system clipboard) and the send seam.
 
-use gpui::prelude::*;
 use gpui::ScrollHandle;
+use gpui::prelude::*;
 use gpui::{
-    div, px, rgb, App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Font, KeyDownEvent,
-    MouseButton, MouseDownEvent, Render, Role, StyledText, TextRun, Window,
+    App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Font, KeyDownEvent, MouseButton,
+    MouseDownEvent, Render, Role, StyledText, TextRun, Window, div, px, rgb,
 };
 
 use crate::app_state::{AppMode, AppState, ConnectionStatus, MessageSink, TranscriptRow, UiUpdate};
-use crate::editing::{line_spans, Draft, Span, SpanKind};
-use crate::keymap::{lookup, Action};
+use crate::editing::{Draft, Span, SpanKind, line_spans};
+use crate::keymap::{Action, lookup};
 use crate::model_chooser::ChooserCommit;
 use crate::settings_menu::SettingsMenu;
 
@@ -133,7 +133,8 @@ impl Composer {
             | Action::MoveUp
             | Action::ToggleExpand
             | Action::Send
-            | Action::ToggleSettings => {}
+            | Action::ToggleSettings
+            | Action::StepGraph3dYaw => {}
         }
     }
 
@@ -302,8 +303,10 @@ impl Composer {
             },
             // Tasklist keeps the composer focused but hidden: its draft must not
             // move or change. Esc (exit) and page scrolling stay live below.
-            _ if matches!(self.state.read(cx).mode(), AppMode::Tasklist | AppMode::Help)
-                && !matches!(key, "escape" | "pageup" | "pagedown") => {}
+            _ if matches!(
+                self.state.read(cx).mode(),
+                AppMode::Tasklist | AppMode::Help
+            ) && !matches!(key, "escape" | "pageup" | "pagedown") => {}
             // ── normal chat key routing ───────────────────────────────────────────
             // gap-5: ctrl-, opens/closes the settings menu (Other tier; standard shortcut)
             "," if ctrl || alt => {

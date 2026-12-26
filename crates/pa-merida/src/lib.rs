@@ -4,7 +4,10 @@
 //! everything testable lives here.
 
 pub mod app_state;
+#[cfg(feature = "bevy-3d")]
+mod bevy_3d;
 pub mod build_info;
+pub mod chart_view;
 pub mod composer;
 pub mod current_model;
 pub mod daemon_client;
@@ -13,17 +16,17 @@ pub mod demo_screen;
 pub mod demos;
 #[cfg(debug_assertions)]
 pub mod dev_relay;
-#[allow(dead_code)]
-mod diagram;
 pub mod devforge;
 pub mod devforge_panel;
+#[allow(dead_code)]
+mod diagram;
 pub mod editing;
 pub mod facet_indicator;
 pub mod graph_3d;
-pub mod keymap;
 #[cfg(feature = "bevy-3d")]
-#[allow(dead_code)] // the window layer consumes it in a later branch, like `diagram`
-mod bevy_3d;
+pub mod graph_3d_view;
+pub mod help_view;
+pub mod keymap;
 pub mod md_view;
 pub mod merida_app;
 pub mod model_chooser;
@@ -33,13 +36,11 @@ pub mod project_tree;
 pub mod session_tree;
 pub mod settings_menu;
 pub mod sidebar;
-pub mod chart_view;
 pub mod spring_graph;
 pub mod spring_layout;
 pub mod spring_layout_3d;
 pub mod spring_view;
 pub mod status_bar;
-pub mod help_view;
 pub mod synopsis_view;
 pub mod task_item;
 pub mod tasks_panel;
