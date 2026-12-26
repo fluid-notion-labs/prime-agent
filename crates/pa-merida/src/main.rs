@@ -191,7 +191,9 @@ fn main() {
                         cx.spawn(async move |view, cx| {
                             while let Some(client) = telemetry_rx.recv().await {
                                 if view
-                                    .update(cx, |app, cx| app.set_telemetry(client, cx))
+                                    .update(cx, |app: &mut MeridaApp, cx| {
+                                        app.set_telemetry(client, cx)
+                                    })
                                     .is_err()
                                 {
                                     break;
