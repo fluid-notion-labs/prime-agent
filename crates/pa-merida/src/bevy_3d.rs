@@ -205,7 +205,20 @@ impl RenderState {
         } = request;
         let request_id = self.next_request_id;
         self.next_request_id = self.next_request_id.wrapping_add(1);
-        update(self.sub_apps.main.world_mut(), self.target.clone());
+        let target = self.target.clone();
+        let world = self.sub_apps.main.world_mut();
+        update(world, target.clone());
+        let mut cameras = world.query::<(&RenderTarget, &mut Projection)>();
+        for (render_target, mut projection) in cameras.iter_mut(world) {
+            let RenderTarget::Image(image_target) = render_target else {
+                continue;
+            };
+            if image_target.handle.id() == target.id() {
+                // The manual target swap kept the previous aspect in bevy's
+                // automatic camera update. Refresh it before rendering.
+                projection.update(width as f32, height as f32);
+            }
+        }
         if !self.warmed_up {
             for _ in 0..WARMUP_FRAMES {
                 self.update()?;
