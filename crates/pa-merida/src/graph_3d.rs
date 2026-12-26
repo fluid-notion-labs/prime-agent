@@ -1,11 +1,88 @@
-//! Renderer-neutral 3D scene data for the graph view: settled node positions
-//! and edges, scaled into the unit ball. No gpui, no bevy, no GPU.
+//! Renderer-neutral 3D scene and orbit camera data for the graph view.
+//! Node positions and edges are scaled into the unit ball. No gpui, bevy or GPU.
 
 use std::collections::hash_map::DefaultHasher;
+#[cfg(feature = "bevy-3d")]
+use std::f32::consts::{FRAC_PI_2, TAU};
 use std::hash::{Hash, Hasher};
 
 use crate::spring_graph::Graph;
 use crate::spring_layout_3d::spring_layout_3d;
+
+#[cfg(feature = "bevy-3d")]
+pub(crate) const YAW_STEPS: u32 = 72;
+#[cfg(feature = "bevy-3d")]
+const PITCH_LIMIT: f32 = FRAC_PI_2 - 0.01;
+#[cfg(feature = "bevy-3d")]
+const MIN_CAMERA_DISTANCE: f32 = 1.2;
+#[cfg(feature = "bevy-3d")]
+const MAX_CAMERA_DISTANCE: f32 = 12.0;
+
+/// Orbit camera state shared by every clone of one 3D view.
+#[cfg(feature = "bevy-3d")]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct CameraState {
+    pub(crate) yaw: f32,
+    pub(crate) pitch: f32,
+    pub(crate) distance: f32,
+}
+
+#[cfg(feature = "bevy-3d")]
+impl Default for CameraState {
+    fn default() -> Self {
+        let height: f32 = 0.8;
+        let z: f32 = 3.2;
+        Self {
+            yaw: 0.0,
+            pitch: height.atan2(z),
+            distance: height.hypot(z),
+        }
+    }
+}
+
+#[cfg(feature = "bevy-3d")]
+impl CameraState {
+    pub(crate) fn orbit(&mut self, delta_x: f32, delta_y: f32) {
+        self.yaw = (self.yaw + delta_x * 0.004).rem_euclid(TAU);
+        self.pitch = (self.pitch + delta_y * 0.003).clamp(-PITCH_LIMIT, PITCH_LIMIT);
+    }
+
+    pub(crate) fn zoom(&mut self, delta_y: f32) {
+        let factor = (-delta_y * 0.01).exp();
+        self.distance = (self.distance * factor).clamp(MIN_CAMERA_DISTANCE, MAX_CAMERA_DISTANCE);
+    }
+
+    pub(crate) fn step_yaw(&mut self) {
+        self.yaw = (self.yaw + TAU / YAW_STEPS as f32).rem_euclid(TAU);
+    }
+
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "yaw is finite and wrapped to one positive turn"
+    )]
+    pub(crate) fn yaw_step(&self) -> u32 {
+        (self.yaw / TAU * YAW_STEPS as f32).round() as u32 % YAW_STEPS
+    }
+
+    pub(crate) fn eye(&self) -> [f32; 3] {
+        let horizontal = self.distance * self.pitch.cos();
+        [
+            horizontal * self.yaw.sin(),
+            self.distance * self.pitch.sin(),
+            horizontal * self.yaw.cos(),
+        ]
+    }
+
+    pub(crate) fn content_hash(&self, scene_hash: u64) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        scene_hash.hash(&mut hasher);
+        self.yaw.to_bits().hash(&mut hasher);
+        self.pitch.to_bits().hash(&mut hasher);
+        self.distance.to_bits().hash(&mut hasher);
+        hasher.finish()
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scene3d {
@@ -80,6 +157,52 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[cfg(feature = "bevy-3d")]
+    #[test]
+    fn camera_orbit_updates_yaw_and_clamps_pitch() {
+        let mut camera = CameraState::default();
+        let initial = camera;
+        camera.orbit(30.0, 40.0);
+        assert!((camera.yaw - 0.12).abs() < 1e-5);
+        assert!((camera.pitch - (initial.pitch + 0.12)).abs() < 1e-5);
+        assert_eq!(camera.distance, initial.distance);
+
+        camera.orbit(0.0, 10_000.0);
+        assert_eq!(camera.pitch, PITCH_LIMIT);
+        camera.orbit(0.0, -20_000.0);
+        assert_eq!(camera.pitch, -PITCH_LIMIT);
+    }
+
+    #[cfg(feature = "bevy-3d")]
+    #[test]
+    fn camera_zoom_direction_and_distance_clamps() {
+        let mut camera = CameraState::default();
+        let initial_distance = camera.distance;
+        camera.zoom(100.0);
+        assert!(camera.distance < initial_distance);
+        camera.zoom(-100.0);
+        assert!((camera.distance - initial_distance).abs() < 1e-5);
+
+        camera.zoom(100_000.0);
+        assert_eq!(camera.distance, MIN_CAMERA_DISTANCE);
+        camera.zoom(-100_000.0);
+        assert_eq!(camera.distance, MAX_CAMERA_DISTANCE);
+    }
+
+    #[cfg(feature = "bevy-3d")]
+    #[test]
+    fn camera_eye_preserves_the_initial_view_and_keyboard_yaw() {
+        let mut camera = CameraState::default();
+        let eye = camera.eye();
+        assert!(eye[0].abs() < 1e-5);
+        assert!((eye[1] - 0.8).abs() < 1e-5);
+        assert!((eye[2] - 3.2).abs() < 1e-5);
+
+        camera.step_yaw();
+        assert_eq!(camera.yaw_step(), 1);
+        assert!((camera.yaw - TAU / YAW_STEPS as f32).abs() < 1e-5);
     }
 
     #[test]
