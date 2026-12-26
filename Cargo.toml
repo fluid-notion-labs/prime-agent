@@ -8,6 +8,7 @@ members = [
     "crates/pa-agent",
     "crates/pa-core",
     "crates/pa-factory",
+    "crates/pa-complete",
     "crates/pa-daemon",
     "crates/pa-tui",
     "crates/pa-cli",

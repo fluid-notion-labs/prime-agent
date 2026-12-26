@@ -5624,6 +5624,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "pa-complete"
+version = "0.10.8"
+
+[[package]]
 name = "pa-core"
 version = "0.10.8"
 dependencies = [
