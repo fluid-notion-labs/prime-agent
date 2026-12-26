@@ -4,7 +4,7 @@
 //! worker thread). Paint only ever reads [`ViewSurface::slot`], which never
 //! blocks: it returns `Loading`, `Ready(bitmap)` or `Failed(message)`.
 //! Finished bitmaps live in a byte-budgeted LRU [`TextureCache`] keyed by
-//! content hash + pixel size + dpi, so a bitmap is rendered once and the
+//! content hash + logical size + dpi, so a bitmap is rendered once and the
 //! window layer uploads it once and reuses the handle across frames.
 //! A static view redraws only when [`ViewSurface::poll`] reports a change.
 //! Full contract: `explorations/research/merida-views/contract.md`.
@@ -49,8 +49,9 @@ pub(crate) enum Slot {
 /// Produces the bitmap for a key. Implementations may be slow or hang: they
 /// are only ever called on a worker thread, never from paint.
 pub(crate) trait Renderer: Send + Sync + 'static {
-    /// Render `key` to a bitmap of exactly `key.width` x `key.height`, or
-    /// return a short human-readable error.
+    /// Render `key` to a bitmap, or return a short human-readable error.
+    /// `width` and `height` are logical pixels. Renderers with HiDPI support
+    /// scale the bitmap by `dpi_milli`.
     fn render(&self, key: ViewKey) -> Result<Bitmap, String>;
 }
 
