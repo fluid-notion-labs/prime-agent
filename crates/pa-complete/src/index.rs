@@ -9,6 +9,7 @@ pub struct Index {
 
 impl Index {
     /// Refreshes from `source`, then replaces the snapshot without holding its lock across `await`.
+    /// If publishes overlap, the last source to resolve wins.
     pub async fn publish<S: Source>(&self, source: &S) {
         let snapshot = source.load().await;
         let mut lock = self
@@ -19,6 +20,7 @@ impl Index {
     }
 
     /// Matches case-sensitively: prefix hits, other substring hits, then label; ties stay stable.
+    /// `prefix` is a substring query; an empty query returns the whole snapshot.
     #[must_use]
     pub fn complete(&self, prefix: &str) -> Vec<Candidate> {
         let mut matches: Vec<(u8, Candidate)> = {
@@ -39,8 +41,10 @@ impl Index {
                 .cmp(&right.0)
                 .then_with(|| left.1.label.cmp(&right.1.label))
         });
-        let candidates = matches.into_iter();
-        candidates.map(|(_, candidate)| candidate).collect()
+        matches
+            .into_iter()
+            .map(|(_, candidate)| candidate)
+            .collect()
     }
 }
 
@@ -51,11 +55,22 @@ mod tests {
     use std::{
         future::Future,
         pin::Pin,
-        sync::{Arc, mpsc},
-        task::{Context, Poll, Waker},
+        sync::{
+            Arc,
+            mpsc::{self, RecvTimeoutError},
+        },
+        task::{Context, Poll, Wake, Waker},
         thread,
         time::Duration,
     };
+
+    struct NoopWake;
+
+    // Allow the manual waker: RPITIT's Rust 1.75 floor predates `Waker::noop` (1.85).
+    #[allow(clippy::manual_noop_waker)]
+    impl Wake for NoopWake {
+        fn wake(self: Arc<Self>) {}
+    }
 
     struct ReadySource(Vec<Candidate>);
 
@@ -83,7 +98,8 @@ mod tests {
     }
 
     fn poll_once<F: Future>(future: Pin<&mut F>) -> Poll<F::Output> {
-        let mut context = Context::from_waker(Waker::noop());
+        let waker = Waker::from(Arc::new(NoopWake));
+        let mut context = Context::from_waker(&waker);
         future.poll(&mut context)
     }
 
@@ -117,7 +133,7 @@ mod tests {
         let (result_sender, result_receiver) = mpsc::channel();
         let worker_index = Arc::clone(&index);
         let worker_expected = expected.clone();
-        let _worker_thread = thread::spawn(move || {
+        let worker_thread = thread::spawn(move || {
             let initial = worker_index.complete("alpha");
             publish_ready(&worker_index, &ReadySource(worker_expected));
             let published = worker_index.complete("alpha");
@@ -126,9 +142,21 @@ mod tests {
                 .expect("receiver dropped");
         });
         // Red-first: waiting for the source here fails this readiness timeout.
-        let (initial, published) = result_receiver
-            .recv_timeout(Duration::from_secs(1))
-            .expect("snapshot operations blocked on a hanging source");
+        let received = result_receiver.recv_timeout(Duration::from_secs(1));
+        // Timeout detaches the worker; joining a blocked thread would defeat the bounded wait.
+        let (initial, published) = match received {
+            Ok(result) => {
+                worker_thread.join().expect("snapshot worker panicked");
+                result
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                worker_thread.join().expect("snapshot worker panicked");
+                panic!("snapshot worker disconnected");
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                panic!("snapshot operations blocked on a hanging source");
+            }
+        };
         assert_eq!((initial, published), (Vec::new(), expected));
     }
 }
