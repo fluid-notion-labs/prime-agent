@@ -21,3 +21,5 @@
 ## Dependencies
 
 None.
+
+This leaf crate has no tracing dependency; instrumentation lives at the consumer's call site.
