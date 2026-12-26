@@ -306,7 +306,14 @@ impl MeridaApp {
         self.telemetry = Some(client);
         if self.pending_graph_3d_open {
             self.pending_graph_3d_open = false;
-            self.track_demo_opened(DemoId::Graph3d, cx);
+            let graph_3d_open = self.demo_open
+                && self
+                    .demo
+                    .as_ref()
+                    .is_some_and(|demo| demo.read(cx).open() == DemoId::Graph3d);
+            if graph_3d_open {
+                self.track_demo_opened(DemoId::Graph3d, cx);
+            }
         }
     }
 
