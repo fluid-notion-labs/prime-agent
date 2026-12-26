@@ -106,6 +106,16 @@ fn structure_has_heading_list_link_code_and_paragraph_roles(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn focus_handle_is_available_before_the_first_render(cx: &mut TestAppContext) {
+    cx.add_window(|window, cx| {
+        let view = MdView::new("early-focus", SAMPLE);
+        let handle = gpui::Focusable::focus_handle(&view, cx);
+        window.focus(&handle, cx);
+        view
+    });
+}
+
+#[gpui::test]
 fn tab_walks_links_and_enter_activates_the_focused_one(cx: &mut TestAppContext) {
     let (cx, clicked) = open(cx);
     cx.simulate_keystrokes("enter");
