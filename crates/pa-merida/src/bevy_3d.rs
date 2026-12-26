@@ -176,7 +176,8 @@ impl RenderState {
                 submission_index: None,
                 timeout: None,
             })
-            .map_err(|error| format!("gpu poll failed: {error}"))
+            .map_err(|error| format!("gpu poll failed: {error}"))?;
+        Ok(())
     }
 
     fn render(&mut self, request: RenderRequest) -> RenderResult {
