@@ -16,7 +16,7 @@ use gpui::{
 use serde_json::{Map, Value};
 
 use crate::bevy_3d::GraphView3d;
-use crate::graph_3d::{CameraState, Scene3d};
+use crate::graph_3d::Scene3d;
 use crate::spring_graph::{Edge, EdgeKind, Graph, GraphNode};
 use crate::theme;
 use crate::tree_view::TreeView;
@@ -24,8 +24,6 @@ use crate::view_surface::{Bitmap, Slot};
 
 const CACHE_BUDGET_BYTES: usize = 67_108_864;
 const DEMO_NODE_NAMES: [&str; 6] = ["origin", "layout", "scene", "render", "bitmap", "demo"];
-
-type ImageKey = (u32, u32, u32, CameraState);
 
 /// The small fixed graph shown by the 3D demo.
 pub fn demo_graph() -> Graph {
@@ -59,7 +57,7 @@ pub struct Graph3dView {
     tree: Entity<TreeView>,
     measured: Rc<SharedCell<(f32, f32)>>,
     drag_position: Option<Point<Pixels>>,
-    image_cache: Option<(ImageKey, Arc<RenderImage>)>,
+    image_cache: Option<(Arc<Bitmap>, Arc<RenderImage>)>,
 }
 
 impl Graph3dView {
@@ -106,17 +104,35 @@ impl Graph3dView {
         cx.notify();
     }
 
-    fn image(&mut self, key: ImageKey, bitmap: &Arc<Bitmap>) -> Option<Arc<RenderImage>> {
-        if let Some((cached_key, image)) = &self.image_cache {
-            if *cached_key == key {
+    fn image(&mut self, bitmap: &Arc<Bitmap>) -> Option<Arc<RenderImage>> {
+        if let Some((cached_bitmap, image)) = &self.image_cache {
+            if Arc::ptr_eq(cached_bitmap, bitmap) {
                 return Some(image.clone());
             }
         }
         let buffer =
             image::RgbaImage::from_raw(bitmap.width, bitmap.height, bitmap.pixels.to_vec())?;
         let image = Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]));
-        self.image_cache = Some((key, image.clone()));
+        self.image_cache = Some((bitmap.clone(), image.clone()));
         Some(image)
+    }
+
+    fn present(
+        &mut self,
+        bitmap: &Arc<Bitmap>,
+        status: &mut SharedString,
+        status_message: &'static str,
+    ) -> gpui::AnyElement {
+        if let Some(image) = self.image(bitmap) {
+            *status = status_message.into();
+            img(ImageSource::Render(image))
+                .size_full()
+                .object_fit(ObjectFit::Contain)
+                .into_any_element()
+        } else {
+            *status = "invalid bitmap".into();
+            div().child(status.clone()).into_any_element()
+        }
     }
 }
 
@@ -142,7 +158,6 @@ impl Render for Graph3dView {
         let dpi_milli = clamped_u32(window.scale_factor() * 1000.0, 500.0, 4000.0);
         let yaw_step = self.graph.yaw_step();
         let camera = self.graph.camera();
-        let key = (width, height, dpi_milli, camera);
         let has_size = measured_width >= 1.0 && measured_height >= 1.0;
         let slot = (window.is_window_active() && has_size)
             .then(|| self.graph.slot(width, height, dpi_milli));
@@ -152,18 +167,8 @@ impl Render for Graph3dView {
             format!("graph 3d: {node_count} nodes, {edge_count} edges, yaw {yaw_step}").into();
         let mut status: SharedString = "activate the window to render".into();
         let content: gpui::AnyElement = match slot {
-            Some(Slot::Ready(bitmap)) => {
-                if let Some(image) = self.image(key, &bitmap) {
-                    status = "ready".into();
-                    img(ImageSource::Render(image))
-                        .size_full()
-                        .object_fit(ObjectFit::Contain)
-                        .into_any_element()
-                } else {
-                    status = "invalid bitmap".into();
-                    div().child(status.clone()).into_any_element()
-                }
-            }
+            Some(Slot::Ready(bitmap)) => self.present(&bitmap, &mut status, "ready"),
+            Some(Slot::Stale(bitmap)) => self.present(&bitmap, &mut status, "rendering 3d graph"),
             Some(Slot::Failed(message)) => {
                 status = message.clone().into();
                 div().child(message).into_any_element()

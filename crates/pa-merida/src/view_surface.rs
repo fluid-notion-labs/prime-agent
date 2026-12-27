@@ -2,7 +2,8 @@
 //!
 //! A view produces a bitmap off the paint path (a [`Renderer`] runs on a
 //! worker thread). Paint only ever reads [`ViewSurface::slot`], which never
-//! blocks: it returns `Loading`, `Ready(bitmap)` or `Failed(message)`.
+//! blocks: it returns `Loading`, `Ready(bitmap)`, `Stale(bitmap)` or
+//! `Failed(message)`.
 //! Finished bitmaps live in a byte-budgeted LRU [`TextureCache`] keyed by
 //! content hash + logical size + dpi, so a bitmap is rendered once and the
 //! window layer uploads it once and reuses the handle across frames.
@@ -42,6 +43,8 @@ pub(crate) struct ViewKey {
 pub(crate) enum Slot {
     Loading,
     Ready(Arc<Bitmap>),
+    /// Last good bitmap while the requested key renders.
+    Stale(Arc<Bitmap>),
     /// Render error, shown in place of the bitmap. Never a blank panel.
     Failed(String),
 }
@@ -171,6 +174,7 @@ type Finished = (ViewKey, Result<Bitmap, String>);
 pub(crate) struct ViewSurface {
     renderer: Arc<dyn Renderer>,
     cache: TextureCache,
+    last_ready: Option<Arc<Bitmap>>,
     pending: HashSet<ViewKey>,
     failed: HashMap<ViewKey, String>,
     tx: Sender<Finished>,
@@ -190,6 +194,7 @@ impl ViewSurface {
         Self {
             renderer,
             cache: TextureCache::new(budget_bytes),
+            last_ready: None,
             pending: HashSet::new(),
             failed: HashMap::new(),
             tx,
@@ -202,6 +207,7 @@ impl ViewSurface {
     /// job when the key is neither cached, pending nor failed.
     pub(crate) fn slot(&mut self, key: ViewKey) -> Slot {
         if let Some(bitmap) = self.cache.get(key) {
+            self.last_ready = Some(bitmap.clone());
             return Slot::Ready(bitmap);
         }
         if let Some(message) = self.failed.get(&key) {
@@ -219,7 +225,7 @@ impl ViewSurface {
                 }
             });
         }
-        Slot::Loading
+        self.last_ready.clone().map_or(Slot::Loading, Slot::Stale)
     }
 
     /// Move finished jobs into the cache. Returns true when something changed
@@ -229,7 +235,11 @@ impl ViewSurface {
         while let Ok((key, result)) = self.rx.try_recv() {
             self.pending.remove(&key);
             match result {
-                Ok(bitmap) => self.cache.insert(key, Arc::new(bitmap)),
+                Ok(bitmap) => {
+                    let bitmap = Arc::new(bitmap);
+                    self.last_ready = Some(bitmap.clone());
+                    self.cache.insert(key, bitmap);
+                }
                 Err(message) => {
                     self.failed.insert(key, message);
                 }
