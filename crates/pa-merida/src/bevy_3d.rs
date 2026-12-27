@@ -566,6 +566,47 @@ mod tests {
     }
 
     #[test]
+    fn yaw_step_keeps_the_last_frame_while_the_next_render_is_pending() {
+        let scene = Scene3d::from_graph(&ring_with_chords(8));
+        let (tx, rx) = mpsc::channel();
+        let mut view = GraphView3d::new(
+            scene,
+            64 << 20,
+            Arc::new(move || {
+                let _ = tx.send(());
+            }),
+        );
+        assert_eq!(view.slot(SIZE.0, SIZE.1, 1000, 0), Slot::Loading);
+        rx.recv_timeout(Duration::from_secs(60))
+            .expect("initial render ready");
+        assert!(view.poll());
+        let Slot::Ready(initial) = view.slot(SIZE.0, SIZE.1, 1000, 0) else {
+            panic!("initial slot not ready after poll");
+        };
+        let clear_pixel = [18, 18, 28, 255];
+        assert!(
+            initial
+                .pixels
+                .chunks_exact(4)
+                .any(|pixel| pixel != clear_pixel),
+            "initial render was blank"
+        );
+
+        let Slot::Stale(stale) = view.slot(SIZE.0, SIZE.1, 1000, 1) else {
+            panic!("yaw step did not present the last good frame");
+        };
+        assert!(Arc::ptr_eq(&stale, &initial));
+
+        rx.recv_timeout(Duration::from_secs(60))
+            .expect("yaw render ready");
+        assert!(view.poll());
+        let Slot::Ready(turned) = view.slot(SIZE.0, SIZE.1, 1000, 1) else {
+            panic!("yaw slot not ready after poll");
+        };
+        assert_ne!(initial.pixels, turned.pixels, "yaw step did not render");
+    }
+
+    #[test]
     fn graph_view_renders_orbits_and_caches() {
         let scene = Scene3d::from_graph(&ring_with_chords(8));
         let started = Instant::now();

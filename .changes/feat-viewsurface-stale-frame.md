@@ -1,0 +1,1 @@
+- Fixed the 3D graph view going blank while a yaw or resize render is pending.
