@@ -1181,6 +1181,79 @@ mod tests {
     }
 
     #[test]
+    fn drag_never_presents_a_blank_frame_after_the_first_render() {
+        let _gpu = serialize_gpu();
+        let scene = Scene3d::from_graph(&ring_with_chords(8));
+        let app = PersistentApp::new();
+        let Some(_) =
+            or_skip(|| render_scene(&app, &scene, CameraState::default(), SIZE.0, SIZE.1, 1000))
+        else {
+            return;
+        };
+        drop(app);
+
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let view = GraphView3d::new(
+            scene,
+            64 << 20,
+            Arc::new(move || {
+                let _ = ready_tx.send(());
+            }),
+        );
+        let clear_pixel = [18, 18, 28, 255];
+        let frame_len = usize::try_from(SIZE.0 * SIZE.1).expect("frame length fits usize");
+        let presented = |slot: Slot| match slot {
+            Slot::Ready(bitmap) | Slot::Stale(bitmap) => bitmap,
+            Slot::Loading => Arc::new(Bitmap {
+                width: SIZE.0,
+                height: SIZE.1,
+                pixels: clear_pixel.repeat(frame_len).into(),
+            }),
+            Slot::Failed(message) => panic!("render failed during drag: {message}"),
+        };
+        let is_blank = |bitmap: &Bitmap| {
+            bitmap
+                .pixels
+                .chunks_exact(4)
+                .all(|pixel| pixel == clear_pixel)
+        };
+
+        assert_eq!(view.slot(SIZE.0, SIZE.1, 1000), Slot::Loading);
+        ready_rx
+            .recv_timeout(Duration::from_secs(60))
+            .expect("initial render ready");
+        assert!(view.poll());
+        let initial = presented(view.slot(SIZE.0, SIZE.1, 1000));
+        save_png(&initial, "drag-initial.png");
+        let mut frames = vec![("initial".to_string(), initial)];
+
+        for step in 0..4 {
+            view.orbit(3.0, 2.0);
+            let pending = presented(view.slot(SIZE.0, SIZE.1, 1000));
+            save_png(&pending, &format!("drag-{step}-pending.png"));
+            frames.push((format!("{step}-pending"), pending));
+
+            ready_rx
+                .recv_timeout(Duration::from_secs(60))
+                .expect("orbit render ready");
+            assert!(view.poll());
+            let rendered = presented(view.slot(SIZE.0, SIZE.1, 1000));
+            save_png(&rendered, &format!("drag-{step}-ready.png"));
+            frames.push((format!("{step}-ready"), rendered));
+        }
+
+        let blank_frames: Vec<&str> = frames
+            .iter()
+            .filter(|(_, bitmap)| is_blank(bitmap))
+            .map(|(name, _)| name.as_str())
+            .collect();
+        assert!(
+            blank_frames.is_empty(),
+            "blank presented frames during drag: {blank_frames:?}"
+        );
+    }
+
+    #[test]
     fn clones_share_one_view_and_retarget_it_together() {
         let _gpu = serialize_gpu();
         let scene = |node_count| Scene3d {
