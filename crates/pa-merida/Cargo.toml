@@ -13,7 +13,8 @@ name = "pa-merida-stubd"
 path = "src/bin/stubd.rs"
 
 [features]
-# 3D graph view rendered by bevy (3D only; 2D stays gpui). Off by default.
+default = ["bevy-3d"]
+# 3D graph view rendered by bevy (3D only; 2D stays gpui). On by default; --no-default-features gives the gpui-only build.
 bevy-3d = ["dep:bevy", "dep:image", "dep:pa-core", "dep:pa-telemetry"]
 
 [dependencies]
