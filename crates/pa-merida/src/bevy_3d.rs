@@ -26,11 +26,10 @@ use bevy::{
     window::{ExitCondition, WindowPlugin},
 };
 
-use crate::graph_3d::{CameraState, Scene3d};
+use crate::graph_3d::{CameraState, NodeStyle, Scene3d};
 use crate::view_surface::{Bitmap, Renderer, Slot, ViewKey, ViewSurface};
 
-const NODE_RADIUS: f32 = 0.04;
-const EDGE_THICKNESS: f32 = 0.008;
+const EDGE_RADIUS: f32 = 0.008;
 /// Frames drawn after the first scene is installed. Later requests reuse the app.
 const WARMUP_FRAMES: usize = 3;
 /// Frames pumped before giving up on one screenshot readback.
@@ -366,7 +365,7 @@ fn render_scene(
 struct GraphAssets {
     node_mesh: Handle<Mesh>,
     edge_mesh: Handle<Mesh>,
-    node_material: Handle<StandardMaterial>,
+    node_materials: HashMap<[u8; 3], Handle<StandardMaterial>>,
     edge_material: Handle<StandardMaterial>,
 }
 
@@ -389,16 +388,19 @@ fn spawn_scene(
     if world.get_resource::<GraphSceneState>().is_none() {
         let node_mesh = world
             .resource_mut::<Assets<Mesh>>()
-            .add(Sphere::new(NODE_RADIUS).mesh().uv(24, 16));
-        let edge_mesh = world.resource_mut::<Assets<Mesh>>().add(Cuboid::new(
-            EDGE_THICKNESS,
-            EDGE_THICKNESS,
-            1.0,
-        ));
+            .add(Sphere::new(1.0).mesh().uv(24, 16));
+        let edge_mesh = world
+            .resource_mut::<Assets<Mesh>>()
+            .add(Cylinder::new(EDGE_RADIUS, 1.0));
+        let default_style = NodeStyle::default();
         let (node_material, edge_material) = {
             let mut materials = world.resource_mut::<Assets<StandardMaterial>>();
             let node_material = materials.add(StandardMaterial {
-                base_color: Color::srgb(0.54, 0.71, 0.98),
+                base_color: Color::srgb_u8(
+                    default_style.color[0],
+                    default_style.color[1],
+                    default_style.color[2],
+                ),
                 perceptual_roughness: 0.5,
                 ..default()
             });
@@ -412,7 +414,7 @@ fn spawn_scene(
         world.insert_resource(GraphAssets {
             node_mesh,
             edge_mesh,
-            node_material,
+            node_materials: HashMap::from([(default_style.color, node_material)]),
             edge_material,
         });
         world.insert_resource(ClearColor(Color::srgb(0.07, 0.07, 0.11)));
@@ -454,19 +456,51 @@ fn spawn_scene(
         for entity in old_nodes.into_iter().chain(old_edges) {
             assert!(world.despawn(entity), "graph entity already despawned");
         }
-        let assets = world.resource::<GraphAssets>();
-        let node_mesh = assets.node_mesh.clone();
-        let edge_mesh = assets.edge_mesh.clone();
-        let node_material = assets.node_material.clone();
-        let edge_material = assets.edge_material.clone();
+        let (node_mesh, edge_mesh, edge_material) = {
+            let assets = world.resource::<GraphAssets>();
+            (
+                assets.node_mesh.clone(),
+                assets.edge_mesh.clone(),
+                assets.edge_material.clone(),
+            )
+        };
         let mut nodes = Vec::with_capacity(scene.positions.len());
-        for position in &scene.positions {
+        for (index, position) in scene.positions.iter().enumerate() {
+            let style = scene.node_styles[index];
+            let cached_material = world
+                .resource::<GraphAssets>()
+                .node_materials
+                .get(&style.color)
+                .cloned();
+            let node_material = match cached_material {
+                Some(material) => material,
+                None => {
+                    let material =
+                        world
+                            .resource_mut::<Assets<StandardMaterial>>()
+                            .add(StandardMaterial {
+                                base_color: Color::srgb_u8(
+                                    style.color[0],
+                                    style.color[1],
+                                    style.color[2],
+                                ),
+                                perceptual_roughness: 0.5,
+                                ..default()
+                            });
+                    world
+                        .resource_mut::<GraphAssets>()
+                        .node_materials
+                        .insert(style.color, material.clone());
+                    material
+                }
+            };
             nodes.push(
                 world
                     .spawn((
                         Mesh3d(node_mesh.clone()),
-                        MeshMaterial3d(node_material.clone()),
-                        Transform::from_translation(Vec3::from(*position)),
+                        MeshMaterial3d(node_material),
+                        Transform::from_translation(Vec3::from(*position))
+                            .with_scale(Vec3::splat(style.radius)),
                     ))
                     .id(),
             );
@@ -487,8 +521,8 @@ fn spawn_scene(
                         Mesh3d(edge_mesh.clone()),
                         MeshMaterial3d(edge_material.clone()),
                         Transform::from_translation((from + to) / 2.0)
-                            .looking_at(to, Vec3::Y)
-                            .with_scale(Vec3::new(1.0, 1.0, length)),
+                            .with_rotation(Quat::from_rotation_arc(Vec3::Y, (to - from) / length))
+                            .with_scale(Vec3::new(1.0, length, 1.0)),
                     ))
                     .id(),
             );
@@ -577,7 +611,6 @@ impl GraphView3d {
 
     /// Replace the scene through any clone; every clone keeps the same app and
     /// observes the new view state. Hosts supply their own redraw callback.
-    #[allow(dead_code, reason = "scene retargeting is used by the next view host")]
     pub(crate) fn retarget(&self, scene: Scene3d, on_ready: Arc<dyn Fn() + Send + Sync>) {
         let mut inner = self.inner();
         let app = inner.app.clone();
@@ -1186,6 +1219,7 @@ mod tests {
         let scene = |node_count| Scene3d {
             positions: vec![[0.0; 3]; node_count],
             edges: (1..node_count).map(|index| (index - 1, index)).collect(),
+            node_styles: vec![NodeStyle::default(); node_count],
         };
         let view = GraphView3d::new(scene(2), 64 << 20, Arc::new(|| {}));
         let clone = view.clone();

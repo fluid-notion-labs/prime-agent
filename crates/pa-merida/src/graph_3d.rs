@@ -9,6 +9,22 @@ use std::hash::{Hash, Hasher};
 use crate::spring_graph::Graph;
 use crate::spring_layout_3d::spring_layout_3d;
 
+/// Visual style for one scene node. Colours are sRGB bytes; radii use scene units.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct NodeStyle {
+    pub(crate) radius: f32,
+    pub(crate) color: [u8; 3],
+}
+
+impl Default for NodeStyle {
+    fn default() -> Self {
+        Self {
+            radius: 0.04,
+            color: [138, 181, 250],
+        }
+    }
+}
+
 #[cfg(feature = "bevy-3d")]
 pub(crate) const YAW_STEPS: u32 = 72;
 #[cfg(feature = "bevy-3d")]
@@ -89,6 +105,39 @@ pub struct Scene3d {
     /// One position per graph node, all within distance 1 of the origin.
     pub positions: Vec<[f32; 3]>,
     pub edges: Vec<(usize, usize)>,
+    /// One style per position, in the same order.
+    pub(crate) node_styles: Vec<NodeStyle>,
+}
+
+/// Centres positions on the origin and scales the farthest to distance 1.
+/// Returns the multiplier applied to input distances.
+pub(crate) fn normalize_positions(positions: &mut [[f32; 3]]) -> f32 {
+    let count = positions.len().max(1) as f32;
+    let centre = positions
+        .iter()
+        .fold([0.0f32; 3], |sum, p| {
+            [sum[0] + p[0], sum[1] + p[1], sum[2] + p[2]]
+        })
+        .map(|sum| sum / count);
+    for p in positions.iter_mut() {
+        for k in 0..3 {
+            p[k] -= centre[k];
+        }
+    }
+    let radius = positions
+        .iter()
+        .map(|p| (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt())
+        .fold(0.0f32, f32::max);
+    if radius > 0.0 {
+        for p in positions {
+            for k in 0..3 {
+                p[k] /= radius;
+            }
+        }
+        1.0 / radius
+    } else {
+        1.0
+    }
 }
 
 impl Scene3d {
@@ -97,30 +146,13 @@ impl Scene3d {
     pub fn from_graph(graph: &Graph) -> Self {
         let edges: Vec<(usize, usize)> = graph.edges.iter().map(|e| (e.from, e.to)).collect();
         let mut positions = spring_layout_3d(graph.nodes.len(), &edges);
-        let count = positions.len().max(1) as f32;
-        let centre = positions
-            .iter()
-            .fold([0.0f32; 3], |sum, p| {
-                [sum[0] + p[0], sum[1] + p[1], sum[2] + p[2]]
-            })
-            .map(|sum| sum / count);
-        for p in &mut positions {
-            for k in 0..3 {
-                p[k] -= centre[k];
-            }
+        normalize_positions(&mut positions);
+        let node_styles = vec![NodeStyle::default(); graph.nodes.len()];
+        Self {
+            positions,
+            edges,
+            node_styles,
         }
-        let radius = positions
-            .iter()
-            .map(|p| (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt())
-            .fold(0.0f32, f32::max);
-        if radius > 0.0 {
-            for p in &mut positions {
-                for k in 0..3 {
-                    p[k] /= radius;
-                }
-            }
-        }
-        Self { positions, edges }
     }
 
     /// Stable hash of the scene content, used as the view cache key.
@@ -130,6 +162,10 @@ impl Scene3d {
             for v in p {
                 v.to_bits().hash(&mut hasher);
             }
+        }
+        for style in &self.node_styles {
+            style.radius.to_bits().hash(&mut hasher);
+            style.color.hash(&mut hasher);
         }
         self.edges.hash(&mut hasher);
         hasher.finish()

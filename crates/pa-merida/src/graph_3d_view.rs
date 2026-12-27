@@ -17,6 +17,7 @@ use serde_json::{Map, Value};
 
 use crate::bevy_3d::GraphView3d;
 use crate::graph_3d::{CameraState, Scene3d};
+use crate::molecule_3d::MOLECULES;
 use crate::spring_graph::{Edge, EdgeKind, Graph, GraphNode};
 use crate::theme;
 use crate::tree_view::TreeView;
@@ -26,6 +27,12 @@ const CACHE_BUDGET_BYTES: usize = 67_108_864;
 const DEMO_NODE_NAMES: [&str; 6] = ["origin", "layout", "scene", "render", "bitmap", "demo"];
 
 type ImageKey = (u32, u32, u32, CameraState);
+
+#[derive(Clone, Copy)]
+enum SceneChoice {
+    Graph,
+    Molecule(usize),
+}
 
 /// The small fixed graph shown by the 3D demo.
 pub fn demo_graph() -> Graph {
@@ -53,10 +60,56 @@ pub fn demo_graph() -> Graph {
     }
 }
 
-/// One sampled 3D graph and its text fallback.
+fn scene_for(choice: SceneChoice, graph: &Graph) -> Scene3d {
+    match choice {
+        SceneChoice::Graph => Scene3d::from_graph(graph),
+        SceneChoice::Molecule(index) => MOLECULES[index].scene(),
+    }
+}
+
+fn tree_for(choice: SceneChoice, graph: &Graph, cx: &mut Context<Graph3dView>) -> Entity<TreeView> {
+    let (title, value) = match choice {
+        SceneChoice::Graph => {
+            let list: Map<String, Value> = graph
+                .nodes
+                .iter()
+                .map(|node| (node.label.clone(), Value::String("node".to_owned())))
+                .collect();
+            ("graph 3d".to_owned(), Value::Object(list))
+        }
+        SceneChoice::Molecule(index) => {
+            let molecule = &MOLECULES[index];
+            let list: Map<String, Value> = molecule
+                .atoms
+                .iter()
+                .enumerate()
+                .map(|(atom_index, atom)| {
+                    let atom_number = atom_index + 1;
+                    let symbol = atom.element.symbol();
+                    (
+                        format!("atom {atom_number}: {symbol}"),
+                        Value::String("atom".to_owned()),
+                    )
+                })
+                .collect();
+            let name = molecule.name;
+            let formula = molecule.formula;
+            (
+                format!("molecule: {name} {formula} (schematic)"),
+                Value::Object(list),
+            )
+        }
+    };
+    cx.new(|cx| TreeView::new(&title, value, cx))
+}
+
+/// One sampled 3D scene and its text fallback.
 pub struct Graph3dView {
     graph: GraphView3d,
+    source_graph: Graph,
+    choice: SceneChoice,
     tree: Entity<TreeView>,
+    on_ready: Arc<dyn Fn() + Send + Sync>,
     measured: Rc<SharedCell<(f32, f32)>>,
     drag_position: Option<Point<Pixels>>,
     image_cache: Option<(ImageKey, Arc<RenderImage>)>,
@@ -64,13 +117,9 @@ pub struct Graph3dView {
 
 impl Graph3dView {
     pub fn new(graph: Graph, cx: &mut Context<Self>) -> Self {
-        let list: Map<String, Value> = graph
-            .nodes
-            .iter()
-            .map(|node| (node.label.clone(), Value::String("node".to_owned())))
-            .collect();
-        let tree = cx.new(|cx| TreeView::new("graph 3d", Value::Object(list), cx));
-        let scene = Scene3d::from_graph(&graph);
+        let choice = SceneChoice::Graph;
+        let tree = tree_for(choice, &graph, cx);
+        let scene = scene_for(choice, &graph);
         let (ready_tx, mut ready_rx) = tokio::sync::mpsc::unbounded_channel();
         cx.spawn(async move |view, cx| {
             while ready_rx.recv().await.is_some() {
@@ -80,12 +129,15 @@ impl Graph3dView {
             }
         })
         .detach();
-        let on_ready = Arc::new(move || {
+        let on_ready: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
             let _ = ready_tx.send(());
         });
         Self {
-            graph: GraphView3d::new(scene, CACHE_BUDGET_BYTES, on_ready),
+            graph: GraphView3d::new(scene, CACHE_BUDGET_BYTES, on_ready.clone()),
+            source_graph: graph,
+            choice,
             tree,
+            on_ready,
             measured: Rc::new(SharedCell::new((0.0, 0.0))),
             drag_position: None,
             image_cache: None,
@@ -98,6 +150,25 @@ impl Graph3dView {
 
     pub fn node_count(&self) -> usize {
         self.graph.node_count()
+    }
+
+    /// Cycle graph, water, ammonia and ethanol without rebuilding the renderer.
+    pub(crate) fn cycle_scene(&mut self, cx: &mut Context<Self>) {
+        self.choice = match self.choice {
+            SceneChoice::Graph => SceneChoice::Molecule(0),
+            SceneChoice::Molecule(index) => {
+                if index + 1 < MOLECULES.len() {
+                    SceneChoice::Molecule(index + 1)
+                } else {
+                    SceneChoice::Graph
+                }
+            }
+        };
+        let scene = scene_for(self.choice, &self.source_graph);
+        self.graph.retarget(scene, self.on_ready.clone());
+        self.tree = tree_for(self.choice, &self.source_graph, cx);
+        self.image_cache = None;
+        cx.notify();
     }
 
     /// Advance one discrete orbit step. The next paint requests a new cache key.
@@ -148,8 +219,15 @@ impl Render for Graph3dView {
             .then(|| self.graph.slot(width, height, dpi_milli));
         let node_count = self.graph.node_count();
         let edge_count = self.graph.edge_count();
+        let scene_label = match self.choice {
+            SceneChoice::Graph => "graph 3d".to_owned(),
+            SceneChoice::Molecule(index) => {
+                let name = MOLECULES[index].name;
+                format!("molecule 3d: {name}")
+            }
+        };
         let aria: SharedString =
-            format!("graph 3d: {node_count} nodes, {edge_count} edges, yaw {yaw_step}").into();
+            format!("{scene_label}: {node_count} nodes, {edge_count} edges, yaw {yaw_step}").into();
         let mut status: SharedString = "activate the window to render".into();
         let content: gpui::AnyElement = match slot {
             Some(Slot::Ready(bitmap)) => {
@@ -201,9 +279,18 @@ impl Render for Graph3dView {
                 div()
                     .w(px(320.0))
                     .h_full()
+                    .flex()
+                    .flex_col()
                     .border_r_1()
                     .border_color(rgb(theme::BORDER))
-                    .child(self.tree.clone()),
+                    .child(div().flex_1().min_h_0().child(self.tree.clone()))
+                    .child(
+                        div()
+                            .px(px(8.0))
+                            .py(px(4.0))
+                            .text_color(rgb(theme::DIM))
+                            .child("m: cycle molecules / graph"),
+                    ),
             )
             .child(
                 div()

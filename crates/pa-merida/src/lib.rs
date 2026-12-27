@@ -31,6 +31,8 @@ pub mod md_view;
 pub mod merida_app;
 pub mod model_chooser;
 pub mod model_chooser_view;
+#[cfg(feature = "bevy-3d")]
+mod molecule_3d;
 pub mod paths;
 pub mod project_tree;
 pub mod session_tree;
