@@ -1058,6 +1058,41 @@ fn graph_3d_demo_lists_nodes_and_steps_yaw_without_a_gpu(cx: &mut TestAppContext
     );
     cx.simulate_keystrokes("ctrl-alt-r");
     assert!(has(cx, "Image", "graph 3d: 6 nodes, 7 edges, yaw 1"));
+    for (name, atom_count, bond_count) in [("water", 3, 2), ("ammonia", 4, 3), ("ethanol", 9, 8)] {
+        cx.simulate_keystrokes("m");
+        let node_count = app
+            .window
+            .read_with(cx, |app, cx| {
+                app.demo()
+                    .and_then(|demo| demo.read(cx).graph_3d_node_count(cx))
+            })
+            .expect("read mounted molecule view");
+        assert_eq!(node_count, Some(atom_count), "{name}");
+        assert!(
+            has(
+                cx,
+                "Image",
+                &format!("molecule 3d: {name}: {atom_count} nodes, {bond_count} edges, yaw 0")
+            ),
+            "{name} accessibility label"
+        );
+    }
+    cx.simulate_keystrokes("ctrl-alt-r");
+    assert!(has(
+        cx,
+        "Image",
+        "molecule 3d: ethanol: 9 nodes, 8 edges, yaw 1"
+    ));
+    cx.simulate_keystrokes("m");
+    let node_count = app
+        .window
+        .read_with(cx, |app, cx| {
+            app.demo()
+                .and_then(|demo| demo.read(cx).graph_3d_node_count(cx))
+        })
+        .expect("read restored graph view");
+    assert_eq!(node_count, Some(6));
+    assert!(has(cx, "Image", "graph 3d: 6 nodes, 7 edges, yaw 0"));
 }
 
 #[cfg(feature = "bevy-3d")]

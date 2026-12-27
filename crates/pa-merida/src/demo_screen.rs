@@ -11,6 +11,8 @@ use gpui::{
 
 use crate::demos::{DemoId, DemoView, TreeFile};
 #[cfg(feature = "bevy-3d")]
+use crate::graph_3d_view::Graph3dView;
+#[cfg(feature = "bevy-3d")]
 use crate::keymap::{Action, lookup};
 use crate::theme;
 use crate::tree_view::TreeView;
@@ -54,13 +56,20 @@ impl DemoScreen {
     }
 
     #[cfg(feature = "bevy-3d")]
+    fn open_graph_3d(&self) -> Option<&Entity<Graph3dView>> {
+        match self.view(self.open) {
+            Some(DemoView::Graph3d(graph)) => Some(graph),
+            Some(
+                DemoView::Tree(_) | DemoView::Spring(_) | DemoView::Treemap(_) | DemoView::Chart(_),
+            )
+            | None => None,
+        }
+    }
+
+    #[cfg(feature = "bevy-3d")]
     pub fn graph_3d_node_count(&self, cx: &gpui::App) -> Option<usize> {
-        self.built.iter().find_map(|(_, view)| match view {
-            DemoView::Graph3d(graph) => Some(graph.read(cx).node_count()),
-            DemoView::Tree(_) | DemoView::Spring(_) | DemoView::Treemap(_) | DemoView::Chart(_) => {
-                None
-            }
-        })
+        self.open_graph_3d()
+            .map(|graph| graph.read(cx).node_count())
     }
 
     /// Tree of the open demo.
@@ -106,6 +115,13 @@ impl DemoScreen {
             return;
         }
         let key = ev.keystroke.key.as_str();
+        #[cfg(feature = "bevy-3d")]
+        if let Some(graph) = self.open_graph_3d().filter(|_| key == "m") {
+            let graph = graph.clone();
+            graph.update(cx, |graph, cx| graph.cycle_scene(cx));
+            cx.stop_propagation();
+            return;
+        }
         let treemap = match self.view(self.open) {
             Some(DemoView::Treemap(treemap)) => Some(treemap.clone()),
             _ => None,
