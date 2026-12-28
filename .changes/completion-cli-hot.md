@@ -1,0 +1,1 @@
+- Added `prime-agent complete` with bash and zsh glue: Tab completes `prime-agent` command names, branches and memory ids from a resident loop that starts on first use. Set `completion.cliHot` to `false` in settings to turn the loop and the shell glue off.

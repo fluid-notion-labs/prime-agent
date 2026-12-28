@@ -22,6 +22,7 @@ pa-ai.workspace = true
 pa-models = { path = "../pa-models" }
 pa-agent.workspace = true
 pa-telemetry.workspace = true
+pa-complete = { path = "../pa-complete" }
 base64 = "0.23"
 fancy-regex = "0.20"
 # The traces browser login's auth challenge (RSA-2048 keypair, OAEP-SHA256

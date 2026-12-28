@@ -410,3 +410,12 @@ fn project_percentage_overrides_global_and_stale_writes_preserve_external_settin
     first.reload().unwrap();
     assert_eq!(first.get_compaction_threshold_percent(), 60.5);
 }
+
+#[test]
+fn completion_cli_hot_defaults_on_and_follows_the_setting() {
+    let read = |content: &str| fixture(content).1.get_completion_cli_hot();
+    assert_eq!(
+        [read("{}"), read(r#"{"completion":{"cliHot":false}}"#)],
+        [true, false]
+    );
+}

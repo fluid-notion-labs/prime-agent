@@ -94,6 +94,7 @@ mod tests {
             .iter()
             .map(|label| Candidate {
                 label: (*label).to_string(),
+                detail: String::new(),
             })
             .collect()
     }
@@ -128,6 +129,7 @@ mod tests {
     fn matcher_caps_results_at_five_hundred() {
         let numbered = |index: usize| Candidate {
             label: format!("label-{index:03}"),
+            detail: String::new(),
         };
         let snapshot: Vec<Candidate> = (0..501).rev().map(&numbered).collect();
         let expected: Vec<Candidate> = (0..500).map(&numbered).collect();
