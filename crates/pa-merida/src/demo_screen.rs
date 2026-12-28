@@ -1,6 +1,6 @@
 //! Demo screen (ctrl-alt-d, provisional): hosts the one demo the bar has open.
 //! The bar picks the demo; this owns the focus handle and forwards keys to the
-//! open demo's text tree. Esc closes the screen.
+//! open demo's visible text tree. Esc closes a pop-out before the screen.
 
 use gpui::accesskit::Role;
 use gpui::prelude::*;
@@ -122,6 +122,18 @@ impl DemoScreen {
             cx.stop_propagation();
             return;
         }
+        #[cfg(feature = "bevy-3d")]
+        if let Some(graph) = self.open_graph_3d() {
+            let graph = graph.clone();
+            if key == "escape" && graph.update(cx, |graph, cx| graph.close_picker(cx)) {
+                cx.stop_propagation();
+                return;
+            }
+            if key != "escape" && !graph.read(cx).picker_open() {
+                cx.stop_propagation();
+                return;
+            }
+        }
         let treemap = match self.view(self.open) {
             Some(DemoView::Treemap(treemap)) => Some(treemap.clone()),
             _ => None,
@@ -155,6 +167,13 @@ impl Render for DemoScreen {
             DemoView::Chart(chart) => chart.clone().into_any_element(),
             #[cfg(feature = "bevy-3d")]
             DemoView::Graph3d(graph) => graph.clone().into_any_element(),
+        };
+        let show_header = match self.view(self.open).expect("the open demo is built") {
+            DemoView::Tree(_) | DemoView::Spring(_) | DemoView::Treemap(_) | DemoView::Chart(_) => {
+                true
+            }
+            #[cfg(feature = "bevy-3d")]
+            DemoView::Graph3d(_) => false,
         };
         let tree = self.active_tree(cx);
         let title: SharedString = tree.read(cx).title().to_owned().into();
@@ -194,6 +213,7 @@ impl Render for DemoScreen {
             );
         div()
             .id("demo-screen")
+            .debug_selector(|| "demo-screen".to_owned())
             .role(Role::Group)
             .aria_label("demo")
             .key_context("DemoScreen")
@@ -205,7 +225,7 @@ impl Render for DemoScreen {
             .bg(rgb(theme::BG))
             .text_color(rgb(theme::TEXT))
             .text_size(px(13.0))
-            .child(header)
+            .when(show_header, |screen| screen.child(header))
             .child(div().flex_1().min_h_0().child(content))
     }
 }

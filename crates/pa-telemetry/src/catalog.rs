@@ -783,6 +783,18 @@ const MERIDA_GRAPH_3D_DEMO_OPENED: EventRule = EventRule {
     properties: &[("node_count", required(count()))],
 };
 
+const MERIDA_SCENE_KINDS: &[&str] = &["graph", "molecule"];
+
+/// Adoption of the merida 3D scene picker; only the broad scene kind.
+const MERIDA_GRAPH_3D_SCENE_PICKER_USED: EventRule = EventRule {
+    name: "merida graph 3d scene picker used",
+    since: 2,
+    properties: &[(
+        "scene_kind",
+        required(enum_rule(MERIDA_SCENE_KINDS, "unknown")),
+    )],
+};
+
 /// The onboarding journey's real stages only.
 const ONBOARDING_STAGE: EventRule = EventRule {
     name: "onboarding stage",
@@ -1276,6 +1288,7 @@ pub fn catalog() -> Vec<&'static EventRule> {
         &AGENT_COMMAND_USED,
         &AUTOCOMPACT_THRESHOLD_CHANGED,
         &MERIDA_GRAPH_3D_DEMO_OPENED,
+        &MERIDA_GRAPH_3D_SCENE_PICKER_USED,
         &ONBOARDING_STAGE,
         &ONBOARDING_COMPLETED,
         &AGENT_STARTUP_STAGE,

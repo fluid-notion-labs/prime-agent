@@ -121,7 +121,7 @@ pub enum DemoView {
     Treemap(Entity<TreemapView>),
     /// A kit line chart wrapping its text list of points.
     Chart(Entity<ChartView>),
-    /// A bevy graph wrapping its text list of nodes.
+    /// A bevy scene with a pop-out text scene picker.
     #[cfg(feature = "bevy-3d")]
     Graph3d(Entity<Graph3dView>),
 }

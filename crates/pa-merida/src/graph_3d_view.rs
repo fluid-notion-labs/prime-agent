@@ -1,26 +1,28 @@
-//! Bevy 3D graph demo: a cached bitmap on the right and the node text tree
-//! on the left. The tree is the keyboard and accessibility surface. Rendering
-//! is requested only for an active window, so headless a11y tests request no frames.
+//! Bevy 3D graph demo: a cached bitmap fills the view. A small scene-name
+//! button opens the shared text tree as a scene picker. Rendering is requested
+//! only for an active window, so headless a11y tests request no frames.
 
 use std::cell::Cell as SharedCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    App, Context, Entity, ImageSource, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ObjectFit, Pixels, Point, Render, RenderImage, ScrollWheelEvent, SharedString, Window, canvas,
-    div, img, px, rgb,
+    App, ClickEvent, Context, Entity, ImageSource, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, ObjectFit, Pixels, Point, Render, RenderImage, ScrollWheelEvent, SharedString,
+    Window, canvas, div, img, px, rgb,
 };
 use serde_json::{Map, Value};
 
 use crate::bevy_3d::GraphView3d;
+use crate::demos::TreeFile;
 use crate::graph_3d::Scene3d;
 use crate::molecule_3d::MOLECULES;
 use crate::spring_graph::{Edge, EdgeKind, Graph, GraphNode};
 use crate::theme;
-use crate::tree_view::TreeView;
+use crate::tree_view::{TreeLeafSelected, TreeView};
 use crate::view_surface::{Bitmap, Slot};
 
 const CACHE_BUDGET_BYTES: usize = 67_108_864;
@@ -65,48 +67,13 @@ fn scene_for(choice: SceneChoice, graph: &Graph) -> Scene3d {
     }
 }
 
-fn tree_for(choice: SceneChoice, graph: &Graph, cx: &mut Context<Graph3dView>) -> Entity<TreeView> {
-    let (title, value) = match choice {
-        SceneChoice::Graph => {
-            let list: Map<String, Value> = graph
-                .nodes
-                .iter()
-                .map(|node| (node.label.clone(), Value::String("node".to_owned())))
-                .collect();
-            ("graph 3d".to_owned(), Value::Object(list))
-        }
-        SceneChoice::Molecule(index) => {
-            let molecule = &MOLECULES[index];
-            let list: Map<String, Value> = molecule
-                .atoms
-                .iter()
-                .enumerate()
-                .map(|(atom_index, atom)| {
-                    let atom_number = atom_index + 1;
-                    let symbol = atom.element.symbol();
-                    (
-                        format!("atom {atom_number}: {symbol}"),
-                        Value::String("atom".to_owned()),
-                    )
-                })
-                .collect();
-            let name = molecule.name;
-            let formula = molecule.formula;
-            (
-                format!("molecule: {name} {formula} (schematic)"),
-                Value::Object(list),
-            )
-        }
-    };
-    cx.new(|cx| TreeView::new(&title, value, cx))
-}
-
-/// One sampled 3D scene and its text fallback.
+/// One sampled 3D scene and its pop-out scene picker.
 pub struct Graph3dView {
     graph: GraphView3d,
     source_graph: Graph,
     choice: SceneChoice,
-    tree: Entity<TreeView>,
+    picker: Entity<TreeView>,
+    picker_open: bool,
     on_ready: Arc<dyn Fn() + Send + Sync>,
     measured: Rc<SharedCell<(f32, f32)>>,
     drag_position: Option<Point<Pixels>>,
@@ -116,8 +83,49 @@ pub struct Graph3dView {
 impl Graph3dView {
     pub fn new(graph: Graph, cx: &mut Context<Self>) -> Self {
         let choice = SceneChoice::Graph;
-        let tree = tree_for(choice, &graph, cx);
         let scene = scene_for(choice, &graph);
+        let mut groups: BTreeMap<&str, Map<String, Value>> = BTreeMap::new();
+        groups
+            .entry("graph")
+            .or_default()
+            .insert("graph 3d".to_owned(), Value::String("scene".to_owned()));
+        for molecule in MOLECULES {
+            groups.entry(molecule.group).or_default().insert(
+                molecule.name.to_owned(),
+                Value::String(molecule.formula.to_owned()),
+            );
+        }
+        let picker_file: TreeFile = Some((
+            "scenes".to_owned(),
+            Value::Object(
+                groups
+                    .into_iter()
+                    .map(|(group, leaves)| (group.to_owned(), Value::Object(leaves)))
+                    .collect(),
+            ),
+        ));
+        let (picker_title, picker_value) = match picker_file {
+            Some(file) => file,
+            None => unreachable!("the scene picker always has a TreeFile"),
+        };
+        let picker = cx.new(|cx| TreeView::new(&picker_title, picker_value, cx));
+        cx.subscribe(&picker, |this, _, event: &TreeLeafSelected, cx| {
+            let choice = if event.path == "/graph/graph 3d" {
+                Some(SceneChoice::Graph)
+            } else {
+                MOLECULES
+                    .iter()
+                    .position(|molecule| {
+                        event.path == format!("/{}/{}", molecule.group, molecule.name)
+                    })
+                    .map(SceneChoice::Molecule)
+            };
+            if let Some(choice) = choice {
+                this.set_scene(choice, cx);
+                this.close_picker(cx);
+            }
+        })
+        .detach();
         let (ready_tx, mut ready_rx) = tokio::sync::mpsc::unbounded_channel();
         cx.spawn(async move |view, cx| {
             while ready_rx.recv().await.is_some() {
@@ -140,7 +148,8 @@ impl Graph3dView {
             graph: GraphView3d::new(scene, CACHE_BUDGET_BYTES, on_ready.clone()),
             source_graph: graph,
             choice,
-            tree,
+            picker,
+            picker_open: false,
             on_ready,
             measured: Rc::new(SharedCell::new((0.0, 0.0))),
             drag_position: None,
@@ -149,16 +158,29 @@ impl Graph3dView {
     }
 
     pub fn tree(&self) -> &Entity<TreeView> {
-        &self.tree
+        &self.picker
+    }
+
+    pub(crate) fn picker_open(&self) -> bool {
+        self.picker_open
+    }
+
+    pub(crate) fn close_picker(&mut self, cx: &mut Context<Self>) -> bool {
+        let was_open = self.picker_open;
+        if was_open {
+            self.picker_open = false;
+            cx.notify();
+        }
+        was_open
     }
 
     pub fn node_count(&self) -> usize {
         self.graph.node_count()
     }
 
-    /// Cycle graph, water, ammonia and ethanol without rebuilding the renderer.
+    /// Cycle through the graph and registered molecules without rebuilding the renderer.
     pub(crate) fn cycle_scene(&mut self, cx: &mut Context<Self>) {
-        self.choice = match self.choice {
+        let next = match self.choice {
             SceneChoice::Graph => SceneChoice::Molecule(0),
             SceneChoice::Molecule(index) => {
                 if index + 1 < MOLECULES.len() {
@@ -168,9 +190,13 @@ impl Graph3dView {
                 }
             }
         };
+        self.set_scene(next, cx);
+    }
+
+    fn set_scene(&mut self, choice: SceneChoice, cx: &mut Context<Self>) {
+        self.choice = choice;
         let scene = scene_for(self.choice, &self.source_graph);
         self.graph.retarget(scene, self.on_ready.clone());
-        self.tree = tree_for(self.choice, &self.source_graph, cx);
         cx.notify();
     }
 
@@ -221,7 +247,7 @@ impl Graph3dView {
                 .into_any_element()
         } else {
             *status = "invalid bitmap".into();
-            div().child(status.clone()).into_any_element()
+            div().size_full().into_any_element()
         }
     }
 }
@@ -272,14 +298,14 @@ impl Render for Graph3dView {
                 self.present(&bitmap, &mut status, "rendering 3d graph", window, cx)
             }
             Some(Slot::Failed(message)) => {
-                status = message.clone().into();
-                div().child(message).into_any_element()
+                status = message.into();
+                div().size_full().into_any_element()
             }
             Some(Slot::Loading) => {
                 status = "rendering 3d graph".into();
-                div().child(status.clone()).into_any_element()
+                div().size_full().into_any_element()
             }
-            None => div().child(status.clone()).into_any_element(),
+            None => div().size_full().into_any_element(),
         };
         let yaw = camera.yaw;
         let pitch = camera.pitch;
@@ -298,92 +324,125 @@ impl Render for Graph3dView {
         )
         .absolute()
         .size_full();
+        let scene_button = div()
+            .id("graph-3d-scene-button")
+            .role(Role::Button)
+            .aria_label(format!("{scene_label} scene picker"))
+            .absolute()
+            .top_0()
+            .left_0()
+            .m(px(8.0))
+            .px(px(8.0))
+            .py(px(4.0))
+            .rounded(px(4.0))
+            .bg(rgb(theme::BAR))
+            .text_color(rgb(theme::TEXT))
+            .text_size(px(12.0))
+            .cursor_pointer()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|_: &mut Self, _: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                }),
+            )
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.picker_open = true;
+                cx.notify();
+            }))
+            .child(scene_label);
+        let dismiss_picker = cx.listener(
+            |this: &mut Self, _: &MouseDownEvent, _, cx: &mut Context<Self>| {
+                this.close_picker(cx);
+                cx.stop_propagation();
+            },
+        );
+        let keep_picker_open = cx.listener(
+            |_: &mut Self, _: &MouseDownEvent, _, cx: &mut Context<Self>| {
+                cx.stop_propagation();
+            },
+        );
+        let plot = div()
+            .id("graph-3d-plot")
+            .debug_selector(|| "graph-3d-plot".to_owned())
+            .role(Role::Image)
+            .aria_label(aria)
+            .aria_description(aria_description)
+            .relative()
+            .size_full()
+            .overflow_hidden()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, _, _| {
+                    this.drag_position = Some(event.position);
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, _| {
+                    this.drag_position = None;
+                }),
+            )
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                if event.pressed_button != Some(MouseButton::Left) {
+                    this.drag_position = None;
+                    return;
+                }
+                let Some(previous) = this.drag_position else {
+                    return;
+                };
+                this.drag_position = Some(event.position);
+                let delta_x = f32::from(event.position.x - previous.x);
+                let delta_y = f32::from(event.position.y - previous.y);
+                if delta_x == 0.0 && delta_y == 0.0 {
+                    return;
+                }
+                this.graph.orbit(delta_x, delta_y);
+                cx.notify();
+            }))
+            .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, _, cx| {
+                let delta = event.delta.pixel_delta(px(20.0));
+                let delta_y = f32::from(delta.y);
+                if delta_y == 0.0 {
+                    return;
+                }
+                this.graph.zoom(delta_y);
+                cx.notify();
+            }))
+            .child(probe)
+            .child(content)
+            .child(scene_button)
+            .when(self.picker_open, |plot| {
+                plot.child(
+                    div()
+                        .id("graph-3d-picker-backdrop")
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_start()
+                        .justify_center()
+                        .pt(px(48.0))
+                        .bg(rgb(theme::BG))
+                        .on_mouse_down(MouseButton::Left, dismiss_picker)
+                        .child(
+                            div()
+                                .id("graph-3d-scene-popout")
+                                .role(Role::Group)
+                                .aria_label("scene picker")
+                                .w(px(360.0))
+                                .h(px(320.0))
+                                .border_1()
+                                .border_color(rgb(theme::BORDER))
+                                .bg(rgb(theme::BG))
+                                .on_mouse_down(MouseButton::Left, keep_picker_open)
+                                .child(self.picker.clone()),
+                        ),
+                )
+            });
         div()
             .id("graph-3d-view")
             .size_full()
-            .flex()
-            .flex_row()
+            .relative()
             .bg(rgb(theme::BG))
-            .child(
-                div()
-                    .w(px(320.0))
-                    .h_full()
-                    .flex()
-                    .flex_col()
-                    .border_r_1()
-                    .border_color(rgb(theme::BORDER))
-                    .child(div().flex_1().min_h_0().child(self.tree.clone()))
-                    .child(
-                        div()
-                            .px(px(8.0))
-                            .py(px(4.0))
-                            .text_color(rgb(theme::DIM))
-                            .child("m: cycle molecules / graph"),
-                    ),
-            )
-            .child(
-                div()
-                    .id("graph-3d-plot")
-                    .debug_selector(|| "graph-3d-plot".to_owned())
-                    .role(Role::Image)
-                    .aria_label(aria)
-                    .aria_description(aria_description)
-                    .relative()
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .h_full()
-                    .overflow_hidden()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, event: &MouseDownEvent, _, _| {
-                            this.drag_position = Some(event.position);
-                        }),
-                    )
-                    .on_mouse_up(
-                        MouseButton::Left,
-                        cx.listener(|this, _: &MouseUpEvent, _, _| {
-                            this.drag_position = None;
-                        }),
-                    )
-                    .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                        if event.pressed_button != Some(MouseButton::Left) {
-                            this.drag_position = None;
-                            return;
-                        }
-                        let Some(previous) = this.drag_position else {
-                            return;
-                        };
-                        this.drag_position = Some(event.position);
-                        let delta_x = f32::from(event.position.x - previous.x);
-                        let delta_y = f32::from(event.position.y - previous.y);
-                        if delta_x == 0.0 && delta_y == 0.0 {
-                            return;
-                        }
-                        this.graph.orbit(delta_x, delta_y);
-                        cx.notify();
-                    }))
-                    .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, _, cx| {
-                        let delta = event.delta.pixel_delta(px(20.0));
-                        let delta_y = f32::from(delta.y);
-                        if delta_y == 0.0 {
-                            return;
-                        }
-                        this.graph.zoom(delta_y);
-                        cx.notify();
-                    }))
-                    .child(probe)
-                    .child(content)
-                    .child(
-                        div()
-                            .absolute()
-                            .bottom_0()
-                            .left_0()
-                            .px(px(8.0))
-                            .py(px(4.0))
-                            .text_color(rgb(theme::DIM))
-                            .child(status),
-                    ),
-            )
+            .child(plot)
     }
 }

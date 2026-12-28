@@ -3,7 +3,7 @@
 use gpui::prelude::*;
 use gpui::{Entity, Focusable, KeyDownEvent, Render, Window, div, px, rgb};
 #[cfg(feature = "bevy-3d")]
-use pa_telemetry::{MeridaGraph3dDemoOpened, TelemetryClient};
+use pa_telemetry::{MeridaGraph3dDemoOpened, MeridaGraph3dScenePickerUsed, TelemetryClient};
 
 use crate::app_state::{AppMode, AppState, MessageSink};
 use crate::composer::Composer;
@@ -22,7 +22,7 @@ use crate::status_bar::{ModelTitleClicked, StatusBar};
 use crate::synopsis_view::SynopsisView;
 use crate::tasks_panel::TasksPanel;
 use crate::transcript_view::TranscriptView;
-use crate::tree_view::{ExperimentalAction, experimental_key};
+use crate::tree_view::{ExperimentalAction, TreeLeafSelected, experimental_key};
 use crate::view_picker::ViewPicker;
 
 /// Palette: the root surface behind all regions.
@@ -57,6 +57,8 @@ pub struct MeridaApp {
     telemetry: Option<TelemetryClient>,
     #[cfg(feature = "bevy-3d")]
     pending_graph_3d_open: bool,
+    #[cfg(feature = "bevy-3d")]
+    scene_picker_observed: bool,
 }
 
 impl Render for MeridaApp {
@@ -345,6 +347,10 @@ impl MeridaApp {
         window: &mut Window,
         cx: &mut gpui::Context<Self>,
     ) -> Entity<DemoScreen> {
+        #[cfg(feature = "bevy-3d")]
+        {
+            self.scene_picker_observed = false;
+        }
         let demo = cx.new(|cx| DemoScreen::new(file, cx));
         cx.subscribe_in(&demo, window, |this, _, _: &CloseDemo, window, cx| {
             this.set_demo_open(false, window, cx);
@@ -361,6 +367,27 @@ impl MeridaApp {
             demo.update(cx, |d, cx| d.show(id, cx));
         }
         self.set_demo_open(true, window, cx);
+        #[cfg(feature = "bevy-3d")]
+        if id == DemoId::Graph3d && !self.scene_picker_observed {
+            let picker = self
+                .demo
+                .as_ref()
+                .expect("demo created above")
+                .read(cx)
+                .active_tree(cx);
+            cx.subscribe(&picker, |this, _, event: &TreeLeafSelected, _| {
+                let scene_kind = if event.path == "/graph/graph 3d" {
+                    "graph"
+                } else {
+                    "molecule"
+                };
+                if let Some(client) = &this.telemetry {
+                    MeridaGraph3dScenePickerUsed { scene_kind }.track(client);
+                }
+            })
+            .detach();
+            self.scene_picker_observed = true;
+        }
         #[cfg(feature = "bevy-3d")]
         self.track_demo_opened(id, cx);
     }
@@ -462,6 +489,8 @@ impl MeridaApp {
             telemetry: None,
             #[cfg(feature = "bevy-3d")]
             pending_graph_3d_open: false,
+            #[cfg(feature = "bevy-3d")]
+            scene_picker_observed: false,
         }
     }
 }

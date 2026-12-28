@@ -18,15 +18,6 @@ pub(crate) enum Element {
 }
 
 impl Element {
-    pub(crate) fn symbol(self) -> &'static str {
-        match self {
-            Self::Hydrogen => "H",
-            Self::Carbon => "C",
-            Self::Nitrogen => "N",
-            Self::Oxygen => "O",
-        }
-    }
-
     fn color(self) -> [u8; 3] {
         match self {
             Self::Hydrogen => [255, 255, 255],
@@ -56,6 +47,7 @@ pub(crate) struct Atom {
 #[derive(Debug)]
 pub(crate) struct Molecule {
     pub(crate) name: &'static str,
+    pub(crate) group: &'static str,
     pub(crate) formula: &'static str,
     pub(crate) atoms: &'static [Atom],
     pub(crate) bonds: &'static [(usize, usize)],
@@ -157,18 +149,21 @@ const ETHANOL_ATOMS: &[Atom] = &[
 pub(crate) const MOLECULES: &[Molecule] = &[
     Molecule {
         name: "water",
+        group: "molecules",
         formula: "H2O",
         atoms: WATER_ATOMS,
         bonds: &[(0, 1), (0, 2)],
     },
     Molecule {
         name: "ammonia",
+        group: "molecules",
         formula: "NH3",
         atoms: AMMONIA_ATOMS,
         bonds: &[(0, 1), (0, 2), (0, 3)],
     },
     Molecule {
         name: "ethanol",
+        group: "molecules",
         formula: "C2H6O",
         atoms: ETHANOL_ATOMS,
         bonds: &[
