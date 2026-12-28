@@ -1,7 +1,10 @@
 //! Session tree facet with a default-open, read-only tool-call side pane.
 
 use gpui::prelude::*;
-use gpui::{Context, Entity, Render, Role, SharedString, Window, div, px, rgb};
+use gpui::{
+    Context, Entity, Render, Role, SharedString, UniformListScrollHandle, Window, div, px, rgb,
+    uniform_list,
+};
 
 use crate::app_state::{AppMode, AppState};
 use crate::session_detail_view::SessionDetailView;
@@ -40,6 +43,7 @@ fn status_color(status: SessionNodeStatus) -> u32 {
 pub struct SessionTreeView {
     state: Entity<AppState>,
     detail: Entity<SessionDetailView>,
+    scroll: UniformListScrollHandle,
 }
 
 impl SessionTreeView {
@@ -47,15 +51,74 @@ impl SessionTreeView {
     #[must_use]
     pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
         let detail = cx.new(|_| SessionDetailView::new(state.clone()));
-        Self { state, detail }
+        Self {
+            state,
+            detail,
+            scroll: UniformListScrollHandle::new(),
+        }
     }
 }
 
 impl Render for SessionTreeView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let rows = self.state.read(cx).session_tree_rows();
-        let selected = self.state.read(cx).session_tree_selected();
-        let row_count = rows.len();
+        let row_count = self.state.read(cx).session_tree_rows().len();
+
+        // Virtualized: only the visible rows are built each frame, so a
+        // daemon-scale tree no longer constructs every row on every paint.
+        let rows_list = uniform_list(
+            "session-tree-rows",
+            row_count,
+            cx.processor(
+                move |this: &mut Self, range: std::ops::Range<usize>, _window, cx| {
+                    let state = this.state.read(cx);
+                    let rows = state.session_tree_rows();
+                    let selected = state.session_tree_selected();
+                    range
+                        .filter_map(|idx| {
+                            let row = rows.get(idx)?;
+                            let is_selected = idx == selected;
+                            let (glyph, glyph_color) = kind_glyph(row.node.kind);
+                            let status_color = status_color(row.node.status);
+                            let pad = BASE_PAD + INDENT * row.depth as f32;
+                            let row_bg = if is_selected { ROW_SEL } else { ROW_BG };
+                            let label: SharedString = row.node.label.clone().into();
+                            let status_text: SharedString = match row.node.status {
+                                SessionNodeStatus::Running => "running".into(),
+                                SessionNodeStatus::Completed => "completed".into(),
+                                SessionNodeStatus::Error => "error".into(),
+                            };
+                            let aria = format!("{} ({})", row.node.label, row.node.id);
+                            Some(
+                                div()
+                                    .id(format!("session-row-{idx}"))
+                                    .role(Role::TreeItem)
+                                    .aria_label(aria)
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.0))
+                                    .pl(px(pad))
+                                    .py(px(5.0))
+                                    .bg(rgb(row_bg))
+                                    .when(is_selected, |row| {
+                                        row.border_l_2().border_color(rgb(ACCENT))
+                                    })
+                                    .when(!is_selected, |row| {
+                                        row.border_l_2().border_color(rgb(0x00_00_00_u32))
+                                    })
+                                    .child(div().text_color(rgb(glyph_color)).child(glyph))
+                                    .child(
+                                        div().flex_1().min_w_0().text_color(rgb(TEXT)).child(label),
+                                    )
+                                    .child(div().text_color(rgb(status_color)).child(status_text)),
+                            )
+                        })
+                        .collect()
+                },
+            ),
+        )
+        .track_scroll(&self.scroll)
+        .flex_1()
+        .min_h_0();
 
         let mut list = div()
             .id("session-tree")
@@ -77,7 +140,7 @@ impl Render for SessionTreeView {
                 )),
         );
 
-        if rows.is_empty() {
+        if row_count == 0 {
             list = list.child(
                 div()
                     .px(px(12.0))
@@ -85,41 +148,8 @@ impl Render for SessionTreeView {
                     .text_color(rgb(MUTED))
                     .child("no sessions"),
             );
-        }
-        for (idx, row) in rows.iter().enumerate() {
-            let is_selected = idx == selected;
-            let (glyph, glyph_color) = kind_glyph(row.node.kind);
-            let status_color = status_color(row.node.status);
-            let pad = BASE_PAD + INDENT * row.depth as f32;
-            let row_bg = if is_selected { ROW_SEL } else { ROW_BG };
-            let label: SharedString = row.node.label.clone().into();
-            let status_text: SharedString = match row.node.status {
-                SessionNodeStatus::Running => "running".into(),
-                SessionNodeStatus::Completed => "completed".into(),
-                SessionNodeStatus::Error => "error".into(),
-            };
-            let aria = format!("{} ({})", row.node.label, row.node.id);
-            list = list.child(
-                div()
-                    .id(format!("session-row-{idx}"))
-                    .role(Role::TreeItem)
-                    .aria_label(aria)
-                    .flex()
-                    .items_center()
-                    .gap(px(6.0))
-                    .pl(px(pad))
-                    .py(px(5.0))
-                    .bg(rgb(row_bg))
-                    .when(is_selected, |row| {
-                        row.border_l_2().border_color(rgb(ACCENT))
-                    })
-                    .when(!is_selected, |row| {
-                        row.border_l_2().border_color(rgb(0x00_00_00_u32))
-                    })
-                    .child(div().text_color(rgb(glyph_color)).child(glyph))
-                    .child(div().flex_1().min_w_0().text_color(rgb(TEXT)).child(label))
-                    .child(div().text_color(rgb(status_color)).child(status_text)),
-            );
+        } else {
+            list = list.child(rows_list);
         }
 
         div()
