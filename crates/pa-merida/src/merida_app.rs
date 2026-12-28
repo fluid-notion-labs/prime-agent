@@ -3,7 +3,9 @@
 use gpui::prelude::*;
 use gpui::{Entity, Focusable, KeyDownEvent, Render, Window, div, px, rgb};
 #[cfg(feature = "bevy-3d")]
-use pa_telemetry::{MeridaGraph3dDemoOpened, MeridaGraph3dScenePickerUsed, TelemetryClient};
+use pa_telemetry::{
+    MeridaDrivenPanelOpened, MeridaGraph3dDemoOpened, MeridaGraph3dScenePickerUsed, TelemetryClient,
+};
 
 use crate::app_state::{AppMode, AppState, MessageSink};
 use crate::composer::Composer;
@@ -11,11 +13,13 @@ use crate::demo_bar::{BarEvent, DemoBar};
 use crate::demo_screen::{CloseDemo, DemoScreen};
 use crate::demos::{DemoId, TreeFile};
 use crate::devforge_panel::DevforgePanel;
+use crate::driven_panel::{CloseDrivenPanel, DrivenPanel};
 use crate::facet_indicator::{FacetIndicator, strip_visible};
 use crate::facet_trace;
 use crate::help_view::HelpView;
 use crate::keymap::{Action, KeyTier, lookup};
 use crate::model_chooser_view::ModelChooserView;
+use crate::paths;
 use crate::session_tree::{SessionRowClicked, SessionTreeView};
 use crate::settings_menu::SettingsMenu;
 use crate::sidebar::SidebarView;
@@ -34,6 +38,7 @@ const TEXT_DIM: u32 = 0x9a_9a_a5;
 /// matching `sidebar::SIDEBAR_WIDTH`.
 const SIDEBAR_WIDTH: f32 = 240.0;
 
+#[allow(clippy::struct_excessive_bools)] // independent open/pending UI flags, not one state machine
 pub struct MeridaApp {
     state: Entity<AppState>,
     devforge: Entity<DevforgePanel>,
@@ -54,10 +59,16 @@ pub struct MeridaApp {
     /// Focus rule: while true the demo screen owns focus and the composer is not rendered.
     demo_open: bool,
     demo_bar: Entity<DemoBar>,
+    /// Built on first ctrl-alt-j; watches the driven-panel JSON file.
+    driven_panel: Option<Entity<DrivenPanel>>,
+    /// Focus rule: while true the driven panel owns focus and the composer is not rendered.
+    driven_panel_open: bool,
     #[cfg(feature = "bevy-3d")]
     telemetry: Option<TelemetryClient>,
     #[cfg(feature = "bevy-3d")]
     pending_graph_3d_open: bool,
+    #[cfg(feature = "bevy-3d")]
+    pending_driven_panel_open: bool,
     #[cfg(feature = "bevy-3d")]
     scene_picker_observed: bool,
 }
@@ -77,6 +88,9 @@ impl Render for MeridaApp {
 
         let body = match (self.demo_open, self.demo.clone()) {
             (true, Some(tree)) => div().size_full().child(tree),
+            _ if self.driven_panel_open => div()
+                .size_full()
+                .child(self.driven_panel.clone().expect("panel built before open")),
             _ => match mode {
                 AppMode::Chat | AppMode::ViewPicker | AppMode::ModelChooser => {
                     let picker_open = mode == AppMode::ViewPicker;
@@ -271,6 +285,10 @@ impl Render for MeridaApp {
                         }
                         cx.stop_propagation();
                     }
+                    Some(ExperimentalAction::ToggleDrivenPanel) => {
+                        this.toggle_driven_panel(window, cx);
+                        cx.stop_propagation();
+                    }
                     None => {}
                 }
             }))
@@ -330,6 +348,12 @@ impl MeridaApp {
                     .is_some_and(|demo| demo.read(cx).open() == DemoId::Graph3d);
             if graph_3d_open {
                 self.track_demo_opened(DemoId::Graph3d, cx);
+            }
+        }
+        if self.pending_driven_panel_open {
+            self.pending_driven_panel_open = false;
+            if self.driven_panel_open {
+                self.track_driven_panel_opened(cx);
             }
         }
     }
@@ -428,12 +452,76 @@ impl MeridaApp {
     /// The only place focus moves for the demo screen: mode decides the owner.
     fn set_demo_open(&mut self, open: bool, window: &mut Window, cx: &mut gpui::Context<Self>) {
         self.demo_open = open && self.demo.is_some();
+        if self.demo_open {
+            self.driven_panel_open = false;
+        }
         let target = match (&self.demo, self.demo_open) {
             (Some(demo), true) => demo.focus_handle(cx),
             _ => self.composer.focus_handle(cx),
         };
         window.focus(&target, cx);
         cx.notify();
+    }
+
+    /// ctrl-alt-j: build the driven panel on first use, then toggle it.
+    fn toggle_driven_panel(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        if self.driven_panel.is_none() {
+            let dir = match paths::merida_state_dir() {
+                Ok(dir) => dir,
+                Err(err) => {
+                    tracing::warn!("driven panel: {err:#}");
+                    return;
+                }
+            };
+            let panel = cx.new(|cx| DrivenPanel::new(dir.join(crate::driven_panel::FILE_NAME), cx));
+            cx.subscribe_in(
+                &panel,
+                window,
+                |this, _, _: &CloseDrivenPanel, window, cx| {
+                    this.set_driven_panel_open(false, window, cx);
+                },
+            )
+            .detach();
+            self.driven_panel = Some(panel);
+        }
+        let open = !self.driven_panel_open;
+        self.set_driven_panel_open(open, window, cx);
+    }
+
+    /// The only place focus moves for the driven panel: open owns focus,
+    /// close returns it to the composer. The demo screen and the panel are
+    /// one overlay slot, so opening the panel closes the demo.
+    fn set_driven_panel_open(
+        &mut self,
+        open: bool,
+        window: &mut Window,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        self.driven_panel_open = open && self.driven_panel.is_some();
+        if self.driven_panel_open {
+            self.demo_open = false;
+            #[cfg(feature = "bevy-3d")]
+            self.track_driven_panel_opened(cx);
+        }
+        let target = match (&self.driven_panel, self.driven_panel_open) {
+            (Some(panel), true) => panel.focus_handle(cx),
+            _ => self.composer.focus_handle(cx),
+        };
+        window.focus(&target, cx);
+        cx.notify();
+    }
+
+    #[cfg(feature = "bevy-3d")]
+    fn track_driven_panel_opened(&mut self, cx: &gpui::App) {
+        let Some(client) = self.telemetry.clone() else {
+            self.pending_driven_panel_open = true;
+            return;
+        };
+        let row_count = self
+            .driven_panel
+            .as_ref()
+            .map_or(0, |panel| panel.read(cx).row_count(cx));
+        MeridaDrivenPanelOpened { row_count }.track(&client);
     }
 
     /// Build the regions around the shared `state`, sending composer input
@@ -505,10 +593,14 @@ impl MeridaApp {
             demo: None,
             demo_open: false,
             demo_bar,
+            driven_panel: None,
+            driven_panel_open: false,
             #[cfg(feature = "bevy-3d")]
             telemetry: None,
             #[cfg(feature = "bevy-3d")]
             pending_graph_3d_open: false,
+            #[cfg(feature = "bevy-3d")]
+            pending_driven_panel_open: false,
             #[cfg(feature = "bevy-3d")]
             scene_picker_observed: false,
         }

@@ -28,6 +28,7 @@ const GLYPH: f32 = 20.0;
 pub enum ExperimentalAction {
     ToggleTree,
     FocusDemoBar,
+    ToggleDrivenPanel,
 }
 
 /// PROVISIONAL: ctrl-alt-* is the experimental key area, not decided yet.
@@ -38,6 +39,7 @@ pub fn experimental_key(ks: &Keystroke) -> Option<ExperimentalAction> {
         return match ks.key.as_str() {
             "d" => Some(ExperimentalAction::ToggleTree),
             "b" => Some(ExperimentalAction::FocusDemoBar),
+            "j" => Some(ExperimentalAction::ToggleDrivenPanel),
             _ => None,
         };
     }
@@ -104,6 +106,34 @@ impl TreeView {
 
     pub fn model(&self) -> &TreeModel<JsonProvider> {
         &self.model
+    }
+
+    /// Replace the JSON value, keeping the expanded paths and the selection
+    /// where they still exist. The driven panel calls this when its file
+    /// changes.
+    pub fn set_value(&mut self, value: Value, cx: &mut Context<Self>) {
+        let expanded: Vec<Vec<usize>> = self
+            .model
+            .flatten(0..self.model.row_count())
+            .into_iter()
+            .filter(|row| row.has_children && row.expanded)
+            .map(|row| row.index_path)
+            .collect();
+        let selection = self.model.selection().to_vec();
+        let mut model = TreeModel::new(JsonProvider::new(value));
+        model.expand(&[]);
+        for path in &expanded {
+            model.expand(path);
+        }
+        if let Some(row) = model
+            .flatten(0..model.row_count())
+            .into_iter()
+            .find(|row| row.index_path == selection)
+        {
+            model.jump(row.id);
+        }
+        self.model = model;
+        cx.notify();
     }
 
     /// Display title of this tree (the demo header shows it).

@@ -1,0 +1,1 @@
+- Added the driven panel (ctrl-alt-j): merida shows the JSON file `~/.prime/agent/merida/driven-panel.json` as a live tree that updates when an agent rewrites the file.
