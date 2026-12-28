@@ -117,3 +117,34 @@ desc = "demo capture follows sample-at-root data"
 
 [branches."test/merida-run-capture"]
 desc = "run capture test, image dev-dependency"
+
+# Planned items: ideas, fixes and architecture updates coming under release/planned in the
+# tab tree (ftree.py --planned). Plain strings are ideas; { name = "...", kind = "fix" } sets kind.
+# Source: global memories fluid-notion-labs/{prime-agent,merida}/ideas/*; ideas whose branch
+# already landed are left out (markdown-viewer, session-tree-viewer, feature-tree-view,
+# 2d-data-surface, run-report). merida/ prefix marks the other product.
+[planned]
+items = [
+  "auto-included-memory-contexts",
+  "chat-first-then-idea-spawn-path",
+  "hierarchical-memory-index",
+  "huddle-messaging-workgroups",
+  "store",
+  "merida/chat-embedded-graph-space",
+  "merida/driven-panel-dogfood",
+  "merida/facets",
+  "merida/focus-model",
+  "merida/info-cards",
+  "merida/local-sync-backend",
+  "merida/managed-gpui-clients",
+  "merida/mixing-mode",
+  "merida/notebook-style-views",
+  "merida/progress-bars-view",
+  "merida/settings-tweaker",
+  "merida/spacebar-quick-wake",
+  "merida/structured-views-dynamic-keys",
+  "merida/tui-dual-channel",
+  "merida/ui-designer-templates",
+  "merida/voice-label-jobs",
+  "merida/webview-opt-in",
+]

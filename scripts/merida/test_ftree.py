@@ -114,6 +114,44 @@ class FtreeTest(unittest.TestCase):
             "└─ release/current  [not created]\n",
         )
 
+    def test_planned_tree(self):
+        self.maxDiff = None
+        # origin/release/next gets an amended -x copy of feat/late-land; local release/next stays behind
+        origin = Path(self.tmp.name) / "origin.git"
+        self.repo.git("init", "-q", "--bare", str(origin))
+        self.repo.git("remote", "add", "origin", str(origin))
+        self.repo.git("push", "-q", "origin", "release/next")
+        self.repo.git("checkout", "-q", "-b", "feat/late-land")
+        late = self.repo.commit("late.txt", message="feat: late")
+        self.repo.git("push", "-q", "origin", "feat/late-land")
+        self.repo.git("checkout", "-q", "release/next")
+        self.repo.git("cherry-pick", "-x", late)
+        (self.repo.path / "late.txt").write_text("amended\n")
+        self.repo.git("commit", "-q", "-a", "--amend", "--no-edit")
+        self.repo.git("push", "-q", "origin", "release/next")
+        self.repo.git("reset", "-q", "--hard", "HEAD~1")
+        tree = self.build(use_cache=False)
+        origin_next = self.repo.git("rev-parse", "origin/release/next")
+        items = [{"name": "dark-mode", "kind": "idea"}]
+        expected = (
+            "release/planned\t[incoming]\n"
+            "\tfeat/solo-one\t[todo]\n"
+            "\t\tfeat/dep-two\t[todo]\n"
+            "\tdark-mode\t[idea]\n"
+            f"release/next\t[{origin_next[:8]}]\n"
+            "\tfeat/late-land\t[landed (copy)]\n"
+            "\tfix/stale-three\t[landed (copy)]\n"
+            "release/current\t[not created]\n"
+        )
+        self.assertEqual(ftree.render_planned(tree, items=items), expected)
+        tones = ["white", "white", "white", "white", "gray", "gray", "gray", "white"]
+        codes = {"white": "\x1b[97m", "gray": "\x1b[38;5;250m", "green": "\x1b[92m"}
+        colored = ""
+        for line, tone in zip(expected.splitlines(), tones):
+            code = codes["green"] if line.startswith("\tfeat/solo-one\t") else codes[tone]
+            colored += f"{code}{line}\x1b[0m\n"
+        self.assertEqual(ftree.render_planned(tree, items=items, cursor=["feat/solo-one"], color=True), colored)
+
     def test_second_run_makes_no_per_branch_git_calls(self):
         first = self.build()
         self.assertTrue(ftree.PER_BRANCH_CALLS)
