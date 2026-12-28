@@ -1,0 +1,1 @@
+- Fixed Merida 3D view GPU validation failures by releasing replaced GPUI image atlas entries.

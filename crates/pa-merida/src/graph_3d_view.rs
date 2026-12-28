@@ -9,7 +9,7 @@ use std::sync::Arc;
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    Context, Entity, ImageSource, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    App, Context, Entity, ImageSource, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     ObjectFit, Pixels, Point, Render, RenderImage, ScrollWheelEvent, SharedString, Window, canvas,
     div, img, px, rgb,
 };
@@ -130,6 +130,12 @@ impl Graph3dView {
         let on_ready: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
             let _ = ready_tx.send(());
         });
+        cx.on_release(|view, cx| {
+            if let Some((_, image)) = view.image_cache.take() {
+                cx.drop_image(image, None);
+            }
+        })
+        .detach();
         Self {
             graph: GraphView3d::new(scene, CACHE_BUDGET_BYTES, on_ready.clone()),
             source_graph: graph,
@@ -165,7 +171,6 @@ impl Graph3dView {
         let scene = scene_for(self.choice, &self.source_graph);
         self.graph.retarget(scene, self.on_ready.clone());
         self.tree = tree_for(self.choice, &self.source_graph, cx);
-        self.image_cache = None;
         cx.notify();
     }
 
@@ -175,7 +180,18 @@ impl Graph3dView {
         cx.notify();
     }
 
-    fn image(&mut self, bitmap: &Arc<Bitmap>) -> Option<Arc<RenderImage>> {
+    fn clear_image(&mut self, window: &mut Window, cx: &mut App) {
+        if let Some((_, image)) = self.image_cache.take() {
+            cx.drop_image(image, Some(window));
+        }
+    }
+
+    fn image(
+        &mut self,
+        bitmap: &Arc<Bitmap>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<Arc<RenderImage>> {
         if let Some((cached_bitmap, image)) = &self.image_cache {
             if Arc::ptr_eq(cached_bitmap, bitmap) {
                 return Some(image.clone());
@@ -184,6 +200,7 @@ impl Graph3dView {
         let buffer =
             image::RgbaImage::from_raw(bitmap.width, bitmap.height, bitmap.pixels.to_vec())?;
         let image = Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]));
+        self.clear_image(window, cx);
         self.image_cache = Some((bitmap.clone(), image.clone()));
         Some(image)
     }
@@ -193,8 +210,10 @@ impl Graph3dView {
         bitmap: &Arc<Bitmap>,
         status: &mut SharedString,
         status_message: &'static str,
+        window: &mut Window,
+        cx: &mut App,
     ) -> gpui::AnyElement {
-        if let Some(image) = self.image(bitmap) {
+        if let Some(image) = self.image(bitmap, window, cx) {
             *status = status_message.into();
             img(ImageSource::Render(image))
                 .size_full()
@@ -244,9 +263,14 @@ impl Render for Graph3dView {
         let aria: SharedString =
             format!("{scene_label}: {node_count} nodes, {edge_count} edges, yaw {yaw_step}").into();
         let mut status: SharedString = "activate the window to render".into();
+        if matches!(&slot, Some(Slot::Loading | Slot::Failed(_))) {
+            self.clear_image(window, cx);
+        }
         let content: gpui::AnyElement = match slot {
-            Some(Slot::Ready(bitmap)) => self.present(&bitmap, &mut status, "ready"),
-            Some(Slot::Stale(bitmap)) => self.present(&bitmap, &mut status, "rendering 3d graph"),
+            Some(Slot::Ready(bitmap)) => self.present(&bitmap, &mut status, "ready", window, cx),
+            Some(Slot::Stale(bitmap)) => {
+                self.present(&bitmap, &mut status, "rendering 3d graph", window, cx)
+            }
             Some(Slot::Failed(message)) => {
                 status = message.clone().into();
                 div().child(message).into_any_element()
