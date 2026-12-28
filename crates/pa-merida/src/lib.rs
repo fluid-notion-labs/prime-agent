@@ -36,6 +36,7 @@ mod molecule_3d;
 pub mod paths;
 pub mod project_tree;
 pub mod session_detail;
+pub mod session_detail_view;
 pub mod session_tree;
 pub mod session_tree_model;
 pub mod settings_menu;

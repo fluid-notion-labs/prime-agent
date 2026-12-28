@@ -1,0 +1,108 @@
+{
+  "description": "Session tree with read-only bash and Python detail history.",
+  "sessions": [
+    {
+      "activeSessionId": "stub-sess-1",
+      "sessionId": "stub-sess-1",
+      "sessionName": "stub session",
+      "sessionFile": "/tmp/stub-sess-1.jsonl",
+      "activity": "idle"
+    },
+    {
+      "activeSessionId": "stub-child-1",
+      "sessionId": "stub-child-1",
+      "sessionName": "child worker",
+      "sessionFile": "/tmp/stub-child-1.jsonl",
+      "parentActiveSessionId": "stub-sess-1",
+      "runtimeKind": "subagent",
+      "activity": "running"
+    }
+  ],
+  "session_messages": {
+    "stub-sess-1": [
+      {
+        "index": 0,
+        "id": "entry-bash-call",
+        "message": {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "toolCall",
+              "id": "call-bash",
+              "name": "bash",
+              "arguments": {"command": "cargo test -p pa-merida"}
+            }
+          ]
+        }
+      },
+      {
+        "index": 1,
+        "id": "entry-bash-result",
+        "message": {
+          "role": "toolResult",
+          "toolCallId": "call-bash",
+          "toolName": "bash",
+          "content": [{"type": "text", "text": "test result: ok"}],
+          "isError": false
+        }
+      },
+      {
+        "index": 2,
+        "id": "entry-python-call",
+        "message": {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "toolCall",
+              "id": "call-python",
+              "name": "python_repl",
+              "arguments": {"code": "print(42)"}
+            }
+          ]
+        }
+      },
+      {
+        "index": 3,
+        "id": "entry-python-result",
+        "message": {
+          "role": "toolResult",
+          "toolCallId": "call-python",
+          "toolName": "python_repl",
+          "content": [{"type": "text", "text": "42"}],
+          "isError": false
+        }
+      }
+    ],
+    "stub-child-1": [
+      {
+        "index": 0,
+        "id": "entry-child-call",
+        "message": {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "toolCall",
+              "id": "call-child",
+              "name": "bash",
+              "arguments": {"command": "cargo check -p pa-merida"}
+            }
+          ]
+        }
+      },
+      {
+        "index": 1,
+        "id": "entry-child-result",
+        "message": {
+          "role": "toolResult",
+          "toolCallId": "call-child",
+          "toolName": "bash",
+          "content": [{"type": "text", "text": "child result: ok"}],
+          "isError": false
+        }
+      }
+    ]
+  },
+  "get_rlm_children": {"children": [], "eventSequence": 0},
+  "prompt_replies": [{"success": true}],
+  "events": []
+}

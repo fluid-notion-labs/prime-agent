@@ -116,6 +116,44 @@ impl Composer {
         cx.notify();
     }
 
+    fn refresh_session_tree(&mut self, cx: &mut Context<Self>) {
+        let request = self
+            .state
+            .update(cx, |state, _| state.session_tree_refresh_request());
+        self.sink.request_sessions(request);
+    }
+
+    fn toggle_session_tree(&mut self, cx: &mut Context<Self>) {
+        let (opened, ui_ready) = self.state.update(cx, |state, _| {
+            let opened = state.toggle_session_tree() && state.mode() == AppMode::SessionTree;
+            (opened, state.ui_ready())
+        });
+        if opened || !ui_ready {
+            // Before attach the outbox holds this until the wiring pump starts.
+            self.refresh_session_tree(cx);
+        }
+        cx.notify();
+    }
+
+    fn cycle_facet(&mut self, direction: i32, cx: &mut Context<Self>) {
+        let (mode, ui_ready) = self.state.update(cx, |state, _| {
+            state.cycle_facet(direction);
+            (state.mode(), state.ui_ready())
+        });
+        if mode == AppMode::SessionTree || (!ui_ready && direction > 0) {
+            self.refresh_session_tree(cx);
+        }
+    }
+
+    fn request_session_detail(&mut self, cx: &mut Context<Self>) {
+        let request = self
+            .state
+            .update(cx, |state, _| state.session_tree_detail_request());
+        if let Some(request) = request {
+            self.sink.request_session_detail(request);
+        }
+    }
+
     /// Run an inner-circle action. The app root calls this before any focused view sees
     /// the key, so these keys work while a menu or the demo screen holds focus.
     pub(crate) fn run_inner_circle(&mut self, action: Action, cx: &mut Context<Self>) {
@@ -123,11 +161,11 @@ impl Composer {
             Action::ToggleModelChooser => self.toggle_model_chooser(cx),
             Action::ToggleTasklist => self.update_state(cx, AppState::toggle_tasklist),
             Action::TogglePalette => self.update_state(cx, AppState::toggle_view_picker),
-            Action::ToggleSessionTree => self.update_state(cx, AppState::toggle_session_tree),
+            Action::ToggleSessionTree => self.toggle_session_tree(cx),
             Action::ToggleSynopsis => self.update_state(cx, AppState::toggle_synopsis),
             Action::ToggleHelp => self.update_state(cx, AppState::toggle_help),
-            Action::PrevFacet => self.update_state(cx, |state| state.cycle_facet(-1)),
-            Action::NextFacet => self.update_state(cx, |state| state.cycle_facet(1)),
+            Action::PrevFacet => self.cycle_facet(-1, cx),
+            Action::NextFacet => self.cycle_facet(1, cx),
             Action::ExitMode
             | Action::MoveDown
             | Action::MoveUp
@@ -256,12 +294,14 @@ impl Composer {
                     self.state.update(cx, |state, _| {
                         state.session_tree_move_up();
                     });
+                    self.request_session_detail(cx);
                     cx.notify();
                 }
                 "down" | "j" if !modifiers.modified() => {
                     self.state.update(cx, |state, _| {
                         state.session_tree_move_down();
                     });
+                    self.request_session_detail(cx);
                     cx.notify();
                 }
                 "enter" | "right" if !modifiers.modified() => {

@@ -1,0 +1,1 @@
+- Added a default-open session detail side pane with read-only bash and Python commands and results.

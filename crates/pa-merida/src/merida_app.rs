@@ -419,7 +419,7 @@ impl MeridaApp {
         })
         .detach();
         let model_chooser = cx.new(|_| ModelChooserView::new(state.clone()));
-        let session_tree = cx.new(|_| SessionTreeView::new(state.clone()));
+        let session_tree = cx.new(|cx| SessionTreeView::new(state.clone(), cx));
         let synopsis = cx.new(|_| SynopsisView::new(state.clone()));
         let help = cx.new(|_| HelpView);
         let facet_indicator = cx.new(|_| FacetIndicator::new(state.clone()));

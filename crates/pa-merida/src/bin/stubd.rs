@@ -8,6 +8,7 @@
 //!   - Sends daemon_hello.
 //!   - Answers `list` with the sessions from the script.
 //!   - Answers `get_rlm_children` with the script's get_rlm_children data.
+//!   - Answers `get_session_messages` from the script's per-session rows.
 //!   - Answers `get_available_models` with the script's `available_models`,
 //!     `get_state` with its `state`, and `set_model` with success (updating
 //!     the state's model) or the script's `set_model_error`.
@@ -20,6 +21,7 @@
 //! {
 //!   "sessions": [{"activeSessionId":"stub-sess-1", ...}],
 //!   "get_rlm_children": {"children":[], "eventSequence":0},
+//!   "session_messages": {"stub-sess-1": [{"index":0, "id":"row-1", "message":{...}}]},
 //!   "prompt_replies": [{"success":true|false, "error":"..."}],
 //!   "events": [
 //!     {"trigger":"after_attach"|"after_prompt", "delay_ms":100,
@@ -40,6 +42,8 @@ struct Script {
     sessions: Vec<Value>,
     #[serde(default)]
     get_rlm_children: Value,
+    #[serde(default)]
+    session_messages: std::collections::HashMap<String, Vec<Value>>,
     #[serde(default)]
     prompt_replies: Vec<PromptReply>,
     /// Answer to `get_available_models`: the `models` array.
@@ -206,6 +210,37 @@ async fn main() -> anyhow::Result<()> {
                 "success": true,
                 "data": {}
             }),
+            "get_session_messages" => {
+                let session_id = envelope
+                    .pointer("/command/activeSessionId")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let rows = script
+                    .session_messages
+                    .get(session_id)
+                    .cloned()
+                    .unwrap_or_default();
+                let total = rows.len();
+                let start = envelope
+                    .pointer("/command/start")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0)
+                    .max(0);
+                let start = usize::try_from(start).unwrap_or(usize::MAX);
+                let limit = envelope
+                    .pointer("/command/limit")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(500);
+                let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+                let messages: Vec<Value> = rows.into_iter().skip(start).take(limit).collect();
+                json!({
+                    "type": "response",
+                    "id": id,
+                    "command": "get_session_messages",
+                    "success": true,
+                    "data": { "messages": messages, "total": total }
+                })
+            }
             "get_rlm_children" => json!({
                 "type": "response",
                 "id": id,
