@@ -641,6 +641,7 @@ fn scope_prefix(scope: HarnessScope, id: &str) -> String {
 }
 
 pub mod executor;
+pub mod listing;
 pub mod planner;
 pub mod ranking;
 

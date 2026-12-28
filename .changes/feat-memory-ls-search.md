@@ -1,0 +1,1 @@
+- Added `rlm.harness.ls(prefix)` for hierarchical memory listing and `under=`/`tag=` scope filters on `rlm.harness.search`.
