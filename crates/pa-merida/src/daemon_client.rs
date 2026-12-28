@@ -339,6 +339,23 @@ impl DaemonClient {
             .ok_or_else(|| anyhow!("Daemon list response carried no data."))
     }
 
+    /// List live and saved sessions for the read-only session tree.
+    pub async fn list_all(&self) -> Result<Value> {
+        let response = self
+            .request(DaemonCommand::List {
+                id: None,
+                all: Some(true),
+                cwd: None,
+                session_dir: None,
+                include_client_owned: None,
+                rest: Map::new(),
+            })
+            .await?;
+        response
+            .data
+            .ok_or_else(|| anyhow!("Daemon list response carried no data."))
+    }
+
     /// Create a fresh session in `cwd`; returns its active session id.
     ///
     /// # Errors
@@ -501,6 +518,34 @@ impl DaemonClient {
         )
         .await
         .map(|_| ())
+    }
+
+    /// One read-only page of a session's display transcript. `session_file`
+    /// lets the supervisor read a saved session without waking its worker.
+    ///
+    /// # Errors
+    ///
+    /// Transport failure, timeout, or a daemon refusal.
+    pub async fn get_session_messages(
+        &self,
+        active_session_id: &str,
+        session_file: Option<&str>,
+        start: i64,
+        limit: u64,
+    ) -> Result<Value> {
+        self.session_command_data(
+            DaemonCommand::GetSessionMessages {
+                id: None,
+                active_session_id: active_session_id.to_owned(),
+                start,
+                limit,
+                roles: vec!["*".to_owned()],
+                session_file: session_file.map(str::to_owned),
+                rest: Map::new(),
+            },
+            "get_session_messages",
+        )
+        .await
     }
 
     /// Session state (`model`, `thinkingLevel`, ...) as raw reply data.
