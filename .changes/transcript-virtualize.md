@@ -1,0 +1,1 @@
+- Switching to the chat view with a long transcript is much faster: the transcript now draws only the visible rows.

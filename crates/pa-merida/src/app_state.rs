@@ -11,7 +11,7 @@ use crate::model_chooser::{ChooserState, ModelEntry};
 use crate::session_tree_model::{FlatRow, SessionListRequest, SessionRef, SessionTreeModel};
 use crate::synopsis_view::MOCK_TRANSCRIPT;
 use crate::task_item::TaskItem;
-use gpui::ScrollHandle;
+use gpui::{ListAlignment, ListOffset, ListState, px};
 
 /// Wire status of the daemon connection.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -280,8 +280,10 @@ pub struct AppState {
     send_error: Option<String>,
     /// Whether the agent is currently processing a turn (waiting for response).
     busy: bool,
-    /// Scroll position for the transcript — shared between [`TranscriptView`] and [`Composer`].
-    transcript_scroll: ScrollHandle,
+    /// Virtualized transcript list and scroll position, shared between [`TranscriptView`] and [`Composer`].
+    transcript_list: ListState,
+    /// Bumped on every transcript mutation so the view knows when to resync the list.
+    transcript_revision: u64,
     /// Session tree facet: owned daemon rows and navigation state.
     session_tree: SessionTreeModel,
     /// Generation rejects late list replies.
@@ -311,18 +313,25 @@ impl AppState {
             chooser: ChooserState::default(),
             send_error: None,
             busy: false,
-            transcript_scroll: ScrollHandle::default(),
+            transcript_list: ListState::new(0, ListAlignment::Top, px(400.0)),
+            transcript_revision: 0,
             session_tree: SessionTreeModel::mock(),
             session_list_generation: 0,
             synopsis_scroll: 0,
         }
     }
 
-    /// Scroll handle for the transcript — clone and pass to [`gpui::Div::track_scroll`]
-    /// (TranscriptView) and to key handlers (Composer) that scroll by offset.
+    /// List state for the transcript — rendered by TranscriptView and scrolled by
+    /// key handlers in the Composer.
     #[must_use]
-    pub fn transcript_scroll(&self) -> &ScrollHandle {
-        &self.transcript_scroll
+    pub fn transcript_list(&self) -> &ListState {
+        &self.transcript_list
+    }
+
+    /// Counter that changes whenever the transcript rows change.
+    #[must_use]
+    pub fn transcript_revision(&self) -> u64 {
+        self.transcript_revision
     }
 
     // ── connection ────────────────────────────────────────────────────────
@@ -352,7 +361,8 @@ impl AppState {
             self.model = None;
             self.busy = false;
             self.send_error = None;
-            self.transcript_scroll.set_offset(gpui::Point::default());
+            self.transcript_revision += 1;
+            self.transcript_list.scroll_to(ListOffset::default());
         }
     }
 
@@ -388,10 +398,12 @@ impl AppState {
 
     pub fn push_row(&mut self, row: TranscriptRow) {
         self.transcript.push(row);
+        self.transcript_revision += 1;
     }
 
     pub fn replace_rows(&mut self, rows: Vec<TranscriptRow>) {
         self.transcript = rows;
+        self.transcript_revision += 1;
     }
 
     // ── mode ──────────────────────────────────────────────────────────────
