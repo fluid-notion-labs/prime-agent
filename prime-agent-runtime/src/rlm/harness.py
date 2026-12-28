@@ -850,6 +850,33 @@ class HarnessState:
             records.extend(self.entries[current_kind].values())
         return sorted(records, key=lambda entry: (entry.kind, entry.path, entry.title, entry.id))
 
+    def ls(self, prefix: str = "", *, global_: bool = False, **kwargs: Any) -> dict[str, Any]:
+        """List one level of the id hierarchy under *prefix*.
+
+        Returns ``{"entries": [...], "children": {child_prefix: count}}``:
+        the entries whose id has no further ``/`` after the prefix, and
+        each child prefix with the count of all entries beneath it (any
+        depth). The prefix is a literal id prefix; a trailing ``/`` names
+        a subtree level. Entries sort like :meth:`list`.
+        """
+        if target := self._global_target(global_, kwargs):
+            return target.ls(prefix)
+        self._sync_from_disk()
+        if not isinstance(prefix, str):
+            raise TypeError(f"prefix must be str, got {type(prefix).__name__}")
+        entries: list[HarnessEntry] = []
+        children: dict[str, int] = {}
+        for entry in self.list():
+            if not entry.id.startswith(prefix):
+                continue
+            segment, separator, _ = entry.id[len(prefix) :].partition("/")
+            if separator:
+                child = f"{prefix}{segment}/"
+                children[child] = children.get(child, 0) + 1
+            else:
+                entries.append(entry)
+        return {"entries": entries, "children": dict(sorted(children.items()))}
+
     def create(
         self,
         kind: HarnessKind,
@@ -1285,6 +1312,8 @@ class HarnessState:
         kind: HarnessKind | None = None,
         limit: int = 10,
         *,
+        under: str | None = None,
+        tag: str | None = None,
         global_: bool = False,
         **kwargs: Any,
     ) -> list[HarnessEntry]:
@@ -1295,19 +1324,35 @@ class HarnessState:
         discounted by its document frequency across the ranked corpus
         (tf-idf style, ``weight * log(1 + N / df)``), so a rare,
         distinctive term outranks terms present in most entries.
+
+        *under* keeps only entries whose id starts with that prefix;
+        *tag* keeps only entries carrying that exact ``metadata.tags``
+        string. Both filters apply before the idf fold, so term rarity
+        is measured over the scoped corpus.
         """
         if target := self._global_target(global_, kwargs):
-            return target.search(query, kind=kind, limit=limit)
+            return target.search(query, kind=kind, limit=limit, under=under, tag=tag)
         self._sync_from_disk()
         if not isinstance(query, str):
             raise TypeError(f"query must be str, got {type(query).__name__}")
         if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
             raise TypeError("limit must be a positive int")
+        for name, value in (("under", under), ("tag", tag)):
+            if value is not None and not isinstance(value, str):
+                raise TypeError(f"{name} must be str or None, got {type(value).__name__}")
         terms = _harness_query_terms(query)
         if not terms:
             return []
 
         entries = self.list(kind, **kwargs) if kind is not None else self.list(None, **kwargs)
+        if under is not None:
+            entries = [entry for entry in entries if entry.id.startswith(under)]
+        if tag is not None:
+            entries = [
+                entry
+                for entry in entries
+                if isinstance(entry.metadata.get("tags"), list) and tag in entry.metadata["tags"]
+            ]
 
         # Document frequency per term over the ranked corpus: a term in
         # every entry weighs log(2), a term in one entry of N weighs

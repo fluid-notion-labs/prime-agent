@@ -1718,6 +1718,51 @@ class HarnessSearchTest(unittest.TestCase):
             state.entries["memory"]["rare"].updated_at = "2026-07-01T00:00:00+00:00"
             self.assertEqual([entry.id for entry in state.search("session quantum")], ["rare", "zz_newer", "aa_older", "solo"])
 
+    def test_ls_and_scoped_search_stay_within_the_subtree(self) -> None:
+        # Mirrors ls_and_scoped_search_stay_within_the_subtree in
+        # crates/pa-core/src/refinement/listing.rs on the same fixture.
+        with tempfile.TemporaryDirectory() as temp_dir:
+            state = HarnessState(Path(temp_dir) / "harness_state.json")
+            fixture = (
+                ("org/repo/ideas/alpha", "Needle alpha", ["idea:x"]),
+                ("org/repo/ideas/deep/beta", "Beta", ["idea:x"]),
+                ("org/repo/ideas/gamma", "Gamma", []),
+                ("org/repo/syn/delta", "Delta", ["idea:x"]),
+                ("org/repo/notes", "Notes", []),
+            )
+            for entry_id, title, tags in fixture:
+                state.create_memory(title, "needle body", id=entry_id, metadata={"tags": tags})
+                state.entries["memory"][entry_id].updated_at = "2026-01-01T00:00:00+00:00"
+
+            self.assertEqual(
+                state.ls("org/repo/ideas/"),
+                {
+                    "entries": [
+                        state.get("memory", "org/repo/ideas/gamma"),
+                        state.get("memory", "org/repo/ideas/alpha"),
+                    ],
+                    "children": {"org/repo/ideas/deep/": 1},
+                },
+            )
+            self.assertEqual(
+                state.ls("org/repo/"),
+                {
+                    "entries": [state.get("memory", "org/repo/notes")],
+                    "children": {"org/repo/ideas/": 3, "org/repo/syn/": 1},
+                },
+            )
+
+            # delta carries the tag but sits outside the subtree; gamma sits
+            # inside but carries no tag. alpha outranks beta on field coverage.
+            found = state.search("needle", under="org/repo/ideas/", tag="idea:x")
+            self.assertEqual(
+                found,
+                [
+                    state.get("memory", "org/repo/ideas/alpha"),
+                    state.get("memory", "org/repo/ideas/deep/beta"),
+                ],
+            )
+
 
 
 class HarnessReadOnlyTests(unittest.TestCase):
