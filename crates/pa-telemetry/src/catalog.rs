@@ -1282,6 +1282,13 @@ const UPDATE_EVENTS: &[EventRule] = &[
     },
 ];
 
+/// Adoption of shell completion: one event each time the resident completion loop starts. No properties.
+const COMPLETION_LOOP_STARTED: EventRule = EventRule {
+    name: "completion loop started",
+    since: 2,
+    properties: &[],
+};
+
 const HARNESS_REFINEMENTS_CHANGED: EventRule = EventRule {
     name: "harness refinements changed",
     since: 2,
@@ -1303,6 +1310,7 @@ const WEB_SEARCH_PROVIDER_CHANGED: EventRule = EventRule {
 pub fn catalog() -> Vec<&'static EventRule> {
     let mut all: Vec<&'static EventRule> = vec![
         &HARNESS_REFINEMENTS_CHANGED,
+        &COMPLETION_LOOP_STARTED,
         &WEB_SEARCH_PROVIDER_CHANGED,
         &AGENT_STARTED,
         &AGENT_RUN_COMPLETED,

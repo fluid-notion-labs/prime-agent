@@ -21,6 +21,7 @@ pub(crate) mod client_traces;
 pub(crate) mod client_update;
 pub(crate) mod codex_subscription_login;
 pub(crate) mod command_registry;
+pub(crate) mod complete_command;
 pub(crate) mod config;
 pub(crate) mod config_command;
 pub(crate) mod daemon_client;
@@ -110,6 +111,11 @@ fn main_impl(args: &[String], runtime: &dyn mode::Runtime) -> Result<i32, String
     if args.len() == 1 && args[0] == "--prime-agent-bootstrap" {
         crate::config::require_agent_dir()?;
         return run_runtime_bootstrap();
+    }
+
+    // Shell completion runs on every keypress: route it before any other startup work.
+    if args.first().map(String::as_str) == Some("complete") {
+        return complete_command::run(&args[1..]);
     }
 
     // Public command routing: help requests, removed commands, management

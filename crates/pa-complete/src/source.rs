@@ -5,6 +5,8 @@ use std::future::Future;
 pub struct Candidate {
     /// Text shown and inserted by the caller.
     pub label: String,
+    /// Short text shown beside the label; empty when there is none.
+    pub detail: String,
 }
 
 /// Loads replacement candidates for an [`Index`](crate::Index).

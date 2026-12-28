@@ -251,6 +251,16 @@ impl SettingsManager {
         self.save_global_scope(&["showHardwareCursor"])
     }
 
+    /// Whether `prime-agent complete` runs through the resident loop (unset means on).
+    #[must_use]
+    pub fn get_completion_cli_hot(&self) -> bool {
+        self.settings()
+            .completion
+            .as_ref()
+            .and_then(|completion| completion.cli_hot)
+            .unwrap_or(true)
+    }
+
     /// `emojiShortcodes` (default true).
     #[must_use]
     pub fn get_emoji_shortcodes(&self) -> bool {

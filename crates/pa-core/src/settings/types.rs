@@ -164,6 +164,15 @@ pub struct AutoRefineSettings {
     pub cooldown_ms: Option<u64>,
 }
 
+/// `completion`: the shell completion feature switches.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompletionSettings {
+    /// Serve `prime-agent complete` from a resident process and install the shell glue (unset means on).
+    /// Off: every call computes in-process and the glue prints nothing.
+    pub cli_hot: Option<bool>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderWaitSettings {
@@ -406,6 +415,7 @@ pub struct Settings {
     pub theme: Option<String>,
     pub compaction: Option<CompactionSettings>,
     pub auto_refine: Option<AutoRefineSettings>,
+    pub completion: Option<CompletionSettings>,
     /// Master switch for harness creation and context loading; unset preserves enabled behavior.
     pub harness_refinements: Option<bool>,
     pub agent_traces: Option<AgentTracesSettings>,

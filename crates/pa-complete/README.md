@@ -4,7 +4,7 @@
 
 ## Scope
 
-- Define `Candidate`, label normalization, and the `Source` contract.
+- Define `Candidate` (label plus detail text), label normalization, and the `Source` contract.
 - Publish asynchronously loaded candidates and complete prefixes synchronously.
 - Rank prefix matches before other substring matches, then by label with stable ties.
 
