@@ -6,6 +6,11 @@
 //! Other test files include this module with `mod timing;`; the render
 //! benchmarks build on the same helpers.
 
+#![allow(
+    dead_code,
+    reason = "each test binary that includes this module uses a subset"
+)]
+
 use std::time::{Duration, Instant};
 
 use gpui::{AppContext, Entity, Keystroke, TestAppContext, VisualTestContext, WindowHandle};
