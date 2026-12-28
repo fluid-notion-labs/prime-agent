@@ -70,6 +70,41 @@ impl SettingsManager {
         self.save_global_scope(&["compaction.thresholdPercent"])
     }
 
+    /// The valid per-model percentage override for this model
+    /// (`compaction.modelThresholdPercent`, keyed by `provider/model-id`,
+    /// case-insensitive), or `None` when the model has no override.
+    #[must_use]
+    pub fn get_compaction_model_threshold_percent(
+        &self,
+        provider: &str,
+        model_id: &str,
+    ) -> Option<f64> {
+        let selector = format!("{provider}/{model_id}").to_lowercase();
+        self.settings()
+            .compaction
+            .as_ref()
+            .and_then(|settings| settings.model_threshold_percent.as_ref())
+            .and_then(|overrides| {
+                overrides
+                    .iter()
+                    .find(|(key, _)| key.trim().to_lowercase() == selector)
+            })
+            .map(|(_, percent)| *percent)
+            .filter(|percent| pa_types::compaction::is_valid_threshold_percent(*percent))
+    }
+
+    /// The percentage ceiling for this model: a per-model override wins over
+    /// the global percentage; with neither set the default (95%) holds.
+    #[must_use]
+    pub fn get_compaction_threshold_percent_for_model(
+        &self,
+        provider: &str,
+        model_id: &str,
+    ) -> f64 {
+        self.get_compaction_model_threshold_percent(provider, model_id)
+            .unwrap_or_else(|| self.get_compaction_threshold_percent())
+    }
+
     /// # Errors
     ///
     /// Returns an error when the global settings scope cannot be saved.

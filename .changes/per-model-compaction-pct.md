@@ -1,0 +1,1 @@
+- Added a per-model auto-compaction threshold: `compaction.modelThresholdPercent` in settings.json sets a percentage ceiling per `provider/model-id`, overriding the global threshold for that model only; the default is unchanged when unset.

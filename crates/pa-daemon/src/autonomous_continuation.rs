@@ -205,7 +205,7 @@ impl AgentSessionEngine {
                     state.thinking_level,
                 ),
             ),
-            &session.session.compaction_settings(),
+            &session.session.compaction_settings(&model),
         )
     }
 

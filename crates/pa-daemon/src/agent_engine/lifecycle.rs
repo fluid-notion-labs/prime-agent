@@ -1278,7 +1278,7 @@ impl AgentSessionEngine {
                                     thinking,
                                 ),
                             ),
-                            &engine.session.compaction_settings(),
+                            &engine.session.compaction_settings(&model),
                         );
                         if due {
                             yielded.store(true, Ordering::SeqCst);

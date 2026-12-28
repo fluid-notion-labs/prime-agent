@@ -349,7 +349,11 @@ pub async fn create_session(mut config: SessionEngineConfig) -> anyhow::Result<S
     // Captured before `settings` moves into the resource loader: the
     // compaction budget and the auto-refine gates.
     let compaction_settings = settings.settings().compaction.clone().unwrap_or_default();
-    let compaction_threshold_percent = settings.get_compaction_threshold_percent();
+    let compaction_model_threshold = config.model.as_ref().and_then(|model| {
+        settings.get_compaction_model_threshold_percent(&model.provider, &model.id)
+    });
+    let compaction_threshold_percent =
+        compaction_model_threshold.unwrap_or_else(|| settings.get_compaction_threshold_percent());
     let auto_refine_gates =
         super::refine::AutoRefineGates::from_settings(settings.settings().auto_refine.as_ref());
     // Request timing: the settings half of the flag is read once here
@@ -1020,6 +1024,26 @@ pub async fn create_session(mut config: SessionEngineConfig) -> anyhow::Result<S
         context_window: (model_context_window > 0).then_some(model_context_window),
         model_info,
     });
+
+    // Adoption of a per-model compaction override: one event per depth-0
+    // build whose session model carries a valid override. The percentage
+    // only; never the model identity. `track` is fire-and-forget.
+    if let (Some(percent), Some(wiring), 0) = (
+        compaction_model_threshold,
+        config.telemetry.as_ref(),
+        config.rlm_depth.unwrap_or(0),
+    ) {
+        let mut properties = pa_telemetry::base_properties(
+            wiring
+                .execution_mode
+                .as_deref()
+                .unwrap_or(super::telemetry::EXECUTION_MODE_UNKNOWN),
+        );
+        properties.set("threshold_percent", serde_json::json!(percent));
+        wiring
+            .client
+            .track("autocompact model threshold applied", properties);
+    }
 
     // Installed only for depth-0 sessions: subagents never double-report.
     let telemetry = match (config.telemetry.take(), config.rlm_depth.unwrap_or(0)) {
