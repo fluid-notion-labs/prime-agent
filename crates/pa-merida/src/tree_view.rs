@@ -4,15 +4,14 @@
 //! focus while the tree is open (see `MeridaApp`).
 //!
 //! Clicking a row does what pressing Enter does (a container toggles, a link
-//! follows its target); clicking a leaf selects it, which is the one thing
-//! Enter does not do.
+//! follows its target). Either action on a leaf emits `TreeLeafSelected`.
 
+use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    div, px, rgb, uniform_list, ClickEvent, Context, Keystroke, Render, ScrollStrategy,
-    SharedString, UniformListScrollHandle, Window,
+    ClickEvent, Context, EventEmitter, Keystroke, Render, ScrollStrategy, SharedString,
+    UniformListScrollHandle, Window, div, px, rgb, uniform_list,
 };
-use gpui::accesskit::Role;
 use serde_json::Value;
 
 use crate::theme;
@@ -79,6 +78,14 @@ pub struct TreeView {
     scroll: UniformListScrollHandle,
 }
 
+/// A leaf activated by click or Enter, identified by its stable human path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TreeLeafSelected {
+    pub(crate) path: String,
+}
+
+impl EventEmitter<TreeLeafSelected> for TreeView {}
+
 impl TreeView {
     pub fn new(title: &str, value: Value, cx: &mut Context<Self>) -> Self {
         Self::with_provider(title, JsonProvider::new(value), cx)
@@ -143,6 +150,9 @@ impl TreeView {
             }
             None => {
                 self.model.jump(id);
+                cx.emit(TreeLeafSelected {
+                    path: self.model.reference().path,
+                });
                 cx.notify();
             }
         }
@@ -159,13 +169,22 @@ impl TreeView {
             "end" => Key::End,
             "enter" => {
                 let sel = self.model.selection().to_vec();
-                let has_link = self.model.flatten(self.model.row_index(&sel)..self.model.row_index(&sel) + 1)
+                let selected = self
+                    .model
+                    .flatten(self.model.row_index(&sel)..self.model.row_index(&sel) + 1)
                     .first()
-                    .is_some_and(|r| !r.links.is_empty());
+                    .cloned();
+                let has_link = selected.as_ref().is_some_and(|row| !row.links.is_empty());
                 if has_link {
                     Key::Enter
                 } else if self.model.is_expanded(&sel) {
                     self.model.collapse(&sel);
+                    cx.notify();
+                    return true;
+                } else if selected.as_ref().is_some_and(|row| !row.has_children) {
+                    cx.emit(TreeLeafSelected {
+                        path: self.model.reference().path,
+                    });
                     cx.notify();
                     return true;
                 } else {
@@ -213,8 +232,10 @@ impl Render for TreeView {
                         let aria: SharedString = if !has_links {
                             label.clone().into()
                         } else {
-                            let targets: Vec<&str> =
-                                links.iter().map(|l| l.label.trim_start_matches("-> ")).collect();
+                            let targets: Vec<&str> = links
+                                .iter()
+                                .map(|l| l.label.trim_start_matches("-> "))
+                                .collect();
                             format!("{} (links: {})", label, targets.join(", ")).into()
                         };
                         // Containers show just their key; scalars and links split at the first ':'.
@@ -284,8 +305,17 @@ impl Render for TreeView {
                             }
                         }
                         let click = cx.listener(
-                            move |this: &mut TreeView, _: &ClickEvent, _w: &mut Window, cx: &mut Context<TreeView>| {
-                                this.click_row(row_id, &path, has_children, links.first().map(|l| l.to), cx);
+                            move |this: &mut TreeView,
+                                  _: &ClickEvent,
+                                  _w: &mut Window,
+                                  cx: &mut Context<TreeView>| {
+                                this.click_row(
+                                    row_id,
+                                    &path,
+                                    has_children,
+                                    links.first().map(|l| l.to),
+                                    cx,
+                                );
                             },
                         );
                         let mut row_el = div()
@@ -312,10 +342,17 @@ impl Render for TreeView {
                             .child(guides)
                             .child(chevron)
                             .child(glyph)
-                            .child(div().text_color(rgb(theme::TEXT)).child(SharedString::from(key_text)));
+                            .child(
+                                div()
+                                    .text_color(rgb(theme::TEXT))
+                                    .child(SharedString::from(key_text)),
+                            );
                         if let Some(value) = value_text {
-                            row_el = row_el
-                                .child(div().text_color(rgb(kind_color(kind))).child(SharedString::from(value)));
+                            row_el = row_el.child(
+                                div()
+                                    .text_color(rgb(kind_color(kind)))
+                                    .child(SharedString::from(value)),
+                            );
                         }
                         if matches!(kind, NodeKind::Object | NodeKind::Array) && count > 0 {
                             row_el = row_el.child(

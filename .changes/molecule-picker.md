@@ -1,0 +1,1 @@
+- Added a clickable scene-name picker to the 3D demo, with a keyboard-accessible text tree and an unobstructed render by default.

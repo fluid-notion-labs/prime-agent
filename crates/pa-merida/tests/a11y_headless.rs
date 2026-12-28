@@ -1021,7 +1021,7 @@ fn graph_3d_camera_node(cx: &mut VisualTestContext) -> Node {
 
 #[cfg(feature = "bevy-3d")]
 #[gpui::test]
-fn graph_3d_demo_lists_nodes_and_steps_yaw_without_a_gpu(cx: &mut TestAppContext) {
+fn graph_3d_demo_steps_yaw_and_cycles_scenes_without_a_gpu(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     cx.simulate_keystrokes("ctrl-alt-d");
     click(cx, "Button", "3D");
@@ -1039,22 +1039,6 @@ fn graph_3d_demo_lists_nodes_and_steps_yaw_without_a_gpu(cx: &mut TestAppContext
     assert!(
         find(&all, "Image", "graph 3d: 6 nodes, 7 edges, yaw 0").is_some(),
         "graph node: {all:#?}"
-    );
-    let labels: std::collections::BTreeSet<String> = all
-        .iter()
-        .filter(|node| node.role == "TreeItem" && node.label.ends_with(": \"node\""))
-        .map(|node| node.label.clone())
-        .collect();
-    assert_eq!(
-        labels,
-        std::collections::BTreeSet::from([
-            "origin: \"node\"".to_owned(),
-            "layout: \"node\"".to_owned(),
-            "scene: \"node\"".to_owned(),
-            "render: \"node\"".to_owned(),
-            "bitmap: \"node\"".to_owned(),
-            "demo: \"node\"".to_owned(),
-        ])
     );
     cx.simulate_keystrokes("ctrl-alt-r");
     assert!(has(cx, "Image", "graph 3d: 6 nodes, 7 edges, yaw 1"));
@@ -1093,6 +1077,98 @@ fn graph_3d_demo_lists_nodes_and_steps_yaw_without_a_gpu(cx: &mut TestAppContext
         .expect("read restored graph view");
     assert_eq!(node_count, Some(6));
     assert!(has(cx, "Image", "graph 3d: 6 nodes, 7 edges, yaw 0"));
+}
+
+#[cfg(feature = "bevy-3d")]
+#[gpui::test]
+fn graph_3d_scene_picker_opens_selects_and_closes_without_a_gpu(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    cx.simulate_keystrokes("ctrl-alt-d");
+    click(cx, "Button", "3D");
+    click(cx, "Button", "graph 3d");
+    cx.simulate_keystrokes("m");
+
+    let initial = nodes(cx);
+    assert_eq!(
+        (
+            find(&initial, "Button", "molecule 3d: water scene picker").is_some(),
+            find(&initial, "Tree", "scenes").is_some(),
+            initial.iter().any(|node| node.role == "TreeItem"),
+            cx.debug_bounds("demo-header").is_none(),
+        ),
+        (true, false, false, true),
+        "default is only the render and its scene-name button: {initial:#?}"
+    );
+    let screen_bounds = cx.debug_bounds("demo-screen").expect("demo screen bounds");
+    let plot_bounds = cx.debug_bounds("graph-3d-plot").expect("3D plot bounds");
+    assert_eq!(
+        (plot_bounds.origin, plot_bounds.size),
+        (screen_bounds.origin, screen_bounds.size),
+        "the render fills the content area"
+    );
+
+    click(cx, "Button", "molecule 3d: water scene picker");
+    let opened = nodes(cx);
+    assert_eq!(
+        (
+            find(&opened, "Tree", "scenes").is_some(),
+            find(&opened, "TreeItem", "graph").is_some(),
+            find(&opened, "TreeItem", "molecules").is_some(),
+        ),
+        (true, true, true),
+        "scene picker tree: {opened:#?}"
+    );
+
+    for key in ["down", "down", "right", "right", "down", "enter"] {
+        cx.simulate_keystrokes(key);
+    }
+    let selected_count = app
+        .window
+        .read_with(cx, |app, cx| {
+            app.demo()
+                .and_then(|demo| demo.read(cx).graph_3d_node_count(cx))
+        })
+        .expect("read selected molecule");
+    let selected = nodes(cx);
+    assert_eq!(
+        (
+            open_demo(&app, cx),
+            selected_count,
+            find(&selected, "Button", "molecule 3d: ammonia scene picker").is_some(),
+            find(&selected, "Tree", "scenes").is_some(),
+        ),
+        (Some(DemoId::Graph3d), Some(4), true, false)
+    );
+
+    click(cx, "Button", "molecule 3d: ammonia scene picker");
+    cx.simulate_keystrokes("escape");
+    let escaped = nodes(cx);
+    assert_eq!(
+        (
+            open_demo(&app, cx),
+            find(&escaped, "Tree", "scenes").is_some(),
+            find(&escaped, "Button", "molecule 3d: ammonia scene picker").is_some(),
+        ),
+        (Some(DemoId::Graph3d), false, true)
+    );
+
+    click(cx, "Button", "molecule 3d: ammonia scene picker");
+    let bounds = cx.debug_bounds("graph-3d-plot").expect("3D plot bounds");
+    let outside = gpui::point(
+        bounds.origin.x + bounds.size.width - gpui::px(10.0),
+        bounds.origin.y + bounds.size.height - gpui::px(10.0),
+    );
+    cx.simulate_mouse_down(outside, gpui::MouseButton::Left, gpui::Modifiers::default());
+    cx.simulate_mouse_up(outside, gpui::MouseButton::Left, gpui::Modifiers::default());
+    let clicked_away = nodes(cx);
+    assert_eq!(
+        (
+            open_demo(&app, cx),
+            find(&clicked_away, "Tree", "scenes").is_some(),
+            find(&clicked_away, "Button", "molecule 3d: ammonia scene picker").is_some(),
+        ),
+        (Some(DemoId::Graph3d), false, true)
+    );
 }
 
 #[cfg(feature = "bevy-3d")]
