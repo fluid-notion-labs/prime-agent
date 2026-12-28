@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests for scripts/merida/target-slot against a fake btrfs target root."""
+import fcntl
 import os
 import shutil
 import subprocess
@@ -13,16 +14,29 @@ SCRIPT = REPO / "scripts" / "merida" / "target-slot"
 BLOB_MB = 128
 
 
+def slot_env(root=None, home=None, repo=None, extra=None):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("TARGET_SLOT_")}
+    if root is not None:
+        env["TARGET_SLOT_ROOT"] = str(root)
+    if home is not None:
+        env["TARGET_SLOT_HOME"] = str(home)
+    if repo is not None:
+        env["TARGET_SLOT_REPO"] = repo
+    if extra:
+        env.update(extra)
+    return env
+
+
 def run(args, root, timeout=15):
-    env = dict(os.environ, TARGET_SLOT_ROOT=str(root))
-    return subprocess.run([str(SCRIPT)] + args, env=env, capture_output=True, text=True, timeout=timeout)
+    return subprocess.run([str(SCRIPT)] + args, env=slot_env(root=root, home=root.parent),
+                          capture_output=True, text=True, timeout=timeout)
 
 
 def spawn_caller(root, out_path, sleep_s=30):
     """A live shell that acquires a slot and stays alive (the owner pid)."""
     cmd = f"{SCRIPT} acquire > {out_path}; sleep {sleep_s}"
-    env = dict(os.environ, TARGET_SLOT_ROOT=str(root))
-    return subprocess.Popen(["bash", "-c", cmd], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return subprocess.Popen(["bash", "-c", cmd], env=slot_env(root=root, home=root.parent),
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def wait_for(path, timeout=15):
@@ -64,7 +78,7 @@ def main():
         fourth = subprocess.run(
             ["bash", "-c", f"{SCRIPT} acquire > {fourth_out}"],
             capture_output=True, text=True, timeout=15,
-            env=dict(os.environ, TARGET_SLOT_ROOT=str(root)),
+            env=slot_env(root=root, home=root.parent),
         )
         check("fourth acquire fails", fourth.returncode != 0, fourth.stderr)
         check("failure message is clear", "slots are taken" in fourth.stderr, fourth.stderr)
@@ -83,8 +97,8 @@ def main():
 
         # --- acquire skips a slot whose flock is held by a running build ---
         held_slot = int(Path(dirs[1]).name.split("-")[1])
-        # lock files live in lockdir (parent of root)
-        lock_path = tmp / f"slot-{held_slot}.lock"
+        # lock files live in lockdir (parent of root), prefixed with the root basename
+        lock_path = tmp / f"root-slot-{held_slot}.lock"
         holder = subprocess.Popen(["flock", str(lock_path), "sleep", "5"])
         time.sleep(0.3)
         out = tmp / "acquire4.txt"
@@ -114,7 +128,7 @@ def main():
         # --- stale owner is cleaned up and the slot is reusable ---
         stale_out = tmp / "acquire5.txt"
         short = subprocess.Popen(["bash", "-c", f"{SCRIPT} acquire > {stale_out}"],
-                                 env=dict(os.environ, TARGET_SLOT_ROOT=str(root)),
+                                 env=slot_env(root=root, home=root.parent),
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         short.wait(timeout=15)
         check("short-lived caller exited", short.returncode == 0)
@@ -128,6 +142,93 @@ def main():
         check("cargo --version works", cargo.returncode == 0 and "cargo" in cargo.stdout, cargo.stdout + cargo.stderr)
         cargo_missing = run(["cargo", "9", "--", "--version"], root)
         check("cargo fails clearly on missing slot", cargo_missing.returncode != 0, cargo_missing.stderr)
+
+        # --- multi-repo: repo name from origin url, --repo and env overrides ---
+        home = tmp / "home"
+        detect = tmp / "detect"
+        detect.mkdir()
+        subprocess.run(["git", "init", "-q", str(detect)], check=True)
+        subprocess.run(["git", "-C", str(detect), "remote", "add", "origin",
+                        "git@github.com:org/repo-a.git"], check=True)
+        det = subprocess.run([str(SCRIPT), "status"], cwd=detect, env=slot_env(home=home),
+                             capture_output=True, text=True, timeout=15)
+        check("repo detected from origin url", str(home / "repo-a" / "base") in det.stdout,
+              det.stdout + det.stderr)
+        check("fresh home has no phantom lock-held", "lock-held" not in det.stdout, det.stdout)
+        flag = subprocess.run([str(SCRIPT), "--repo", "beta", "status"], cwd=detect,
+                              env=slot_env(home=home), capture_output=True, text=True, timeout=15)
+        check("--repo override wins", str(home / "beta" / "base") in flag.stdout, flag.stdout)
+        envrep = subprocess.run([str(SCRIPT), "status"], cwd=detect,
+                                env=slot_env(home=home, repo="gamma"),
+                                capture_output=True, text=True, timeout=15)
+        check("TARGET_SLOT_REPO override", str(home / "gamma" / "base") in envrep.stdout, envrep.stdout)
+
+        # --- two repos acquire slot-1 independently; locks do not collide ---
+        a_out = tmp / "acquire-a.txt"
+        b_out = tmp / "acquire-b.txt"
+        for repo_name, out in (("alpha", a_out), ("beta", b_out)):
+            callers.append(subprocess.Popen(
+                ["bash", "-c", f"{SCRIPT} acquire > {out}; sleep 30"],
+                env=slot_env(home=home, repo=repo_name),
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        a_dir = wait_for(a_out)
+        b_dir = wait_for(b_out)
+        check("two repos both get slot-1",
+              a_dir == str(home / "alpha" / "slot-1") and b_dir == str(home / "beta" / "slot-1"),
+              (a_dir, b_dir))
+        # a held lock in alpha must not block beta's same-numbered slot
+        for repo_name in ("alpha", "beta"):
+            subprocess.run([str(SCRIPT), "release", "1"], env=slot_env(home=home, repo=repo_name),
+                           capture_output=True, text=True, timeout=15, check=True)
+        alpha_lock = home / "alpha-slot-1.lock"
+        alpha_lock_f = open(alpha_lock, "w")
+        fcntl.flock(alpha_lock_f, fcntl.LOCK_EX)
+        a2_out = tmp / "acquire-a2.txt"
+        callers.append(subprocess.Popen(["bash", "-c", f"{SCRIPT} acquire > {a2_out}; sleep 30"],
+                                        env=slot_env(home=home, repo="alpha"),
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        check("alpha skips its lock-held slot-1", wait_for(a2_out) == str(home / "alpha" / "slot-2"),
+              wait_for(a2_out))
+        b2_out = tmp / "acquire-b2.txt"
+        callers.append(subprocess.Popen(["bash", "-c", f"{SCRIPT} acquire > {b2_out}; sleep 30"],
+                                        env=slot_env(home=home, repo="beta"),
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        check("beta slot-1 unaffected by alpha lock", wait_for(b2_out) == str(home / "beta" / "slot-1"),
+              wait_for(b2_out))
+        alpha_lock_f.close()
+
+        # --- machine-wide cap: a third concurrent cargo waits, across repos ---
+        fakebin = tmp / "bin"
+        fakebin.mkdir()
+        cap_log = tmp / "cap.log"
+        fake_cargo = fakebin / "cargo"
+        fake_cargo.write_text(f"#!/usr/bin/env bash\necho start >> {cap_log}\nsleep 2\necho end >> {cap_log}\n")
+        fake_cargo.chmod(0o755)
+        for d in (home / "alpha" / "slot-1", home / "alpha" / "slot-2", home / "beta" / "slot-1"):
+            d.mkdir(parents=True, exist_ok=True)
+        jobs = []
+        for repo_name, slot in (("alpha", 1), ("beta", 1), ("alpha", 2)):
+            jobs.append(subprocess.Popen(
+                [str(SCRIPT), "cargo", str(slot), "--", "build"],
+                env=slot_env(home=home, repo=repo_name,
+                             extra={"PATH": f"{fakebin}:{os.environ['PATH']}"}),
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            events = cap_log.read_text().split() if cap_log.exists() else []
+            if events.count("end") == 3:
+                break
+            time.sleep(0.1)
+        for j in jobs:
+            j.wait(timeout=15)
+        events = cap_log.read_text().split()
+        check("all three cargo runs finished",
+              events.count("start") == 3 and events.count("end") == 3, events)
+        running = peak = 0
+        for ev in events:
+            running += 1 if ev == "start" else -1
+            peak = max(peak, running)
+        check("cap holds: at most 2 concurrent, third waited", peak == 2, (peak, events))
 
         holder.kill()
         print("ALL TESTS PASSED")
