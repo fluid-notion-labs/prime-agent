@@ -200,7 +200,7 @@ shard-gates:
 	python3 scripts/test_ci_pr_crates.py
 
 # The features tree (ftree) is computed from git; see scripts/merida/ftree.py.
-# ftree writes tmp/ftree.md, tmp/ftree-slim.md and tmp/ftree.json; ftree-check
+# ftree writes tmp/ftree.md, tmp/ftree-slim.md, tmp/ftree-planned.md and tmp/ftree.json; ftree-check
 # also exits nonzero on hygiene warnings; ftree-gates runs the generator's tests.
 ftree:
 	python3 scripts/merida/ftree.py

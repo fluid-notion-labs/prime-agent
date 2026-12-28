@@ -3,9 +3,10 @@
 
 Reads local branches and origin tracking refs, compares each against release/next and
 features/all, reads worktrees and drop BUILD.txt files, merges in the judgment notes from
-docs/ftree-notes.toml, and writes ftree.md, ftree-slim.md and ftree.json.
+docs/ftree-notes.toml, and writes ftree.md, ftree-slim.md, ftree-planned.md and ftree.json.
 
 Run: python3 scripts/merida/ftree.py [--check] [--json] [--no-cache]   (or: make ftree / make ftree-check)
+Planned view: python3 scripts/merida/ftree.py --planned [--cursor NAME] [--color[=auto|always|never]]
 Tests: python3 scripts/merida/test_ftree.py   (or: make ftree-gates)
 """
 
@@ -108,32 +109,37 @@ def read_drops(drops):
 
 def load_notes(path):
     if not path or not Path(path).is_file():
-        return {"upstream": DEFAULT_UPSTREAM, "branches": {}}
+        return {"upstream": DEFAULT_UPSTREAM, "branches": {}, "planned": []}
     data = tomllib.loads(Path(path).read_text())
     return {
         "upstream": data.get("settings", {}).get("upstream", DEFAULT_UPSTREAM),
         "branches": data.get("branches", {}),
+        "planned": data.get("planned", {}).get("items", []),
     }
 
 
-def branch_facts(repo, name, tip, origin_tip, next_tip, all_tip, picked):
-    """Everything git can say about one branch. Pure function of the four tips."""
+def branch_facts(repo, name, tip, origin_tip, next_ref, all_tip, picked):
+    """Everything git can say about one branch. Pure function of the tips and the next ref."""
 
     def g(*args, **kw):
         return git(repo, *args, per_branch=True, **kw)
 
-    base = g("merge-base", NEXT, tip).strip()
-    behind, ahead = (int(n) for n in g("rev-list", "--left-right", "--count", f"{NEXT}...{tip}").split())
-    commits = g("rev-list", f"{NEXT}..{tip}").split()
-    bodies = g("log", "--format=%H%x00%B%x01", f"{NEXT}..{tip}")
-    trailers = []
+    base = g("merge-base", next_ref, tip).strip()
+    behind, ahead = (int(n) for n in g("rev-list", "--left-right", "--count", f"{next_ref}...{tip}").split())
+    commits = g("rev-list", f"{next_ref}..{tip}").split()
+    bodies = g("log", "--format=%H%x00%B%x01", f"{next_ref}..{tip}")
+    trailers, subjects = [], {}
     for record in bodies.split("\x01"):
         sha, _, body = record.strip().partition("\x00")
         trailers.extend([sha, dep] for dep in TRAILER_RE.findall(body))
-    files = sorted(set(g("log", "--format=", "--name-only", f"{NEXT}..{tip}").split()))
-    next_cherry = [line.split()[0] for line in g("cherry", NEXT, tip).splitlines() if line.strip()]
+        if sha and body.strip():
+            subjects[sha] = body.strip().splitlines()[0]
+    files = sorted(set(g("log", "--format=", "--name-only", f"{next_ref}..{tip}").split()))
+    next_cherry = [line.split()[0] for line in g("cherry", next_ref, tip).splitlines() if line.strip()]
+    picked_sha_set, picked_subjects = picked
     landed = bool(commits) and (
-        all(sign == "-" for sign in next_cherry) or all(sha in picked for sha in commits)
+        all(sign == "-" for sign in next_cherry)
+        or all(sha in picked_sha_set or subjects.get(sha) in picked_subjects for sha in commits)
     )
     all_lines = [line.split() for line in g("cherry", "-v", ALL, tip).splitlines() if line.strip()]
     signs = {line[0] for line in all_lines}
@@ -176,10 +182,20 @@ def branch_facts(repo, name, tip, origin_tip, next_tip, all_tip, picked):
     }
 
 
-def picked_shas(repo):
-    """Shas named by `(cherry picked from commit ...)` trailers on release/next."""
-    log = git(repo, "log", "--format=%B", "--grep=cherry picked from commit", NEXT)
-    return set(PICKED_RE.findall(log))
+def picked_shas(repo, next_ref=NEXT):
+    """(shas, subjects) from `(cherry picked from commit ...)` trailers on release/next.
+
+    Subjects cover branches amended after their -x copy landed: the trailer then names a
+    sha the branch no longer contains, but the copy keeps the commit subject.
+    """
+    log = git(repo, "log", "--format=%H%x00%B%x01", "--grep=cherry picked from commit", next_ref)
+    shas, subjects = set(), set()
+    for record in log.split("\x01"):
+        _, _, body = record.strip().partition("\x00")
+        shas.update(PICKED_RE.findall(body))
+        if body.strip():
+            subjects.add(body.strip().splitlines()[0])
+    return shas, subjects
 
 
 def copy_shas(repo):
@@ -202,7 +218,9 @@ def load_cache(path):
 
 
 def collect_facts(repo, local, origin, upstream_patterns, cache, use_cache):
-    next_tip, all_tip = local.get(NEXT), local.get(ALL)
+    # origin/release/next is the truth for what landed; the local checkout may be behind
+    next_ref = f"origin/{NEXT}" if NEXT in origin else NEXT
+    next_tip, all_tip = origin.get(NEXT) or local.get(NEXT), local.get(ALL)
     names = sorted(set(local) | set(origin))
     facts = {}
     per_branch = cache.get("branches", {}) if use_cache else {}
@@ -217,8 +235,8 @@ def collect_facts(repo, local, origin, upstream_patterns, cache, use_cache):
         if entry and entry["key"] == key:
             facts[name] = entry["facts"]
         else:
-            picked = picked if picked is not None else picked_shas(repo)
-            facts[name] = branch_facts(repo, name, tip, origin.get(name), next_tip, all_tip, picked)
+            picked = picked if picked is not None else picked_shas(repo, next_ref)
+            facts[name] = branch_facts(repo, name, tip, origin.get(name), next_ref, all_tip, picked)
         fresh[name] = {"key": key, "facts": facts[name]}
     return facts, fresh
 
@@ -393,6 +411,8 @@ def assemble(repo, notes, local, origin, facts, pairs, worktrees, drop_list, key
         "generated": generated,
         "hash": key,
         "tips": {n: t for n, t in sorted(local.items())},
+        "origin_tips": {n: t for n, t in sorted(origin.items())},
+        "planned_items": notes["planned"],
         "long_lived": long_lived,
         "main_alias": MAIN if local.get(MAIN) and local.get(MAIN) == local.get(NEXT) else None,
         "snapshots": sorted(n for n in local.keys() | origin.keys() if SNAPSHOT_RE.match(n)),
@@ -509,6 +529,56 @@ def render(tree):
     return "\n".join(full) + "\n", "\n".join(slim) + "\n"
 
 
+PLANNED = "release/planned"
+ANSI = {"white": "\x1b[97m", "gray": "\x1b[38;5;250m", "green": "\x1b[92m"}
+RESET = "\x1b[0m"
+
+
+def render_planned(tree, items=None, cursor=(), color=False):
+    """Tab-indented view: release/planned, release/next and release/current as sibling roots.
+
+    One node per line, `name<TAB>[status]`, one tab per level. Unlanded branches and the
+    planned items (ideas, fixes, architecture updates) sit under release/planned; landed
+    branches under release/next, whose sha is the origin tip. Items are plain names (ideas)
+    or {"name": ..., "kind": ...} tables; None takes them from the notes. With color:
+    white = coming, gray (256-color 250) = landed, green = cursor lines.
+    """
+    feats = [f for f in tree["features"] if not f["retire"]]
+    landed_names = {f["name"] for f in feats if f["merged_next"] or f["status"] == "landed (copy)"}
+    coming = [f for f in feats if f["name"] not in landed_names]
+    names = {f["name"] for f in coming}
+    children = {None: []}
+    for feat in coming:
+        parent = next((d for d in [feat["after"], *feat["depends_on"], feat["depends_actual"]] if d in names), None)
+        children.setdefault(parent, []).append(feat)
+    rows = [(0, PLANNED, "incoming", "white")]
+
+    def walk(feats, level):
+        for feat in feats:
+            rows.append((level, feat["name"], feat["status"], "white"))
+            walk(children.get(feat["name"], []), level + 1)
+
+    walk(children[None], 1)
+    for item in tree.get("planned_items", []) if items is None else items:
+        item = {"name": item} if isinstance(item, str) else item
+        rows.append((1, item["name"], item.get("kind", "idea"), "white"))
+    next_tip = tree.get("origin_tips", {}).get(NEXT) or (tree["long_lived"][NEXT] or {}).get("tip", "")
+    rows.append((0, NEXT, next_tip[:8], "gray"))
+    for feat in feats:
+        if feat["name"] in landed_names:
+            rows.append((1, feat["name"], feat["status"], "gray"))
+    current = tree["long_lived"][CURRENT]
+    rows.append((0, CURRENT, current["tip"][:8] if current else "not created", "gray" if current else "white"))
+    cursor = set(cursor)
+    lines = []
+    for level, name, status, tone in rows:
+        text = "\t" * level + f"{name}\t[{status}]"
+        if color:
+            text = f"{ANSI['green' if name in cursor else tone]}{text}{RESET}"
+        lines.append(text)
+    return "\n".join(lines) + "\n"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("repo", nargs="?", default=".")
@@ -518,6 +588,9 @@ def main(argv=None):
     parser.add_argument("--check", action="store_true", help="exit nonzero on warnings")
     parser.add_argument("--json", action="store_true", help="print ftree.json to stdout")
     parser.add_argument("--no-cache", action="store_true")
+    parser.add_argument("--planned", action="store_true", help="print the tab-indented planned tree")
+    parser.add_argument("--cursor", action="append", default=[], metavar="NAME", help="highlight a node green (repeatable)")
+    parser.add_argument("--color", nargs="?", const="auto", default="never", choices=("auto", "always", "never"), help="color the planned tree (auto: tty only)")
     args = parser.parse_args(argv)
     repo = Path(args.repo).resolve()
     notes = args.notes or str(repo / "docs" / "ftree-notes.toml")
@@ -525,10 +598,14 @@ def main(argv=None):
     tree = build(repo, notes, args.drops, use_cache=not args.no_cache)
     out_dir.mkdir(parents=True, exist_ok=True)
     full, slim = render(tree)
+    planned = render_planned(tree, cursor=args.cursor)
     (out_dir / "ftree.md").write_text(full)
     (out_dir / "ftree-slim.md").write_text(slim)
+    (out_dir / "ftree-planned.md").write_text(planned)
     (out_dir / "ftree.json").write_text(json.dumps(tree, indent=2) + "\n")
-    print(json.dumps(tree, indent=2) if args.json else full, end="")
+    if args.planned and (args.color == "always" or (args.color == "auto" and sys.stdout.isatty())):
+        planned = render_planned(tree, cursor=args.cursor, color=True)
+    print(json.dumps(tree, indent=2) if args.json else planned if args.planned else full, end="")
     bad = [w for w in tree["warnings"] if w["severity"] == "warn"]
     for w in tree["warnings"]:
         print(f"{w['severity']}: [{w['code']}] {w['branch']}: {w['msg']}", file=sys.stderr)
