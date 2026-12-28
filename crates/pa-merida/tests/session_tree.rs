@@ -1,10 +1,12 @@
-//! Headless a11y coverage for the session-tree detail side pane.
+//! Headless a11y coverage for the session-tree facet: enter, ctrl-enter, and
+//! row clicks open the selected session in the main Chat facet.
 #![cfg(debug_assertions)]
 
 use std::time::{Duration, Instant};
 
 use gpui::{AppContext, Entity, TestAppContext, VisualTestContext};
 use pa_merida::app_state::{AppMode, AppState, ConnectionStatus, TranscriptRow, UiUpdate};
+use pa_merida::dev_relay::{RelayAction, RelayActionKind, relay_action_to_request};
 use pa_merida::devforge::dead_seam;
 use pa_merida::devforge_panel::DevforgePanel;
 use pa_merida::merida_app::MeridaApp;
@@ -133,12 +135,6 @@ fn nodes(cx: &mut VisualTestContext) -> Vec<Value> {
         .collect()
 }
 
-fn has(cx: &mut VisualTestContext, role: &str, label: &str) -> bool {
-    nodes(cx).iter().any(|node| {
-        node["aria"]["role"].as_str() == Some(role) && node["aria"]["label"].as_str() == Some(label)
-    })
-}
-
 fn transcript_has(app: &App, cx: &mut VisualTestContext, text: &str) -> bool {
     app.state.read_with(cx, |state, _| {
         state.transcript().iter().any(|row| match row {
@@ -155,6 +151,33 @@ fn selected_session_is(app: &App, cx: &mut VisualTestContext, session_id: &str) 
             .session_tree_selected_session()
             .is_some_and(|session| session.active_session_id == session_id)
     })
+}
+
+/// Click a tree row through the same a11y action dev-relay dispatches.
+fn click_row(cx: &mut VisualTestContext, label: &str) {
+    let node = nodes(cx)
+        .into_iter()
+        .find(|node| {
+            node["aria"]["role"].as_str() == Some("TreeItem")
+                && node["aria"]["label"].as_str() == Some(label)
+        })
+        .unwrap_or_else(|| panic!("no TreeItem {label}"));
+    let node_id = node["accesskit_id"]
+        .as_str()
+        .and_then(|id| id.parse().ok())
+        .expect("accesskit node id");
+    cx.update(|window, app| {
+        window.dispatch_a11y_action(
+            relay_action_to_request(&RelayAction {
+                node_id: Some(node_id),
+                kind: RelayActionKind::Click,
+                key: None,
+                key_action: None,
+            }),
+            app,
+        );
+    });
+    cx.run_until_parked();
 }
 
 fn wait_for(
@@ -181,75 +204,8 @@ fn wait_for(
 }
 
 #[gpui::test]
-fn side_pane_loads_each_selected_session_without_attaching(cx: &mut TestAppContext) {
-    let (app, mut stub, cx) = open_with_stub(cx, "session-tree-side-pane");
-    // Queue the facet before attach; its refresh must ride the outbox.
-    cx.simulate_keystrokes("ctrl-shift-s");
-    cx.run_until_parked();
-    wait_for(&app, &mut stub, cx, "attach", |app, _, cx| {
-        app.state.read_with(cx, |state, _| state.ui_ready())
-    });
-
-    assert!(
-        has(cx, "Group", "session detail side pane"),
-        "side pane is on by default: {:#?}",
-        nodes(cx)
-    );
-    wait_for(&app, &mut stub, cx, "parent bash detail", |_, _, cx| {
-        has(
-            cx,
-            "ListItem",
-            "bash: cargo test -p pa-merida -> test result: ok",
-        )
-    });
-    assert!(has(cx, "ListItem", "python: print(42) -> 42",));
-    assert!(
-        stub.frames("received")
-            .iter()
-            .any(|frame| { frame["command"]["type"] == "list" && frame["command"]["all"] == true })
-    );
-
-    cx.simulate_keystrokes("down");
-    cx.run_until_parked();
-    wait_for(&app, &mut stub, cx, "child detail", |_, _, cx| {
-        has(
-            cx,
-            "ListItem",
-            "bash: cargo check -p pa-merida -> child result: ok",
-        )
-    });
-
-    let received = stub.frames("received");
-    let detail_requests: Vec<&Value> = received
-        .iter()
-        .filter(|frame| frame["command"]["type"] == "get_session_messages")
-        .collect();
-    assert_eq!(detail_requests.len(), 2);
-    assert_eq!(
-        detail_requests[0]["command"]["activeSessionId"],
-        "stub-sess-1"
-    );
-    assert_eq!(
-        detail_requests[0]["command"]["sessionFile"],
-        "/tmp/stub-sess-1.jsonl"
-    );
-    assert_eq!(
-        detail_requests[1]["command"]["activeSessionId"],
-        "stub-child-1"
-    );
-    assert_eq!(
-        received
-            .iter()
-            .filter(|frame| frame["command"]["type"] == "attach")
-            .count(),
-        1,
-        "detail reads must not attach or wake another session"
-    );
-}
-
-#[gpui::test]
-fn modified_enter_opens_sessions_and_rejects_stale_events(cx: &mut TestAppContext) {
-    let (app, mut stub, cx) = open_with_stub(cx, "session-tree-side-pane");
+fn ctrl_enter_opens_sessions_and_rejects_stale_events(cx: &mut TestAppContext) {
+    let (app, mut stub, cx) = open_with_stub(cx, "session-tree");
     wait_for(
         &app,
         &mut stub,
@@ -313,7 +269,7 @@ fn modified_enter_opens_sessions_and_rejects_stale_events(cx: &mut TestAppContex
     cx.run_until_parked();
     assert!(selected_session_is(&app, cx, "stub-sess-1"));
 
-    cx.simulate_keystrokes("alt-enter");
+    cx.simulate_keystrokes("ctrl-enter");
     cx.run_until_parked();
     wait_for(
         &app,
@@ -364,4 +320,79 @@ fn modified_enter_opens_sessions_and_rejects_stale_events(cx: &mut TestAppContex
         .filter_map(|frame| frame["command"]["activeSessionId"].as_str())
         .collect();
     assert_eq!(detach_ids, vec!["stub-sess-1", "stub-child-live"]);
+}
+
+#[gpui::test]
+fn enter_and_click_open_the_selected_session(cx: &mut TestAppContext) {
+    let (app, mut stub, cx) = open_with_stub(cx, "session-tree");
+    wait_for(
+        &app,
+        &mut stub,
+        cx,
+        "initial parent transcript",
+        |app, _, cx| transcript_has(app, cx, "parent live"),
+    );
+
+    cx.simulate_keystrokes("ctrl-shift-s");
+    cx.run_until_parked();
+    wait_for(&app, &mut stub, cx, "daemon session tree", |app, _, cx| {
+        app.state.read_with(cx, |state, _| {
+            state.mode() == AppMode::SessionTree
+                && state
+                    .session_tree_rows()
+                    .first()
+                    .is_some_and(|row| row.node.id == "stub-sess-1")
+        })
+    });
+
+    // Plain enter opens the selected session in the main Chat facet.
+    cx.simulate_keystrokes("down");
+    cx.run_until_parked();
+    assert!(selected_session_is(&app, cx, "stub-child-1"));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    wait_for(&app, &mut stub, cx, "child session open", |app, _, cx| {
+        app.state
+            .read_with(cx, |state, _| state.mode() == AppMode::Chat)
+            && transcript_has(app, cx, "child live")
+    });
+    assert!(app.state.read_with(cx, |state, _| {
+        matches!(
+            state.status(),
+            ConnectionStatus::Connected { session }
+                if session == "stub-child-live"
+        )
+    }));
+
+    // A click on a row selects it and opens its session.
+    cx.simulate_keystrokes("ctrl-shift-s");
+    cx.run_until_parked();
+    wait_for(&app, &mut stub, cx, "tree again", |app, _, cx| {
+        app.state
+            .read_with(cx, |state, _| state.mode() == AppMode::SessionTree)
+    });
+    click_row(cx, "stub session (stub-sess-1)");
+    wait_for(&app, &mut stub, cx, "parent session open", |app, _, cx| {
+        app.state
+            .read_with(cx, |state, _| state.mode() == AppMode::Chat)
+            && transcript_has(app, cx, "parent live")
+    });
+    assert!(selected_session_is(&app, cx, "stub-sess-1"));
+    assert!(app.state.read_with(cx, |state, _| {
+        matches!(
+            state.status(),
+            ConnectionStatus::Connected { session } if session == "stub-sess-1"
+        )
+    }));
+
+    let received = stub.frames("received");
+    let attach_ids: Vec<&str> = received
+        .iter()
+        .filter(|frame| frame["command"]["type"] == "attach")
+        .filter_map(|frame| frame["command"]["activeSessionId"].as_str())
+        .collect();
+    assert_eq!(
+        attach_ids,
+        vec!["stub-sess-1", "stub-child-1", "stub-sess-1"]
+    );
 }
