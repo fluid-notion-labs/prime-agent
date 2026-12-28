@@ -242,6 +242,22 @@ impl MeridaGraph3dScenePickerUsed {
     }
 }
 
+/// `merida driven panel opened`: adoption of the file-driven tree panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MeridaDrivenPanelOpened {
+    /// Tree rows shown at open time (0 while the file has not loaded).
+    pub row_count: u64,
+}
+
+impl MeridaDrivenPanelOpened {
+    /// Record the opening on the shared lifecycle telemetry client.
+    pub fn track(&self, client: &TelemetryClient) {
+        let mut properties = Properties::new();
+        properties.set("row_count", Value::from(self.row_count));
+        client.track("merida driven panel opened", properties);
+    }
+}
+
 /// `update_homebrew_refusal`: an installer update rejected because Homebrew
 /// owns the executable. Only the fixed formula/cask layout kind is recorded.
 #[derive(Debug, Clone, Copy)]

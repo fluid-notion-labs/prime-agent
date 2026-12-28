@@ -20,6 +20,7 @@ pub mod devforge;
 pub mod devforge_panel;
 #[allow(dead_code)]
 mod diagram;
+pub mod driven_panel;
 pub mod editing;
 pub mod facet_indicator;
 pub mod facet_trace;
