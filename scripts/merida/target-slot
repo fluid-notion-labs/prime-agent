@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # target-slot - shared cargo target slots on btrfs: reflink clones of a warm base.
-# Usage: target-slot <command> [args]
+# Usage: target-slot [--repo <name>] <command> [args]
 #
 # Commands:
 #   status                        show base and every slot: contents, owner, lock state
@@ -10,19 +10,52 @@
 #   refresh-base <worktree>       rebuild base from that worktree, detached, log in <worktree>/tmp/
 #   cargo <slot> -- <cargo args>  run cargo under the slot flock, clean env, -j4
 #
-# Root defaults to /mnt/data/cargo-target/prime-agent; override with TARGET_SLOT_ROOT.
-# Lock files live beside it: <parent-of-root>/slot-N.lock (and base.lock for refresh).
+# Multi-repo: ROOT = <TARGET_SLOT_HOME default /mnt/data/cargo-target>/<repo>, where
+# <repo> is the basename of `git remote get-url origin` in the cwd minus .git
+# (override: --repo <name> before the command, or TARGET_SLOT_REPO; TARGET_SLOT_ROOT
+# overrides the whole root). Lock files live beside ROOT: <repo>-slot-N.lock and
+# <repo>-base.lock, so repos never collide.
+# Machine-wide cap: every cargo run (cargo subcommand and refresh-base) first holds
+# one of TARGET_SLOT_MAX_BUILDS (default 2) counting locks cpu-1.lock..cpu-K.lock in
+# TARGET_SLOT_HOME, so at most K cargo builds run across ALL repos; then the slot lock.
+# Slot count: TARGET_SLOT_COUNT (default 3).
+# Base branch rule: refresh-base builds whatever the given worktree has checked out;
+# keep that worktree on the repo's release/next if it exists, else its default branch.
+# Install: install -m755 scripts/merida/target-slot ~/.local/bin/target-slot
+# (canonical source stays scripts/merida/target-slot in the prime-agent repo).
 # Ownership: the owner file holds the claiming shell's pid, so a slot frees itself
 # when that shell dies; acquire also skips slots whose flock is held by a running build.
 set -euo pipefail
 
-ROOT="${TARGET_SLOT_ROOT:-/mnt/data/cargo-target/prime-agent}"
+REPO_OVERRIDE=""
+if [ "${1:-}" = "--repo" ]; then
+  REPO_OVERRIDE="${2:?usage: target-slot --repo <name> <command> ...}"
+  shift 2
+fi
+
+HOME_DIR="${TARGET_SLOT_HOME:-/mnt/data/cargo-target}"
+if [ -n "${TARGET_SLOT_ROOT:-}" ]; then
+  ROOT="$TARGET_SLOT_ROOT"
+else
+  repo="${REPO_OVERRIDE:-${TARGET_SLOT_REPO:-}}"
+  if [ -z "$repo" ]; then
+    url="$(git remote get-url origin 2>/dev/null)" || {
+      echo "ERROR: no origin remote in cwd; pass --repo <name> or set TARGET_SLOT_REPO" >&2
+      exit 1
+    }
+    repo="$(basename "$url" .git)"
+  fi
+  ROOT="$HOME_DIR/$repo"
+fi
 BASE="$ROOT/base"
-SLOT_COUNT=3
+SLOT_COUNT="${TARGET_SLOT_COUNT:-3}"
 LOCKDIR="$(dirname "$ROOT")"
+PREFIX="$(basename "$ROOT")"
+CPU_LOCKDIR="$HOME_DIR"
+MAX_BUILDS="${TARGET_SLOT_MAX_BUILDS:-2}"
 
 slot_dir() { echo "$ROOT/slot-$1"; }
-lock_file() { echo "$LOCKDIR/slot-$1.lock"; }
+lock_file() { echo "$LOCKDIR/$PREFIX-slot-$1.lock"; }
 owner_file() { echo "$ROOT/slot-$1.owner"; }
 
 owner_pid() {
@@ -36,10 +69,27 @@ owner_alive() {
 }
 
 lock_held() {
-  ! flock -n "$(lock_file "$1")" true 2>/dev/null
+  local lf; lf="$(lock_file "$1")"
+  [ -e "$lf" ] && ! flock -n "$lf" true 2>/dev/null
+}
+
+# Hold one free cpu permit on fd 9; the fd stays open across exec, so the permit
+# is held until the cargo process tree exits.
+cpu_acquire() {
+  local n
+  mkdir -p "$CPU_LOCKDIR"
+  while :; do
+    for n in $(seq 1 "$MAX_BUILDS"); do
+      exec 9>"$CPU_LOCKDIR/cpu-$n.lock"
+      if flock -n 9; then return 0; fi
+      exec 9>&-
+    done
+    sleep 0.2
+  done
 }
 
 cmd_status() {
+  echo "cap: $MAX_BUILDS concurrent cargo builds (cpu locks: $CPU_LOCKDIR)"
   if [ -d "$BASE" ]; then
     echo "base: $BASE ($(du -sh "$BASE" | cut -f1))"
   else
@@ -116,7 +166,11 @@ cmd_refresh_base() {
   [ -d "$wt" ] || { echo "ERROR: $wt is not a directory" >&2; return 1; }
   mkdir -p "$ROOT" "$wt/tmp"
   local log="$wt/tmp/refresh-base.log"
-  local inner="flock '$LOCKDIR/base.lock' env -i HOME='$HOME' PATH='$PATH' CARGO_HOME='$HOME/.cargo' RUSTUP_HOME='$HOME/.rustup' CARGO_TARGET_DIR='$BASE' cargo build --workspace -j4"
+  local inner
+  inner="$(declare -f cpu_acquire)
+CPU_LOCKDIR='$CPU_LOCKDIR' MAX_BUILDS='$MAX_BUILDS'
+cpu_acquire
+flock '$LOCKDIR/$PREFIX-base.lock' env -i HOME='$HOME' PATH='$PATH' CARGO_HOME='$HOME/.cargo' RUSTUP_HOME='$HOME/.rustup' CARGO_TARGET_DIR='$BASE' cargo build --workspace -j4"
   nohup bash -c "$inner" >"$log" 2>&1 &
   echo "refresh-base started (pid $!); log: $log"
 }
@@ -128,6 +182,7 @@ cmd_cargo() {
   shift
   local dir; dir="$(slot_dir "$n")"
   [ -d "$dir" ] || { echo "ERROR: slot-$n missing; run: target-slot reset $n" >&2; return 1; }
+  cpu_acquire
   exec flock "$(lock_file "$n")" env -i \
     HOME="$HOME" PATH="$PATH" \
     CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup" \
@@ -142,5 +197,5 @@ case "${1:-}" in
   reset) shift; cmd_reset "$@" ;;
   refresh-base) shift; cmd_refresh_base "$@" ;;
   cargo) shift; cmd_cargo "$@" ;;
-  *) echo "Usage: target-slot <status|acquire|release|reset|refresh-base|cargo>" >&2; exit 1 ;;
+  *) echo "Usage: target-slot [--repo <name>] <status|acquire|release|reset|refresh-base|cargo>" >&2; exit 1 ;;
 esac
