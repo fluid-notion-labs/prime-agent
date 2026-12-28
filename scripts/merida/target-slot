@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+# target-slot - shared cargo target slots on btrfs: reflink clones of a warm base.
+# Usage: target-slot <command> [args]
+#
+# Commands:
+#   status                        show base and every slot: contents, owner, lock state
+#   acquire [--no-default]        claim a free slot; prints its dir; fails when all are taken
+#   release <slot>                free a slot (removes its owner file)
+#   reset <slot>                  rm -rf the slot and reflink-copy base into it
+#   refresh-base <worktree>       rebuild base from that worktree, detached, log in <worktree>/tmp/
+#   cargo <slot> -- <cargo args>  run cargo under the slot flock, clean env, -j4
+#
+# Root defaults to /mnt/data/cargo-target/prime-agent; override with TARGET_SLOT_ROOT.
+# Lock files live beside it: <parent-of-root>/slot-N.lock (and base.lock for refresh).
+# Ownership: the owner file holds the claiming shell's pid, so a slot frees itself
+# when that shell dies; acquire also skips slots whose flock is held by a running build.
+set -euo pipefail
+
+ROOT="${TARGET_SLOT_ROOT:-/mnt/data/cargo-target/prime-agent}"
+BASE="$ROOT/base"
+SLOT_COUNT=3
+LOCKDIR="$(dirname "$ROOT")"
+
+slot_dir() { echo "$ROOT/slot-$1"; }
+lock_file() { echo "$LOCKDIR/slot-$1.lock"; }
+owner_file() { echo "$ROOT/slot-$1.owner"; }
+
+owner_pid() {
+  local of; of="$(owner_file "$1")"
+  [ -f "$of" ] && cut -d' ' -f1 "$of"
+}
+
+owner_alive() {
+  local pid; pid="$(owner_pid "$1")"
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+lock_held() {
+  ! flock -n "$(lock_file "$1")" true 2>/dev/null
+}
+
+cmd_status() {
+  if [ -d "$BASE" ]; then
+    echo "base: $BASE ($(du -sh "$BASE" | cut -f1))"
+  else
+    echo "base: $BASE (missing; run: target-slot refresh-base <worktree>)"
+  fi
+  local n
+  for n in $(seq 1 "$SLOT_COUNT"); do
+    local line="slot-$n:"
+    if [ -d "$(slot_dir "$n")" ]; then
+      line="$line exists"
+    else
+      line="$line missing (run: target-slot reset $n)"
+    fi
+    if owner_alive "$n"; then
+      line="$line owned-by-pid-$(owner_pid "$n")"
+    elif [ -f "$(owner_file "$n")" ]; then
+      line="$line stale-owner"
+    else
+      line="$line free"
+    fi
+    if lock_held "$n"; then line="$line lock-held"; fi
+    echo "$line"
+  done
+}
+
+cmd_acquire() {
+  local tag=""
+  if [ "${1:-}" = "--no-default" ]; then
+    tag="no-default"
+  elif [ $# -gt 0 ]; then
+    echo "ERROR: acquire takes no arguments (or --no-default)" >&2
+    return 1
+  fi
+  mkdir -p "$ROOT"
+  local n
+  for n in $(seq 1 "$SLOT_COUNT"); do
+    if owner_alive "$n"; then continue; fi
+    rm -f "$(owner_file "$n")"
+    if lock_held "$n"; then continue; fi
+    printf '%s %s\n' "$PPID" "$tag" > "$(owner_file "$n")"
+    slot_dir "$n"
+    return 0
+  done
+  echo "ERROR: all $SLOT_COUNT slots are taken. Queue and retry (target-slot status)." >&2
+  return 1
+}
+
+cmd_release() {
+  local n="${1:?usage: target-slot release <slot-number>}"
+  rm -f "$(owner_file "$n")"
+  echo "slot-$n released"
+}
+
+cmd_reset() {
+  local n="${1:?usage: target-slot reset <slot-number>}"
+  if owner_alive "$n"; then
+    echo "ERROR: slot-$n is owned by pid $(owner_pid "$n"); release it first" >&2
+    return 1
+  fi
+  if lock_held "$n"; then
+    echo "ERROR: slot-$n lock is held (a build is running); wait for it" >&2
+    return 1
+  fi
+  rm -f "$(owner_file "$n")"
+  [ -d "$BASE" ] || { echo "ERROR: base missing: $BASE (run: target-slot refresh-base <worktree>)" >&2; return 1; }
+  local dir; dir="$(slot_dir "$n")"
+  rm -rf "$dir"
+  cp -a --reflink=always "$BASE" "$dir"
+  echo "reset slot-$n from base"
+}
+
+cmd_refresh_base() {
+  local wt="${1:?usage: target-slot refresh-base <worktree>}"
+  [ -d "$wt" ] || { echo "ERROR: $wt is not a directory" >&2; return 1; }
+  mkdir -p "$ROOT" "$wt/tmp"
+  local log="$wt/tmp/refresh-base.log"
+  local inner="flock '$LOCKDIR/base.lock' env -i HOME='$HOME' PATH='$PATH' CARGO_HOME='$HOME/.cargo' RUSTUP_HOME='$HOME/.rustup' CARGO_TARGET_DIR='$BASE' cargo build --workspace -j4"
+  nohup bash -c "$inner" >"$log" 2>&1 &
+  echo "refresh-base started (pid $!); log: $log"
+}
+
+cmd_cargo() {
+  local n="${1:?usage: target-slot cargo <slot-number> -- <cargo args>}"
+  shift
+  [ "${1:-}" = "--" ] || { echo "ERROR: expected -- after the slot number" >&2; return 1; }
+  shift
+  local dir; dir="$(slot_dir "$n")"
+  [ -d "$dir" ] || { echo "ERROR: slot-$n missing; run: target-slot reset $n" >&2; return 1; }
+  exec flock "$(lock_file "$n")" env -i \
+    HOME="$HOME" PATH="$PATH" \
+    CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup" \
+    CARGO_TARGET_DIR="$dir" CARGO_BUILD_JOBS=4 \
+    cargo "$@"
+}
+
+case "${1:-}" in
+  status) shift; cmd_status "$@" ;;
+  acquire) shift; cmd_acquire "$@" ;;
+  release) shift; cmd_release "$@" ;;
+  reset) shift; cmd_reset "$@" ;;
+  refresh-base) shift; cmd_refresh_base "$@" ;;
+  cargo) shift; cmd_cargo "$@" ;;
+  *) echo "Usage: target-slot <status|acquire|release|reset|refresh-base|cargo>" >&2; exit 1 ;;
+esac
