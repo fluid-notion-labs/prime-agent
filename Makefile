@@ -211,7 +211,11 @@ ftree-check:
 ftree-gates:
 	python3 scripts/merida/test_ftree.py
 
-.PHONY: ftree ftree-check ftree-gates
+# Shared cargo target slots (reflink clones of a warm base); see scripts/merida/target-slot.
+target-slots-test:
+	python3 scripts/merida/test_target_slot.py
+
+.PHONY: ftree ftree-check ftree-gates target-slots-test
 
 .PHONY: check deny windows-cross actionlint glibc-gate release-dry-run continuous-dry-run audit-build package catalog-assets catalog-assets-fixture catalog-assets-gates fold-gates restamp-gates shard-gates perf
 
