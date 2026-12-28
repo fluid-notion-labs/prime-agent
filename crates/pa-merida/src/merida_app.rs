@@ -15,7 +15,7 @@ use crate::facet_indicator::{FacetIndicator, strip_visible};
 use crate::help_view::HelpView;
 use crate::keymap::{KeyTier, lookup};
 use crate::model_chooser_view::ModelChooserView;
-use crate::session_tree::SessionTreeView;
+use crate::session_tree::{SessionRowClicked, SessionTreeView};
 use crate::settings_menu::SettingsMenu;
 use crate::sidebar::SidebarView;
 use crate::status_bar::{ModelTitleClicked, StatusBar};
@@ -446,7 +446,12 @@ impl MeridaApp {
         })
         .detach();
         let model_chooser = cx.new(|_| ModelChooserView::new(state.clone()));
-        let session_tree = cx.new(|cx| SessionTreeView::new(state.clone(), cx));
+        let session_tree = cx.new(|_| SessionTreeView::new(state.clone()));
+        cx.subscribe(&session_tree, |this, _, event: &SessionRowClicked, cx| {
+            this.composer
+                .update(cx, |composer, _| composer.open_session(&event.session_id));
+        })
+        .detach();
         let synopsis = cx.new(|_| SynopsisView::new(state.clone()));
         let help = cx.new(|_| HelpView);
         let facet_indicator = cx.new(|_| FacetIndicator::new(state.clone()));

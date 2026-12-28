@@ -145,13 +145,9 @@ impl Composer {
         }
     }
 
-    fn request_session_detail(&mut self, cx: &mut Context<Self>) {
-        let request = self
-            .state
-            .update(cx, |state, _| state.session_tree_detail_request());
-        if let Some(request) = request {
-            self.sink.request_session_detail(request);
-        }
+    /// Open a session in the main Chat facet (tree enter, ctrl-enter, row click).
+    pub(crate) fn open_session(&mut self, session_id: &str) {
+        self.sink.open_session(session_id);
     }
 
     /// Run an inner-circle action. The app root calls this before any focused view sees
@@ -282,7 +278,7 @@ impl Composer {
                 cx.notify();
             }
             // ── session-tree key routing ─────────────────────────────────────────
-            // Up/down move, ctrl-enter opens, enter/right expands, left collapses.
+            // Up/down move, enter and ctrl-enter open, right expands, left collapses.
             _ if self.state.read(cx).mode() == AppMode::SessionTree => match key {
                 "escape" if !modifiers.modified() => {
                     self.state.update(cx, |state, _| {
@@ -294,29 +290,25 @@ impl Composer {
                     self.state.update(cx, |state, _| {
                         state.session_tree_move_up();
                     });
-                    self.request_session_detail(cx);
                     cx.notify();
                 }
                 "down" | "j" if !modifiers.modified() => {
                     self.state.update(cx, |state, _| {
                         state.session_tree_move_down();
                     });
-                    self.request_session_detail(cx);
                     cx.notify();
                 }
-                "enter"
-                    if (ctrl || alt) && !shift && !modifiers.platform && !modifiers.function =>
-                {
+                "enter" if !shift && !alt && !modifiers.platform && !modifiers.function => {
                     let session_id = self
                         .state
                         .read(cx)
                         .session_tree_selected_session()
                         .map(|session| session.active_session_id.clone());
                     if let Some(session_id) = session_id {
-                        self.sink.open_session(&session_id);
+                        self.open_session(&session_id);
                     }
                 }
-                "enter" | "right" if !modifiers.modified() => {
+                "right" if !modifiers.modified() => {
                     self.state.update(cx, |state, _| {
                         state.session_tree_expand();
                     });

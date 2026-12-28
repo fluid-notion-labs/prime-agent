@@ -42,11 +42,10 @@ pub struct FlatRow<'a> {
     pub depth: usize,
 }
 
-/// A tree refresh and the detail generation that was current when it began.
+/// A tree refresh request; its generation rejects late replies.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SessionListRequest {
     pub generation: u64,
-    pub detail_generation: u64,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -319,14 +318,6 @@ impl SessionTreeModel {
         self.rows().get(self.selected).and_then(|row| row.session)
     }
 
-    #[must_use]
-    pub fn first_session(&self) -> Option<SessionRef> {
-        self.nodes
-            .iter()
-            .find(|node| node.parent_id.is_none())
-            .and_then(|node| node.session.clone())
-    }
-
     pub fn move_down(&mut self) {
         let len = self.rows().len();
         if len > 0 {
@@ -336,6 +327,14 @@ impl SessionTreeModel {
 
     pub fn move_up(&mut self) {
         self.selected = self.selected.saturating_sub(1);
+    }
+
+    /// Select a visible row by index (clamped), as a mouse click does.
+    pub fn select(&mut self, index: usize) {
+        let len = self.rows().len();
+        if len > 0 {
+            self.selected = index.min(len - 1);
+        }
     }
 
     pub fn expand(&mut self) {

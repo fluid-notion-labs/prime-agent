@@ -8,7 +8,6 @@
 use crate::build_info::BuildInfo;
 use crate::current_model::CurrentModel;
 use crate::model_chooser::{ChooserState, ModelEntry};
-use crate::session_detail::{SessionDetail, SessionDetailRequest};
 use crate::session_tree_model::{FlatRow, SessionListRequest, SessionRef, SessionTreeModel};
 use crate::synopsis_view::MOCK_TRANSCRIPT;
 use crate::task_item::TaskItem;
@@ -237,11 +236,8 @@ pub trait MessageSink {
     /// [`UiUpdate::Models`]. Sinks with no daemon behind them ignore it.
     fn request_models(&mut self) {}
 
-    /// Refresh the read-only session tree and its first session's detail.
+    /// Refresh the read-only session tree.
     fn request_sessions(&mut self, _request: SessionListRequest) {}
-
-    /// Fetch one selected session's completed tool calls without attaching.
-    fn request_session_detail(&mut self, _request: SessionDetailRequest) {}
 
     /// Attach to a session and open it in the main Chat facet.
     fn open_session(&mut self, _active_session_id: &str) {}
@@ -288,11 +284,8 @@ pub struct AppState {
     transcript_scroll: ScrollHandle,
     /// Session tree facet: owned daemon rows and navigation state.
     session_tree: SessionTreeModel,
-    /// Selected session's read-only tool-call detail.
-    session_detail: SessionDetail,
-    /// Generations reject late list and detail replies.
+    /// Generation rejects late list replies.
     session_list_generation: u64,
-    session_detail_generation: u64,
     /// Synopsis facet: number of transcript rows scrolled past (from top).
     synopsis_scroll: usize,
 }
@@ -320,9 +313,7 @@ impl AppState {
             busy: false,
             transcript_scroll: ScrollHandle::default(),
             session_tree: SessionTreeModel::mock(),
-            session_detail: SessionDetail::default(),
             session_list_generation: 0,
-            session_detail_generation: 0,
             synopsis_scroll: 0,
         }
     }
@@ -731,41 +722,12 @@ impl AppState {
         self.session_tree.selected_session()
     }
 
-    /// The selected session's detail, or the last detail while a refresh loads.
-    #[must_use]
-    pub fn session_detail(&self) -> &SessionDetail {
-        &self.session_detail
-    }
-
-    /// Start a tree refresh. The detail generation travels with it so the
-    /// first session's history can be fetched by the same wiring task.
+    /// Start a tree refresh.
     pub fn session_tree_refresh_request(&mut self) -> SessionListRequest {
         self.session_list_generation += 1;
-        self.session_detail_generation += 1;
         SessionListRequest {
             generation: self.session_list_generation,
-            detail_generation: self.session_detail_generation,
         }
-    }
-
-    /// Start a detail fetch for the current selection and invalidate older replies.
-    pub fn session_tree_detail_request(&mut self) -> Option<SessionDetailRequest> {
-        let session = self.session_tree.selected_session().cloned();
-        self.session_detail_generation += 1;
-        let generation = self.session_detail_generation;
-        self.session_detail = match session.as_ref() {
-            Some(session) => SessionDetail {
-                session_id: session.active_session_id.clone(),
-                loading: true,
-                ..SessionDetail::default()
-            },
-            None => SessionDetail::default(),
-        };
-        session.map(|session| SessionDetailRequest {
-            session_id: session.active_session_id,
-            session_file: session.session_file,
-            generation,
-        })
     }
 
     /// Move the session-tree selection down (clamped).
@@ -776,6 +738,11 @@ impl AppState {
     /// Move the session-tree selection up (clamped).
     pub fn session_tree_move_up(&mut self) {
         self.session_tree.move_up();
+    }
+
+    /// Select a session-tree row by index (clamped), as a mouse click does.
+    pub fn session_tree_select(&mut self, index: usize) {
+        self.session_tree.select(index);
     }
 
     /// Expand the selected node if it has children and is collapsed.
@@ -870,44 +837,13 @@ impl AppState {
                     self.session_tree = tree;
                     self.session_tree
                         .restore_selection(previous_session.as_deref());
-                    let current_session = self
-                        .session_tree
-                        .selected_session()
-                        .map(|session| session.active_session_id.clone());
-                    if current_session != previous_session {
-                        self.session_detail_generation = request.detail_generation;
-                        self.session_detail = SessionDetail::default();
-                    }
                     notify();
                 }
             }
             UiUpdate::SessionTreeError { request, error } => {
                 if request.generation == self.session_list_generation {
                     self.session_tree = SessionTreeModel::default();
-                    self.session_detail_generation = request.detail_generation;
-                    self.session_detail = SessionDetail {
-                        error: Some(error),
-                        ..SessionDetail::default()
-                    };
-                    notify();
-                }
-            }
-            UiUpdate::SessionDetail { request, result } => {
-                let selected_session = self
-                    .session_tree
-                    .selected_session()
-                    .map(|session| session.active_session_id.as_str());
-                if request.generation == self.session_detail_generation
-                    && selected_session == Some(request.session_id.as_str())
-                {
-                    self.session_detail = match result {
-                        Ok(detail) => detail,
-                        Err(error) => SessionDetail {
-                            session_id: request.session_id,
-                            error: Some(error),
-                            ..SessionDetail::default()
-                        },
-                    };
+                    self.send_error = Some(error);
                     notify();
                 }
             }
@@ -990,11 +926,6 @@ pub enum UiUpdate {
     SessionTreeError {
         request: SessionListRequest,
         error: String,
-    },
-    /// Completed bash and Python calls for one selected session.
-    SessionDetail {
-        request: SessionDetailRequest,
-        result: Result<SessionDetail, String>,
     },
     /// The wiring has attached to a session; initial data is loaded.
     Ready,
@@ -1204,68 +1135,6 @@ mod tests {
     }
 
     #[test]
-    fn stale_session_detail_does_not_replace_the_current_selection() {
-        let mut state = AppState::new("s");
-        let list_request = state.session_tree_refresh_request();
-        let tree = SessionTreeModel::from_list_reply(&serde_json::json!({ "sessions": [
-            { "activeSessionId": "one", "sessionName": "one" },
-            { "activeSessionId": "two", "sessionName": "two" }
-        ] }));
-        state.apply_update(
-            UiUpdate::Sessions {
-                request: list_request,
-                tree,
-            },
-            &mut || {},
-        );
-        state.session_tree_move_down();
-        let current_request = state
-            .session_tree_detail_request()
-            .expect("second session detail request");
-        let stale_request = SessionDetailRequest {
-            session_id: "one".to_owned(),
-            session_file: None,
-            generation: current_request.generation - 1,
-        };
-        state.apply_update(
-            UiUpdate::SessionDetail {
-                request: stale_request,
-                result: Ok(SessionDetail {
-                    session_id: "one".to_owned(),
-                    ..SessionDetail::default()
-                }),
-            },
-            &mut || {},
-        );
-        assert_eq!(
-            state.session_detail(),
-            &SessionDetail {
-                session_id: "two".to_owned(),
-                loading: true,
-                ..SessionDetail::default()
-            }
-        );
-
-        state.apply_update(
-            UiUpdate::SessionDetail {
-                request: current_request,
-                result: Ok(SessionDetail {
-                    session_id: "two".to_owned(),
-                    ..SessionDetail::default()
-                }),
-            },
-            &mut || {},
-        );
-        assert_eq!(
-            state.session_detail(),
-            &SessionDetail {
-                session_id: "two".to_owned(),
-                ..SessionDetail::default()
-            }
-        );
-    }
-
-    #[test]
     fn session_tree_error_clears_rows_and_shows_the_error() {
         let mut state = AppState::new("s");
         let request = state.session_tree_refresh_request();
@@ -1279,13 +1148,7 @@ mod tests {
         );
 
         assert!(state.session_tree_rows().is_empty());
-        assert_eq!(
-            state.session_detail(),
-            &SessionDetail {
-                error: Some("daemon offline".to_owned()),
-                ..SessionDetail::default()
-            }
-        );
+        assert_eq!(state.send_error(), Some("daemon offline"));
     }
 
     #[test]

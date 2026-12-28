@@ -1,13 +1,13 @@
-//! Session tree facet with a default-open, read-only tool-call side pane.
+//! Session tree facet: daemon session rows; enter, ctrl-enter, or a click
+//! opens the selected session in the main Chat facet.
 
 use gpui::prelude::*;
 use gpui::{
-    Context, Entity, Render, Role, SharedString, UniformListScrollHandle, Window, div, px, rgb,
-    uniform_list,
+    ClickEvent, Context, Entity, EventEmitter, Render, Role, SharedString, UniformListScrollHandle,
+    Window, div, px, rgb, uniform_list,
 };
 
 use crate::app_state::{AppMode, AppState};
-use crate::session_detail_view::SessionDetailView;
 use crate::session_tree_model::{SessionNodeKind, SessionNodeStatus};
 
 const BG: u32 = 0x10_10_14;
@@ -39,21 +39,25 @@ fn status_color(status: SessionNodeStatus) -> u32 {
     }
 }
 
-/// Full-screen session tree and its selected-session detail pane.
+/// A session row was clicked; the app opens it in the main Chat facet.
+pub struct SessionRowClicked {
+    pub session_id: String,
+}
+
+/// Full-screen session tree.
 pub struct SessionTreeView {
     state: Entity<AppState>,
-    detail: Entity<SessionDetailView>,
     scroll: UniformListScrollHandle,
 }
+
+impl EventEmitter<SessionRowClicked> for SessionTreeView {}
 
 impl SessionTreeView {
     /// New view over the shared state entity.
     #[must_use]
-    pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
-        let detail = cx.new(|_| SessionDetailView::new(state.clone()));
+    pub fn new(state: Entity<AppState>) -> Self {
         Self {
             state,
-            detail,
             scroll: UniformListScrollHandle::new(),
         }
     }
@@ -88,17 +92,32 @@ impl Render for SessionTreeView {
                                 SessionNodeStatus::Error => "error".into(),
                             };
                             let aria = format!("{} ({})", row.node.label, row.node.id);
+                            let session_id =
+                                row.session.map(|session| session.active_session_id.clone());
+                            let click =
+                                cx.listener(move |this: &mut Self, _: &ClickEvent, _window, cx| {
+                                    this.state.update(cx, |state, _| {
+                                        state.session_tree_select(idx);
+                                    });
+                                    if let Some(session_id) = session_id.clone() {
+                                        cx.emit(SessionRowClicked { session_id });
+                                    }
+                                    cx.notify();
+                                });
                             Some(
                                 div()
                                     .id(format!("session-row-{idx}"))
                                     .role(Role::TreeItem)
                                     .aria_label(aria)
+                                    .aria_selected(is_selected)
                                     .flex()
                                     .items_center()
                                     .gap(px(6.0))
                                     .pl(px(pad))
                                     .py(px(5.0))
                                     .bg(rgb(row_bg))
+                                    .cursor_pointer()
+                                    .on_click(click)
                                     .when(is_selected, |row| {
                                         row.border_l_2().border_color(rgb(ACCENT))
                                     })
@@ -136,7 +155,7 @@ impl Render for SessionTreeView {
                 .bg(rgb(HEADER_BG))
                 .text_color(rgb(TEXT_DIM))
                 .child(format!(
-                    "session tree ({row_count} rows) · ctrl-enter (app: alt-enter) opens"
+                    "session tree ({row_count} rows) · ctrl-enter opens"
                 )),
         );
 
@@ -152,16 +171,7 @@ impl Render for SessionTreeView {
             list = list.child(rows_list);
         }
 
-        div()
-            .size_full()
-            .flex()
-            .flex_row()
-            .bg(rgb(BG))
-            .id("session-tree-view")
-            .role(Role::Group)
-            .aria_label("session tree")
-            .child(div().flex_1().min_w_0().h_full().child(list))
-            .child(self.detail.clone())
+        list
     }
 }
 

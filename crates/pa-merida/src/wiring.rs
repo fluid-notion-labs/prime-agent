@@ -16,7 +16,6 @@ use crate::current_model::CurrentModel;
 use crate::daemon_client::{DaemonClient, DaemonEvent};
 use crate::model_chooser::ModelEntry;
 use crate::devforge::{parse_directive, DevforgeCmd, DevforgeSeam};
-use crate::session_detail::{SessionDetail, SessionDetailRequest};
 use crate::session_tree_model::{SessionListRequest, SessionTreeModel};
 use crate::task_item::TaskItem;
 use crate::transcript::TranscriptModel;
@@ -24,7 +23,6 @@ use crate::transcript::TranscriptModel;
 /// Connect attempts before giving up (1s then 2s between attempts).
 const CONNECT_ATTEMPTS: u32 = 3;
 const CONNECT_BACKOFF_MS: u64 = 1_000;
-const SESSION_MESSAGE_PAGE_SIZE: u64 = 500;
 
 #[derive(Clone)]
 struct SessionScope {
@@ -48,7 +46,6 @@ enum Outgoing {
     Prompt(String),
     ListModels,
     ListSessions(SessionListRequest),
-    SessionDetail(SessionDetailRequest),
     OpenSession(String),
     SetModel { provider: String, model_id: String },
 }
@@ -69,10 +66,6 @@ impl MessageSink for DaemonSink {
 
     fn request_sessions(&mut self, request: SessionListRequest) {
         let _ = self.outbox.send(Outgoing::ListSessions(request));
-    }
-
-    fn request_session_detail(&mut self, request: SessionDetailRequest) {
-        let _ = self.outbox.send(Outgoing::SessionDetail(request));
     }
 
     fn open_session(&mut self, active_session_id: &str) {
@@ -198,7 +191,7 @@ fn spawn_list_models(client: &DaemonClient, scope: SessionScope, ui: &UnboundedS
     });
 }
 
-/// Refresh the session tree off the paint path, then fetch its first detail.
+/// Refresh the session tree off the paint path.
 fn spawn_session_tree_refresh(
     client: &DaemonClient,
     ui: &UnboundedSender<UiUpdate>,
@@ -219,82 +212,8 @@ fn spawn_session_tree_refresh(
             }
         };
         let tree = SessionTreeModel::from_list_reply(&data);
-        let first_session = tree.first_session();
-        if ui
-            .send(UiUpdate::Sessions {
-                request: request.clone(),
-                tree,
-            })
-            .is_err()
-        {
-            return;
-        }
-        if let Some(session) = first_session {
-            spawn_session_detail(
-                &client,
-                &ui,
-                SessionDetailRequest {
-                    session_id: session.active_session_id,
-                    session_file: session.session_file,
-                    generation: request.detail_generation,
-                },
-            );
-        }
+        let _ = ui.send(UiUpdate::Sessions { request, tree });
     });
-}
-
-/// Fetch one session's completed tool calls without attaching to it.
-fn spawn_session_detail(
-    client: &DaemonClient,
-    ui: &UnboundedSender<UiUpdate>,
-    request: SessionDetailRequest,
-) {
-    let client = client.clone();
-    let ui = ui.clone();
-    tokio::spawn(async move {
-        let result = fetch_session_detail(&client, &request, SESSION_MESSAGE_PAGE_SIZE)
-            .await
-            .map_err(|error| format!("{error:#}"));
-        let _ = ui.send(UiUpdate::SessionDetail { request, result });
-    });
-}
-
-/// Read every page before folding calls, so a result can pair with a call from
-/// the previous page. This is a history read, not an attach.
-async fn fetch_session_detail(
-    client: &DaemonClient,
-    request: &SessionDetailRequest,
-    page_size: u64,
-) -> anyhow::Result<SessionDetail> {
-    let mut pages = Vec::new();
-    let mut start = 0_i64;
-    loop {
-        let data = client
-            .get_session_messages(
-                &request.session_id,
-                request.session_file.as_deref(),
-                start,
-                page_size,
-            )
-            .await?;
-        let rows = data
-            .get("messages")
-            .and_then(Value::as_array)
-            .ok_or_else(|| anyhow::anyhow!("Daemon session-messages reply carried no rows."))?;
-        let total = data
-            .get("total")
-            .and_then(Value::as_u64)
-            .unwrap_or(rows.len() as u64);
-        let row_count = rows.len();
-        if row_count > 0 {
-            pages.push(rows.clone());
-        }
-        start += row_count as i64;
-        if row_count == 0 || start as u64 >= total {
-            break;
-        }
-    }
-    Ok(SessionDetail::from_pages(&request.session_id, &pages))
 }
 
 /// Read the session's model and thinking level and hand them to the UI.
@@ -500,9 +419,6 @@ async fn pump(
                 }
                 Some(Outgoing::ListSessions(request)) => {
                     spawn_session_tree_refresh(&client, &ui, request);
-                }
-                Some(Outgoing::SessionDetail(request)) => {
-                    spawn_session_detail(&client, &ui, request);
                 }
                 Some(Outgoing::OpenSession(target)) => {
                     if target == scope.session {

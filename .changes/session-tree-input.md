@@ -1,0 +1,1 @@
+- Session tree shows only sessions; Enter and click open the selected session.

@@ -1,10 +1,10 @@
 //! Session-view frame budgets with realistic daemon data, headless.
 //!
-//! Injects a large session tree (`list(all = true)` shape) and a long tool-call
-//! detail through the same `UiUpdate` path the wiring pump uses, then times
-//! facet switches, tree frames, detail navigation, and chat streaming events
-//! while the tree facet is open. Requires the session-tree UiUpdate API, so it
-//! only runs at commits that have it (968c195a0 and later).
+//! Injects a large session tree (`list(all = true)` shape) through the same
+//! `UiUpdate` path the wiring pump uses, then times facet switches, tree
+//! frames, selection navigation, and chat streaming events while the tree
+//! facet is open. Requires the session-tree UiUpdate API, so it only runs at
+//! commits that have it (968c195a0 and later).
 #![cfg(debug_assertions)]
 
 mod timing;
@@ -15,9 +15,6 @@ use std::time::Duration;
 
 use gpui::TestAppContext;
 use pa_merida::app_state::{AppState, MessageSink, TranscriptRow, UiUpdate};
-use pa_merida::session_detail::{
-    SessionDetail, SessionToolCall, SessionToolKind, SessionToolResult,
-};
 use pa_merida::session_tree_model::SessionTreeModel;
 use serde_json::{Value, json};
 use timing::{
@@ -26,16 +23,15 @@ use timing::{
 };
 
 /// One user action paints within this budget. Calibrated on the virtualized
-/// session tree + detail (debug, headless NoopTextSystem): the unfixed side pane
-/// took ~2.3 s per frame at daemon scale; the fix renders only visible rows and
-/// paints in ~60-105 ms here, so 150 ms separates fixed from regressed with
-/// headroom. See tmp/facet-switch-slow.md for the before/after numbers.
+/// session tree (debug, headless NoopTextSystem): the unfixed tree took ~2.3 s
+/// per frame at daemon scale; the fix renders only visible rows and paints in
+/// ~60-105 ms here, so 150 ms separates fixed from regressed with headroom.
+/// See tmp/facet-switch-slow.md for the before/after numbers.
 const FRAME_BUDGET: Duration = Duration::from_millis(150);
 
 const TRANSCRIPT_ROWS: usize = 2000;
 const ROOT_SESSIONS: usize = 150;
 const SUBTASKS_PER_ROOT: usize = 3;
-const DETAIL_CALLS: usize = 200;
 
 /// Records every outgoing request so tests can count what a switch queues.
 #[derive(Clone, Default)]
@@ -47,12 +43,6 @@ impl MessageSink for CountingSink {
     }
     fn request_sessions(&mut self, _request: pa_merida::session_tree_model::SessionListRequest) {
         self.0.borrow_mut().push("request_sessions");
-    }
-    fn request_session_detail(
-        &mut self,
-        _request: pa_merida::session_detail::SessionDetailRequest,
-    ) {
-        self.0.borrow_mut().push("request_session_detail");
     }
     fn open_session(&mut self, _active_session_id: &str) {
         self.0.borrow_mut().push("open_session");
@@ -84,25 +74,6 @@ fn list_reply() -> Value {
     json!({ "sessions": sessions })
 }
 
-fn detail_calls() -> Vec<SessionToolCall> {
-    let output = "line of tool output that stays in the pane. ".repeat(34);
-    (0..DETAIL_CALLS)
-        .map(|index| SessionToolCall {
-            id: format!("call-{index:04}"),
-            kind: if index % 2 == 0 {
-                SessionToolKind::Bash
-            } else {
-                SessionToolKind::Python
-            },
-            command: format!("cargo test -p pa-merida --test run_{index} -- --exact"),
-            result: Some(SessionToolResult {
-                text: output.clone(),
-                is_error: false,
-            }),
-        })
-        .collect()
-}
-
 /// Push a tree refresh reply into state, exactly as the wiring task would.
 fn inject_tree(app: &HeadlessApp, cx: &mut gpui::VisualTestContext) {
     let request = app
@@ -115,30 +86,6 @@ fn inject_tree(app: &HeadlessApp, cx: &mut gpui::VisualTestContext) {
     cx.run_until_parked();
 }
 
-/// Push a detail reply for the current selection, as a fast daemon would.
-fn inject_detail(app: &HeadlessApp, cx: &mut gpui::VisualTestContext) {
-    let request = app
-        .state
-        .update(cx, |state, _| state.session_tree_detail_request())
-        .expect("a selected session");
-    let detail = SessionDetail {
-        session_id: request.session_id.clone(),
-        calls: detail_calls(),
-        loading: false,
-        error: None,
-    };
-    app.state.update(cx, |state, cx| {
-        state.apply_update(
-            UiUpdate::SessionDetail {
-                request,
-                result: Ok(detail),
-            },
-            &mut || cx.notify(),
-        );
-    });
-    cx.run_until_parked();
-}
-
 fn open_loaded(
     cx: &mut TestAppContext,
 ) -> (HeadlessApp, CountingSink, &mut gpui::VisualTestContext) {
@@ -146,7 +93,6 @@ fn open_loaded(
     let (app, cx) = open_headless(cx, Box::new(sink.clone()));
     apply_rows(&app, cx, transcript_rows(TRANSCRIPT_ROWS));
     inject_tree(&app, cx);
-    inject_detail(&app, cx);
     timed_frame(cx); // warm up text system
     (app, sink, cx)
 }
@@ -209,14 +155,12 @@ fn chat_events_while_the_tree_is_open_paint_within_budget(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn detail_navigation_paints_within_budget(cx: &mut TestAppContext) {
+fn selection_navigation_paints_within_budget(cx: &mut TestAppContext) {
     let (app, _sink, cx) = open_loaded(cx);
     timed_keystroke(cx, &app, "ctrl-shift-right"); // into the tree
-    let mut samples = Samples::new("detail navigation");
+    let mut samples = Samples::new("selection navigation");
     for _ in 0..10 {
-        // Selection move shows the loading pane, then the reply repaints.
         samples.push(timed_keystroke(cx, &app, "down"));
-        inject_detail(&app, cx);
     }
     samples.assert_under(FRAME_BUDGET);
 }
