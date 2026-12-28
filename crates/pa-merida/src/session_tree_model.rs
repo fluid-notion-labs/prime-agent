@@ -263,6 +263,15 @@ impl SessionTreeModel {
     /// Flatten visible rows in tree order.
     #[must_use]
     pub fn rows(&self) -> Vec<FlatRow<'_>> {
+        // Index children and expanded ids once so the walk is O(nodes), not
+        // O(nodes x expanded) from rescanning every node for each parent.
+        let expanded: HashSet<&str> = self.expanded.iter().map(String::as_str).collect();
+        let mut children: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (index, node) in self.nodes.iter().enumerate() {
+            if let Some(parent_id) = node.parent_id.as_deref() {
+                children.entry(parent_id).or_default().push(index);
+            }
+        }
         let mut rows = Vec::new();
         let mut visited = HashSet::new();
         let mut stack: Vec<(usize, usize, Option<&SessionRef>)> = self
@@ -284,14 +293,8 @@ impl SessionTreeModel {
                 session,
                 depth,
             });
-            if self.expanded.iter().any(|id| id == &node.id) {
-                for (child_index, _) in self
-                    .nodes
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, child)| child.parent_id.as_deref() == Some(node.id.as_str()))
-                    .rev()
-                {
+            if expanded.contains(node.id.as_str()) {
+                for &child_index in children.get(node.id.as_str()).into_iter().flatten().rev() {
                     stack.push((child_index, depth + 1, session));
                 }
             }

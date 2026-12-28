@@ -1,0 +1,1 @@
+- Session tree and its tool-call side pane now render only the visible rows, so switching to the tree and browsing sessions stays responsive with hundreds of sessions and long call logs.
