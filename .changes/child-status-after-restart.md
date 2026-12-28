@@ -1,0 +1,1 @@
+- Fixed a subagent that settled `error` and was restarted from outside still reporting `error` in `rlm.list_subagents` and `rlm.collect`; it now reports `running`.

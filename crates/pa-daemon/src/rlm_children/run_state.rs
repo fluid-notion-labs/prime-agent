@@ -58,6 +58,9 @@ pub(super) enum RunEvent {
     CancelRefused,
     /// A delete killed the live run: its reason replaces any verdict.
     DeleteCancel,
+    /// The worker of a run that settled `error` reads busy again (an outside
+    /// restart): the run is running once more.
+    Resume,
     /// The settle funnel fired.
     Funnel,
 }
@@ -133,8 +136,15 @@ impl RunState {
             }
             (RunPhase::Verdict(verdict), RunEvent::Funnel) => (RunPhase::Settled(verdict), true),
             (
+                RunPhase::Verdict(RunVerdict::Error(_)) | RunPhase::Settled(RunVerdict::Error(_)),
+                RunEvent::Resume,
+            ) => (RunPhase::Running, true),
+            (
                 phase @ RunPhase::Running,
-                RunEvent::IdleRead { .. } | RunEvent::CancelRefused | RunEvent::Funnel,
+                RunEvent::IdleRead { .. }
+                | RunEvent::CancelRefused
+                | RunEvent::Resume
+                | RunEvent::Funnel,
             )
             | (
                 phase @ (RunPhase::Verdict(_) | RunPhase::Settled(_)),
@@ -142,6 +152,11 @@ impl RunState {
                 | RunEvent::Failed(_)
                 | RunEvent::Cancel { .. }
                 | RunEvent::CancelRefused,
+            )
+            | (
+                phase @ (RunPhase::Verdict(RunVerdict::Done | RunVerdict::Cancelled(_))
+                | RunPhase::Settled(RunVerdict::Done | RunVerdict::Cancelled(_))),
+                RunEvent::Resume,
             )
             | (phase @ RunPhase::Settled(_), RunEvent::Funnel) => (phase, false),
         };
