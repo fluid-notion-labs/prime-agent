@@ -215,7 +215,11 @@ ftree-gates:
 target-slots-test:
 	python3 scripts/merida/test_target_slot.py
 
-.PHONY: ftree ftree-check ftree-gates target-slots-test
+# Poll parsing of scripts/merida/mb-build-watch.sh.
+mb-build-watch-test:
+	python3 scripts/merida/test_mb_build_watch.py
+
+.PHONY: ftree ftree-check ftree-gates target-slots-test mb-build-watch-test
 
 .PHONY: check deny windows-cross actionlint glibc-gate release-dry-run continuous-dry-run audit-build package catalog-assets catalog-assets-fixture catalog-assets-gates fold-gates restamp-gates shard-gates perf
 
