@@ -12,8 +12,9 @@ use crate::demo_screen::{CloseDemo, DemoScreen};
 use crate::demos::{DemoId, TreeFile};
 use crate::devforge_panel::DevforgePanel;
 use crate::facet_indicator::{FacetIndicator, strip_visible};
+use crate::facet_trace;
 use crate::help_view::HelpView;
-use crate::keymap::{KeyTier, lookup};
+use crate::keymap::{Action, KeyTier, lookup};
 use crate::model_chooser_view::ModelChooserView;
 use crate::session_tree::SessionTreeView;
 use crate::settings_menu::SettingsMenu;
@@ -62,12 +63,16 @@ pub struct MeridaApp {
 }
 
 impl Render for MeridaApp {
-    fn render(&mut self, _window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+        let _trace = facet_trace::phase("app_render");
         let open = self.demo.as_ref().map(|d| d.read(cx).open());
         let demo_open = self.demo_open;
         self.demo_bar
             .update(cx, |bar, cx| bar.sync(demo_open, open, cx));
         let mode = self.state.read(cx).mode();
+        if facet_trace::rendered(mode) {
+            window.on_next_frame(|_, _| facet_trace::finish());
+        }
         let loading_hint = self.state.read(cx).loading_hint();
 
         let body = match (self.demo_open, self.demo.clone()) {
@@ -238,6 +243,16 @@ impl Render for MeridaApp {
                 let inner = lookup(m.control, m.alt, m.shift, &ev.keystroke.key)
                     .filter(|b| b.tier == KeyTier::InnerCircle);
                 if let Some(binding) = inner {
+                    if matches!(
+                        binding.action,
+                        Action::ToggleSessionTree
+                            | Action::ToggleSynopsis
+                            | Action::PrevFacet
+                            | Action::NextFacet
+                            | Action::ExitMode
+                    ) {
+                        facet_trace::begin(this.state.read(cx).mode());
+                    }
                     this.composer.update(cx, |composer, cx| {
                         composer.run_inner_circle(binding.action, cx)
                     });
@@ -359,7 +374,7 @@ impl MeridaApp {
         demo
     }
 
-    fn show_demo(&mut self, id: DemoId, window: &mut Window, cx: &mut gpui::Context<Self>) {
+    pub fn show_demo(&mut self, id: DemoId, window: &mut Window, cx: &mut gpui::Context<Self>) {
         if self.demo.is_none() {
             self.demo = Some(self.new_demo(None, window, cx));
         }

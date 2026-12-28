@@ -3,9 +3,10 @@
 //! wired yet. Read-only; up/down scroll the view.
 
 use gpui::prelude::*;
-use gpui::{div, px, rgb, Context, Entity, Render, Role, SharedString, Window};
+use gpui::{Context, Entity, Render, Role, SharedString, Window, div, px, rgb};
 
 use crate::app_state::AppState;
+use crate::facet_trace;
 
 // ── palette ──────────────────────────────────────────────────────────────────
 const BG: u32 = 0x10_10_14;
@@ -82,6 +83,7 @@ impl SynopsisView {
 
 impl Render for SynopsisView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _trace = facet_trace::phase("synopsis_render");
         let scroll = self.state.read(cx).synopsis_scroll();
 
         let mut list = div()

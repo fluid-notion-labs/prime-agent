@@ -3,10 +3,11 @@
 
 use gpui::prelude::*;
 use gpui::{
-    div, px, relative, rgb, AnyElement, Context, Entity, Render, Role, ScrollHandle, Window,
+    AnyElement, Context, Entity, Render, Role, ScrollHandle, Window, div, px, relative, rgb,
 };
 
 use crate::app_state::{AppState, TranscriptRow, ViewFilter};
+use crate::facet_trace;
 
 /// Palette: dark surfaces, muted labels, per-variant text tones.
 const BG: u32 = 0x10_10_14;
@@ -66,6 +67,7 @@ impl TranscriptView {
 
 impl Render for TranscriptView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _trace = facet_trace::phase("transcript_render");
         let st = self.state.read(cx);
         let filter = st.view_filter();
         let rows: Vec<TranscriptRow> = st
