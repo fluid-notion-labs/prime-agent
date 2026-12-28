@@ -1,5 +1,15 @@
 use super::*;
 
+fn model(id: &str, provider: &str) -> pa_types::ai::Model {
+    serde_json::from_value(serde_json::json!({
+        "id": id, "name": id, "api": "openai-completions", "provider": provider,
+        "baseUrl": "http://localhost", "reasoning": false, "input": ["text"],
+        "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+        "contextWindow": 1_048_576, "maxTokens": 32_000
+    }))
+    .unwrap()
+}
+
 #[test]
 fn default_percentage_preserves_the_current_threshold_and_strict_boundary() {
     let settings = CompactionSettings::default();
@@ -94,10 +104,16 @@ async fn saved_percentage_applies_to_existing_sessions_without_changing_manual_b
         agent_dir: agent_dir.clone(),
     });
     let mut settings = crate::settings::SettingsManager::create(dir.path(), &agent_dir);
-    assert_eq!(session.compaction_settings().threshold_percent, 95.0);
+    let session_model = model("claude-test", "anthropic");
+    assert_eq!(
+        session
+            .compaction_settings(&session_model)
+            .threshold_percent,
+        95.0
+    );
     settings.set_compaction_threshold_percent(80.5).unwrap();
     assert_eq!(
-        session.compaction_settings(),
+        session.compaction_settings(&session_model),
         CompactionSettings {
             threshold_percent: 80.5,
             reserve_tokens: 12_345,
@@ -110,8 +126,70 @@ async fn saved_percentage_applies_to_existing_sessions_without_changing_manual_b
         1_000_000,
         1_048_576,
         32_000,
-        &session.compaction_settings()
+        &session.compaction_settings(&session_model)
     ));
+}
+
+#[tokio::test]
+async fn saved_model_percentage_overrides_the_global_for_its_model_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let agent_dir = dir.path().join("agent");
+    let agent = std::sync::Arc::new(pa_agent::agent::Agent::new(
+        pa_agent::agent::AgentOptions::default(),
+    ));
+    let mut session = super::super::AgentSession::new(
+        agent,
+        crate::session::manager::SessionManager::in_memory(dir.path()),
+        Vec::new(),
+    )
+    .await
+    .unwrap();
+    session.set_compaction_settings(CompactionSettings::default());
+    session.set_auxiliary_model_context(super::super::auxiliary_model::AuxiliaryModelContext {
+        cwd: dir.path().to_path_buf(),
+        agent_dir: agent_dir.clone(),
+    });
+    let session_model = model("claude-test", "anthropic");
+    let other_model = model("gpt-test", "openai");
+    // Unset: the default holds for every model.
+    assert_eq!(
+        session.compaction_settings(&session_model),
+        CompactionSettings::default()
+    );
+    let mut settings = crate::settings::SettingsManager::create(dir.path(), &agent_dir);
+    settings.set_compaction_threshold_percent(80.5).unwrap();
+    // Global only: every model follows the global percentage.
+    assert_eq!(
+        session
+            .compaction_settings(&session_model)
+            .threshold_percent,
+        80.5
+    );
+    assert_eq!(
+        session.compaction_settings(&other_model).threshold_percent,
+        80.5
+    );
+    // A per-model entry (mixed-case key) wins for its model only.
+    std::fs::write(
+        agent_dir.join("settings.json"),
+        serde_json::json!({"compaction":{
+            "thresholdPercent": 80.5,
+            "modelThresholdPercent": {"Anthropic/Claude-Test": 60.5}
+        }})
+        .to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        session.compaction_settings(&session_model),
+        CompactionSettings {
+            threshold_percent: 60.5,
+            ..Default::default()
+        }
+    );
+    assert_eq!(
+        session.compaction_settings(&other_model).threshold_percent,
+        80.5
+    );
 }
 
 #[test]

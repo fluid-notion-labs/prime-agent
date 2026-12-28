@@ -207,9 +207,13 @@ impl AgentSession {
             .enabled
     }
 
-    /// The resolved compaction settings: the in-run continuation consult reads the threshold
-    /// headroom without owning the session (a compaction in flight owns it across its model turn).
-    pub fn compaction_settings(&self) -> compaction::CompactionSettings {
+    /// The resolved compaction settings for the serving model: the in-run
+    /// continuation consult reads the threshold headroom without owning the
+    /// session (a compaction in flight owns it across its model turn).
+    pub fn compaction_settings(
+        &self,
+        model: &pa_types::ai::Model,
+    ) -> compaction::CompactionSettings {
         let mut resolved = *self
             .compaction
             .read()
@@ -220,7 +224,7 @@ impl AgentSession {
         if let Some(context) = &self.auxiliary_model {
             resolved.threshold_percent =
                 crate::settings::SettingsManager::create(&context.cwd, &context.agent_dir)
-                    .get_compaction_threshold_percent();
+                    .get_compaction_threshold_percent_for_model(&model.provider, &model.id);
         }
         resolved
     }

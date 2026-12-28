@@ -103,6 +103,26 @@ fn deserialize_threshold_percent<'de, D: serde::Deserializer<'de>>(
         .filter(|percent| pa_types::compaction::is_valid_threshold_percent(*percent)))
 }
 
+fn deserialize_model_threshold_percent<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<std::collections::BTreeMap<String, f64>>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    let Some(entries) = value.as_object() else {
+        return Ok(None);
+    };
+    Ok(Some(
+        entries
+            .iter()
+            .filter_map(|(key, value)| {
+                value
+                    .as_f64()
+                    .filter(|percent| pa_types::compaction::is_valid_threshold_percent(*percent))
+                    .map(|percent| (key.clone(), percent))
+            })
+            .collect(),
+    ))
+}
+
 /// `number | "unlimited"` autonomous limit.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -118,6 +138,11 @@ pub struct CompactionSettings {
     /// Percentage ceiling for automatic compaction; invalid values behave as unset.
     #[serde(default, deserialize_with = "deserialize_threshold_percent")]
     pub threshold_percent: Option<f64>,
+    /// Per-model percentage ceilings keyed by `provider/model-id`
+    /// (case-insensitive); a valid entry wins over `thresholdPercent` for
+    /// that model only. Non-object values and invalid entries behave as unset.
+    #[serde(default, deserialize_with = "deserialize_model_threshold_percent")]
+    pub model_threshold_percent: Option<std::collections::BTreeMap<String, f64>>,
     pub reserve_tokens: Option<u64>,
     pub keep_recent_tokens: Option<u64>,
     pub agent_callable: Option<bool>,

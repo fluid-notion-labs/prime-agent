@@ -776,6 +776,21 @@ const AUTOCOMPACT_THRESHOLD_CHANGED: EventRule = EventRule {
     )],
 };
 
+/// Adoption of a per-model compaction percentage override applied to a
+/// session; the percentage only, never the model identity.
+const AUTOCOMPACT_MODEL_THRESHOLD_APPLIED: EventRule = EventRule {
+    name: "autocompact model threshold applied",
+    since: 2,
+    properties: &[(
+        "threshold_percent",
+        required(PropKind::Number {
+            max: 100,
+            integer: false,
+            nullable: false,
+        }),
+    )],
+};
+
 /// Adoption of the merida bevy graph demo; only the sample's node count.
 const MERIDA_GRAPH_3D_DEMO_OPENED: EventRule = EventRule {
     name: "merida graph 3d demo opened",
@@ -1287,6 +1302,7 @@ pub fn catalog() -> Vec<&'static EventRule> {
         &AGENT_SESSION_ENDED,
         &AGENT_COMMAND_USED,
         &AUTOCOMPACT_THRESHOLD_CHANGED,
+        &AUTOCOMPACT_MODEL_THRESHOLD_APPLIED,
         &MERIDA_GRAPH_3D_DEMO_OPENED,
         &MERIDA_GRAPH_3D_SCENE_PICKER_USED,
         &ONBOARDING_STAGE,
