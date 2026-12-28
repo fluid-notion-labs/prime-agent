@@ -22,6 +22,7 @@ pub mod devforge_panel;
 mod diagram;
 pub mod editing;
 pub mod facet_indicator;
+pub mod facet_trace;
 pub mod graph_3d;
 #[cfg(feature = "bevy-3d")]
 pub mod graph_3d_view;
