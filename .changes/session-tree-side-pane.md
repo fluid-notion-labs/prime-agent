@@ -1,1 +1,1 @@
-- Added a default-open session detail side pane with read-only bash and Python commands and results.
+- Added a default-open session detail side pane with read-only bash and Python commands and results, plus Ctrl-Enter (Alt-Enter with the OS Ctrl/Alt swap) to open the selected session in Chat.

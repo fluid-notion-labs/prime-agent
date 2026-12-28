@@ -243,6 +243,9 @@ pub trait MessageSink {
     /// Fetch one selected session's completed tool calls without attaching.
     fn request_session_detail(&mut self, _request: SessionDetailRequest) {}
 
+    /// Attach to a session and open it in the main Chat facet.
+    fn open_session(&mut self, _active_session_id: &str) {}
+
     /// Switch the session to `provider`/`model_id`; success arrives as
     /// [`UiUpdate::Model`], a refusal as [`UiUpdate::Error`]. Sinks with no
     /// daemon behind them ignore it.
@@ -261,6 +264,7 @@ impl MessageSink for NoopSink {
 #[derive(Debug)]
 pub struct AppState {
     status: ConnectionStatus,
+    session_generation: u64,
     socket_path: String,
     build: BuildInfo,
     transcript: Vec<TranscriptRow>,
@@ -299,6 +303,7 @@ impl AppState {
     pub fn new(socket_path: impl Into<String>) -> Self {
         Self {
             status: ConnectionStatus::Disconnected,
+            session_generation: 0,
             socket_path: socket_path.into(),
             build: BuildInfo::dev(),
             transcript: Vec::new(),
@@ -338,6 +343,26 @@ impl AppState {
 
     pub fn set_status(&mut self, status: ConnectionStatus) {
         self.status = status;
+    }
+
+    fn set_open_session(&mut self, session: String, generation: u64) {
+        let session_changed = match &self.status {
+            ConnectionStatus::Connected {
+                session: current_session,
+            } => current_session != &session || self.session_generation != generation,
+            ConnectionStatus::Disconnected | ConnectionStatus::Connecting => true,
+        };
+        self.session_generation = generation;
+        self.set_status(ConnectionStatus::Connected { session });
+        self.mode = AppMode::Chat;
+        if session_changed {
+            self.transcript.clear();
+            self.tasks.clear();
+            self.model = None;
+            self.busy = false;
+            self.send_error = None;
+            self.transcript_scroll.set_offset(gpui::Point::default());
+        }
     }
 
     /// Build identity shown in the status bar.
@@ -792,8 +817,40 @@ impl AppState {
 
     pub fn apply_update(&mut self, update: UiUpdate, notify: &mut dyn FnMut()) {
         match update {
+            UiUpdate::Scoped {
+                session,
+                generation,
+                update,
+            } => {
+                let is_current = matches!(
+                    &self.status,
+                    ConnectionStatus::Connected {
+                        session: current_session,
+                    } if current_session == &session
+                ) && self.session_generation == generation;
+                if is_current {
+                    self.apply_update(*update, notify);
+                }
+            }
             UiUpdate::Status(status) => {
-                self.set_status(status);
+                match status {
+                    ConnectionStatus::Connected { session } => {
+                        self.set_open_session(session, 0);
+                    }
+                    ConnectionStatus::Disconnected => {
+                        self.set_status(ConnectionStatus::Disconnected);
+                    }
+                    ConnectionStatus::Connecting => {
+                        self.set_status(ConnectionStatus::Connecting);
+                    }
+                }
+                notify();
+            }
+            UiUpdate::SessionOpened {
+                session,
+                generation,
+            } => {
+                self.set_open_session(session, generation);
                 notify();
             }
             UiUpdate::Rows(rows) => {
@@ -909,7 +966,18 @@ impl AppState {
 /// One update from the wiring task into app state.
 #[derive(Debug, Clone)]
 pub enum UiUpdate {
+    /// A session-scoped update, accepted only for the current open generation.
+    Scoped {
+        session: String,
+        generation: u64,
+        update: Box<UiUpdate>,
+    },
     Status(ConnectionStatus),
+    /// A different session attached, or the current session was chosen again.
+    SessionOpened {
+        session: String,
+        generation: u64,
+    },
     Rows(Vec<TranscriptRow>),
     /// Fresh task snapshot from `get_rlm_children`.
     Tasks(Vec<TaskItem>),
@@ -944,6 +1012,16 @@ pub enum UiUpdate {
 mod tests {
     use super::*;
 
+    fn scoped_rows(session: &str, generation: u64, text: &str) -> UiUpdate {
+        UiUpdate::Scoped {
+            session: session.to_owned(),
+            generation,
+            update: Box::new(UiUpdate::Rows(vec![TranscriptRow::User {
+                text: text.to_owned(),
+            }])),
+        }
+    }
+
     #[test]
     fn status_transitions() {
         let mut state = AppState::new("sock");
@@ -956,9 +1034,55 @@ mod tests {
         assert_eq!(
             state.status(),
             &ConnectionStatus::Connected {
-                session: "sess-1".to_owned()
+                session: "sess-1".to_owned(),
             }
         );
+    }
+
+    #[test]
+    fn scoped_rows_follow_the_current_session_and_generation() {
+        let mut state = AppState::new("sock");
+        state.apply_update(
+            UiUpdate::Status(ConnectionStatus::Connected {
+                session: "a".to_owned(),
+            }),
+            &mut || {},
+        );
+        state.apply_update(UiUpdate::Ready, &mut || {});
+        state.toggle_session_tree();
+        state.apply_update(scoped_rows("a", 0, "old a"), &mut || {});
+        state.set_busy(true);
+
+        state.apply_update(
+            UiUpdate::SessionOpened {
+                session: "b".to_owned(),
+                generation: 1,
+            },
+            &mut || {},
+        );
+
+        assert_eq!(state.mode(), AppMode::Chat);
+        assert!(state.transcript().is_empty());
+        assert!(!state.is_busy());
+        state.apply_update(scoped_rows("a", 0, "stale a"), &mut || {});
+        assert!(state.transcript().is_empty());
+        state.apply_update(scoped_rows("b", 1, "current b"), &mut || {});
+        assert_eq!(
+            state.transcript(),
+            vec![TranscriptRow::User {
+                text: "current b".to_owned(),
+            }]
+        );
+
+        state.apply_update(
+            UiUpdate::SessionOpened {
+                session: "a".to_owned(),
+                generation: 2,
+            },
+            &mut || {},
+        );
+        state.apply_update(scoped_rows("a", 0, "ancient a"), &mut || {});
+        assert!(state.transcript().is_empty());
     }
 
     #[test]
@@ -1074,8 +1198,8 @@ mod tests {
         // Mash both toggles: second press back to Chat wins.
         state.toggle_tasklist(); // queue: Tasklist
         state.toggle_tasklist(); // queue: Tasklist (no-op toggle of same key)
-                                 // Actually toggles queue each time since it's always enqueue(Tasklist).
-                                 // Verify the queue holds exactly Tasklist.
+        // Actually toggles queue each time since it's always enqueue(Tasklist).
+        // Verify the queue holds exactly Tasklist.
         assert_eq!(state.early_queue.queued, Some(AppMode::Tasklist));
     }
 

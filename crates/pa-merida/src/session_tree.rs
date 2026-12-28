@@ -55,6 +55,7 @@ impl Render for SessionTreeView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let rows = self.state.read(cx).session_tree_rows();
         let selected = self.state.read(cx).session_tree_selected();
+        let row_count = rows.len();
 
         let mut list = div()
             .id("session-tree")
@@ -71,7 +72,9 @@ impl Render for SessionTreeView {
                 .py(px(8.0))
                 .bg(rgb(HEADER_BG))
                 .text_color(rgb(TEXT_DIM))
-                .child(format!("session tree ({} rows)", rows.len())),
+                .child(format!(
+                    "session tree ({row_count} rows) · ctrl-enter (app: alt-enter) opens"
+                )),
         );
 
         if rows.is_empty() {

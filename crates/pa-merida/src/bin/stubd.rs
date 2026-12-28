@@ -22,6 +22,8 @@
 //!   "sessions": [{"activeSessionId":"stub-sess-1", ...}],
 //!   "get_rlm_children": {"children":[], "eventSequence":0},
 //!   "session_messages": {"stub-sess-1": [{"index":0, "id":"row-1", "message":{...}}]},
+//!   "attach_frames": {"stub-sess-1": [{"type":"session_snapshot_chunk", ...}]},
+//!   "attach_ids": {"saved-alias": "canonical-active-id"},
 //!   "prompt_replies": [{"success":true|false, "error":"..."}],
 //!   "events": [
 //!     {"trigger":"after_attach"|"after_prompt", "delay_ms":100,
@@ -44,6 +46,10 @@ struct Script {
     get_rlm_children: Value,
     #[serde(default)]
     session_messages: std::collections::HashMap<String, Vec<Value>>,
+    #[serde(default)]
+    attach_frames: std::collections::HashMap<String, Vec<Value>>,
+    #[serde(default)]
+    attach_ids: std::collections::HashMap<String, String>,
     #[serde(default)]
     prompt_replies: Vec<PromptReply>,
     /// Answer to `get_available_models`: the `models` array.
@@ -203,13 +209,24 @@ async fn main() -> anyhow::Result<()> {
                 "success": true,
                 "data": list_data
             }),
-            "attach" => json!({
-                "type": "response",
-                "id": id,
-                "command": "attach",
-                "success": true,
-                "data": {}
-            }),
+            "attach" => {
+                let requested_id = envelope
+                    .pointer("/command/activeSessionId")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let active_id = script
+                    .attach_ids
+                    .get(requested_id)
+                    .map(String::as_str)
+                    .unwrap_or(requested_id);
+                json!({
+                    "type": "response",
+                    "id": id,
+                    "command": "attach",
+                    "success": true,
+                    "data": { "activeSessionId": active_id }
+                })
+            }
             "get_session_messages" => {
                 let session_id = envelope
                     .pointer("/command/activeSessionId")
@@ -323,6 +340,21 @@ async fn main() -> anyhow::Result<()> {
 
         send_frame(&mut writer, &reply).await?;
         logger.write(json!({"direction":"sent","frame":reply})).await;
+
+        if command_type == "attach" {
+            let session_id = envelope
+                .pointer("/command/activeSessionId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if let Some(frames) = script.attach_frames.get(session_id) {
+                for frame in frames {
+                    send_frame(&mut writer, frame).await?;
+                    logger
+                        .write(json!({"direction":"sent","frame":frame}))
+                        .await;
+                }
+            }
+        }
 
         // After attach: play attach-triggered events.
         if command_type == "attach" && !attach_events.is_empty() {

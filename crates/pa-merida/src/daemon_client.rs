@@ -305,21 +305,54 @@ impl DaemonClient {
         }
     }
 
-    /// Attach to a session by id.
-    pub async fn attach(&self, active_session_id: &str) -> Result<DaemonResponse> {
-        self.request(DaemonCommand::Attach {
-            id: None,
-            active_session_id: active_session_id.to_owned(),
-            client_id: None,
-            capabilities: None,
-            resume_cursor: None,
-            telemetry_disabled: None,
-            recovery_config: None,
-            env: None,
-            launch_env: None,
-            rest: Map::new(),
-        })
+    /// Attach to a session by id. Returns the worker's canonical active id,
+    /// which can differ from a saved-session alias.
+    ///
+    /// # Errors
+    ///
+    /// Transport failure, timeout, or a daemon refusal.
+    pub async fn attach(&self, active_session_id: &str) -> Result<String> {
+        let data = self
+            .session_command_data(
+                DaemonCommand::Attach {
+                    id: None,
+                    active_session_id: active_session_id.to_owned(),
+                    client_id: None,
+                    capabilities: None,
+                    resume_cursor: None,
+                    telemetry_disabled: None,
+                    recovery_config: None,
+                    env: None,
+                    launch_env: None,
+                    rest: Map::new(),
+                },
+                "attach",
+            )
+            .await?;
+        Ok(data
+            .get("activeSessionId")
+            .and_then(Value::as_str)
+            .filter(|session| !session.is_empty())
+            .unwrap_or(active_session_id)
+            .to_owned())
+    }
+
+    /// Detach from a session without closing the daemon connection.
+    ///
+    /// # Errors
+    ///
+    /// Transport failure, timeout, or a daemon refusal.
+    pub async fn detach(&self, active_session_id: &str) -> Result<()> {
+        self.session_command_data(
+            DaemonCommand::Detach {
+                id: None,
+                active_session_id: Some(active_session_id.to_owned()),
+                rest: Map::new(),
+            },
+            "detach",
+        )
         .await
+        .map(|_| ())
     }
 
     /// List live sessions.

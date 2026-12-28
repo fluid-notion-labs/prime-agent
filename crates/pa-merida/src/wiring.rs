@@ -26,6 +26,22 @@ const CONNECT_ATTEMPTS: u32 = 3;
 const CONNECT_BACKOFF_MS: u64 = 1_000;
 const SESSION_MESSAGE_PAGE_SIZE: u64 = 500;
 
+#[derive(Clone)]
+struct SessionScope {
+    session: String,
+    generation: u64,
+}
+
+impl SessionScope {
+    fn send(&self, ui: &UnboundedSender<UiUpdate>, update: UiUpdate) {
+        let _ = ui.send(UiUpdate::Scoped {
+            session: self.session.clone(),
+            generation: self.generation,
+            update: Box::new(update),
+        });
+    }
+}
+
 /// One request from the UI to the wiring task.
 #[derive(Debug, PartialEq, Eq)]
 enum Outgoing {
@@ -33,6 +49,7 @@ enum Outgoing {
     ListModels,
     ListSessions(SessionListRequest),
     SessionDetail(SessionDetailRequest),
+    OpenSession(String),
     SetModel { provider: String, model_id: String },
 }
 
@@ -56,6 +73,12 @@ impl MessageSink for DaemonSink {
 
     fn request_session_detail(&mut self, request: SessionDetailRequest) {
         let _ = self.outbox.send(Outgoing::SessionDetail(request));
+    }
+
+    fn open_session(&mut self, active_session_id: &str) {
+        let _ = self
+            .outbox
+            .send(Outgoing::OpenSession(active_session_id.to_owned()));
     }
 
     fn select_model(&mut self, provider: &str, model_id: &str) {
@@ -107,12 +130,16 @@ async fn run(
             tokio::time::sleep(Duration::from_millis(ms)).await;
         }
     }
+    let scope = SessionScope {
+        session,
+        generation: 0,
+    };
     let _ = ui.send(UiUpdate::Status(ConnectionStatus::Connected {
-        session: session.clone(),
+        session: scope.session.clone(),
     }));
-    spawn_startup_model(&client, &session, &ui);
-    spawn_list_models(&client, &session, &ui);
-    pump(client, events, session, ui, outbox, devforge).await;
+    spawn_startup_model(&client, scope.clone(), &ui);
+    spawn_list_models(&client, scope.clone(), &ui);
+    pump(client, events, scope, ui, outbox, devforge).await;
 }
 
 /// Split `provider/model-id` at the first `/` (model ids may hold more).
@@ -125,43 +152,47 @@ fn parse_model_spec(spec: &str) -> Option<(&str, &str)> {
 /// attach, off the pump so a slow daemon never delays the first events. The
 /// daemon saves the pick as its default model. A refusal (unknown model, no
 /// credential) is shown as an error and the session keeps its model.
-fn spawn_startup_model(client: &DaemonClient, session: &str, ui: &UnboundedSender<UiUpdate>) {
+fn spawn_startup_model(client: &DaemonClient, scope: SessionScope, ui: &UnboundedSender<UiUpdate>) {
     let client = client.clone();
-    let session = session.to_owned();
     let ui = ui.clone();
     tokio::spawn(async move {
         if let Ok(spec) = std::env::var("PA_MERIDA_MODEL") {
             match parse_model_spec(&spec) {
                 None => {
-                    let _ = ui.send(UiUpdate::Error(format!(
-                        "PA_MERIDA_MODEL must be provider/model-id, got {spec:?}"
-                    )));
+                    scope.send(
+                        &ui,
+                        UiUpdate::Error(format!(
+                            "PA_MERIDA_MODEL must be provider/model-id, got {spec:?}"
+                        )),
+                    );
                 }
                 Some((provider, model_id)) => {
-                    if let Err(error) = client.set_model(&session, provider, model_id).await {
+                    if let Err(error) = client.set_model(&scope.session, provider, model_id).await {
                         eprintln!("pa-merida: PA_MERIDA_MODEL {spec}: {error:#}");
-                        let _ = ui.send(UiUpdate::Error(format!("Model not changed: {error}")));
+                        scope.send(&ui, UiUpdate::Error(format!("Model not changed: {error}")));
                     }
                 }
             }
         }
-        report_model(&client, &session, &ui).await;
+        report_model(&client, &scope, &ui).await;
     });
 }
 
 /// Fetch the available models off the pump and hand them to the chooser.
-fn spawn_list_models(client: &DaemonClient, session: &str, ui: &UnboundedSender<UiUpdate>) {
+fn spawn_list_models(client: &DaemonClient, scope: SessionScope, ui: &UnboundedSender<UiUpdate>) {
     let client = client.clone();
-    let session = session.to_owned();
     let ui = ui.clone();
     tokio::spawn(async move {
-        match client.get_available_models(&session).await {
+        match client.get_available_models(&scope.session).await {
             Ok(data) => {
-                let _ = ui.send(UiUpdate::Models(ModelEntry::from_reply(&data)));
+                scope.send(&ui, UiUpdate::Models(ModelEntry::from_reply(&data)));
             }
             Err(error) => {
                 eprintln!("pa-merida: get_available_models: {error:#}");
-                let _ = ui.send(UiUpdate::Error(format!("Could not list models: {error}")));
+                scope.send(
+                    &ui,
+                    UiUpdate::Error(format!("Could not list models: {error}")),
+                );
             }
         }
     });
@@ -267,11 +298,11 @@ async fn fetch_session_detail(
 }
 
 /// Read the session's model and thinking level and hand them to the UI.
-async fn report_model(client: &DaemonClient, session: &str, ui: &UnboundedSender<UiUpdate>) {
-    match client.get_state(session).await {
+async fn report_model(client: &DaemonClient, scope: &SessionScope, ui: &UnboundedSender<UiUpdate>) {
+    match client.get_state(&scope.session).await {
         Ok(data) => {
             if let Some(model) = CurrentModel::from_state(&data) {
-                let _ = ui.send(UiUpdate::Model(model));
+                scope.send(&ui, UiUpdate::Model(model));
             }
         }
         Err(error) => eprintln!("pa-merida: get_state: {error:#}"),
@@ -328,11 +359,16 @@ async fn discover_session(
             }
         }
     };
-    if let Err(error) = client.attach(&session).await {
-        eprintln!("pa-merida: attach {session}: {error:#}");
-        let _ = ui.send(UiUpdate::Error(format!("Could not attach to {session}: {error}")));
-        return None;
-    }
+    let session = match client.attach(&session).await {
+        Ok(session) => session,
+        Err(error) => {
+            eprintln!("pa-merida: attach {session}: {error:#}");
+            let _ = ui.send(UiUpdate::Error(format!(
+                "Could not attach to {session}: {error}"
+            )));
+            return None;
+        }
+    };
     Some((client, events, session))
 }
 
@@ -350,51 +386,54 @@ fn session_id_from_list(data: &Value, preferred: Option<&str>) -> Option<String>
     Some(preferred.unwrap_or(first).to_owned())
 }
 
-/// Pump daemon events into transcript updates and composer sends into
-/// `send_prompt` requests, until the connection dies or the UI goes away.
-async fn pump(
-    client: DaemonClient,
-    mut events: UnboundedReceiver<DaemonEvent>,
-    session: String,
-    ui: UnboundedSender<UiUpdate>,
-    mut outbox: UnboundedReceiver<Outgoing>,
-    mut devforge: DevforgeSeam,
-) {
-    let mut model = TranscriptModel::default();
-    // Initial tasks fetch: get the subagent children for the tasklist view.
+/// Load the subagent children for the tasklist view.
+async fn session_tasks(client: &DaemonClient, session: &str) -> Vec<TaskItem> {
     // cfg(debug_assertions): PA_MERIDA_TASK_FIXTURE overrides with a fixture JSON file.
-    {
-        #[cfg(debug_assertions)]
-        let tasks = if let Ok(fixture_path) = std::env::var("PA_MERIDA_TASK_FIXTURE") {
-            match std::fs::read_to_string(&fixture_path)
-                .map_err(|e| anyhow::anyhow!("{e}"))
-                .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).map_err(Into::into))
-            {
-                Ok(data) => TaskItem::from_children_response(&data),
-                Err(e) => {
-                    eprintln!("pa-merida: PA_MERIDA_TASK_FIXTURE read failed: {e:#}");
-                    Vec::new()
-                }
+    #[cfg(debug_assertions)]
+    let tasks = if let Ok(fixture_path) = std::env::var("PA_MERIDA_TASK_FIXTURE") {
+        match std::fs::read_to_string(&fixture_path)
+            .map_err(|e| anyhow::anyhow!("{e}"))
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).map_err(Into::into))
+        {
+            Ok(data) => TaskItem::from_children_response(&data),
+            Err(e) => {
+                eprintln!("pa-merida: PA_MERIDA_TASK_FIXTURE read failed: {e:#}");
+                Vec::new()
             }
-        } else {
-            match client.get_rlm_children(&session).await {
-                Ok(data) => TaskItem::from_children_response(&data),
-                Err(e) => {
-                    eprintln!("pa-merida: get_rlm_children: {e:#}");
-                    Vec::new()
-                }
-            }
-        };
-        #[cfg(not(debug_assertions))]
-        let tasks = match client.get_rlm_children(&session).await {
+        }
+    } else {
+        match client.get_rlm_children(session).await {
             Ok(data) => TaskItem::from_children_response(&data),
             Err(e) => {
                 eprintln!("pa-merida: get_rlm_children: {e:#}");
                 Vec::new()
             }
-        };
-        let _ = ui.send(UiUpdate::Tasks(tasks));
-    }
+        }
+    };
+    #[cfg(not(debug_assertions))]
+    let tasks = match client.get_rlm_children(session).await {
+        Ok(data) => TaskItem::from_children_response(&data),
+        Err(e) => {
+            eprintln!("pa-merida: get_rlm_children: {e:#}");
+            Vec::new()
+        }
+    };
+    tasks
+}
+
+/// Pump daemon events into transcript updates and composer sends into
+/// `send_prompt` requests, until the connection dies or the UI goes away.
+async fn pump(
+    client: DaemonClient,
+    mut events: UnboundedReceiver<DaemonEvent>,
+    mut scope: SessionScope,
+    ui: UnboundedSender<UiUpdate>,
+    mut outbox: UnboundedReceiver<Outgoing>,
+    mut devforge: DevforgeSeam,
+) {
+    let mut model = TranscriptModel::default();
+    let tasks = session_tasks(&client, &scope.session).await;
+    scope.send(&ui, UiUpdate::Tasks(tasks));
     // Signal that the initial data is loaded (drains any queued early-input mode).
     let _ = ui.send(UiUpdate::Ready);
     // Directives already steered from a given assistant message id: a
@@ -409,6 +448,16 @@ async fn pump(
                     return;
                 }
                 Some(event) => {
+                    let event_session = match &event {
+                        DaemonEvent::SessionEvent { active_session_id, .. }
+                        | DaemonEvent::SnapshotChunk { active_session_id, .. } => {
+                            Some(active_session_id)
+                        }
+                        DaemonEvent::DaemonClosing { .. } | DaemonEvent::Other(_) => None,
+                    };
+                    if event_session.is_some_and(|session| session != &scope.session) {
+                        continue;
+                    }
                     if let DaemonEvent::SessionEvent { event, .. } = &event {
                         if let Some((id, text)) = assistant_text(event) {
                             if let Some(cmd) = parse_directive(&text) {
@@ -419,21 +468,27 @@ async fn pump(
                         }
                     }
                     for update in wire_update(&mut model, &event) {
-                        let _ = ui.send(update);
+                        scope.send(&ui, update);
                     }
                 }
             },
             notice = devforge.notices.recv() => {
                 if let Some(notice) = notice {
                     let sender = client.clone();
-                    let session = session.clone();
+                    let scope = scope.clone();
                     let ui = ui.clone();
                     tokio::spawn(async move {
-                        if let Err(error) =
-                            sender.send_prompt(&session, &format!("[devforge] {notice}"), true, PromptMode::Chat).await
+                        if let Err(error) = sender
+                            .send_prompt(
+                                &scope.session,
+                                &format!("[devforge] {notice}"),
+                                true,
+                                PromptMode::Chat,
+                            )
+                            .await
                         {
                             eprintln!("pa-merida: devforge notice send failed: {error:#}");
-                            let _ = ui.send(UiUpdate::Error(format!("send failed: {error:#}")));
+                            scope.send(&ui, UiUpdate::Error(format!("send failed: {error:#}")));
                         }
                     });
                 }
@@ -441,7 +496,7 @@ async fn pump(
             request = outbox.recv() => match request {
                 None => return,
                 Some(Outgoing::ListModels) => {
-                    spawn_list_models(&client, &session, &ui);
+                    spawn_list_models(&client, scope.clone(), &ui);
                 }
                 Some(Outgoing::ListSessions(request)) => {
                     spawn_session_tree_refresh(&client, &ui, request);
@@ -449,25 +504,88 @@ async fn pump(
                 Some(Outgoing::SessionDetail(request)) => {
                     spawn_session_detail(&client, &ui, request);
                 }
+                Some(Outgoing::OpenSession(target)) => {
+                    if target == scope.session {
+                        let _ = ui.send(UiUpdate::SessionOpened {
+                            session: scope.session.clone(),
+                            generation: scope.generation,
+                        });
+                        continue;
+                    }
+                    let attached_session = match client.attach(&target).await {
+                        Ok(session) => session,
+                        Err(error) => {
+                            eprintln!("pa-merida: attach {target}: {error:#}");
+                            scope.send(
+                                &ui,
+                                UiUpdate::Error(format!("Could not attach to {target}: {error}")),
+                            );
+                            continue;
+                        }
+                    };
+                    if attached_session == scope.session {
+                        let _ = ui.send(UiUpdate::SessionOpened {
+                            session: scope.session.clone(),
+                            generation: scope.generation,
+                        });
+                        continue;
+                    }
+                    let previous_session = scope.session.clone();
+                    scope = SessionScope {
+                        session: attached_session,
+                        generation: scope.generation + 1,
+                    };
+                    model = TranscriptModel::default();
+                    steered.clear();
+                    let _ = ui.send(UiUpdate::SessionOpened {
+                        session: scope.session.clone(),
+                        generation: scope.generation,
+                    });
+                    if let Err(error) = client.detach(&previous_session).await {
+                        eprintln!("pa-merida: detach {previous_session}: {error:#}");
+                        scope.send(
+                            &ui,
+                            UiUpdate::Error(format!(
+                                "Could not detach from {previous_session}: {error}"
+                            )),
+                        );
+                    }
+                    let task_client = client.clone();
+                    let task_scope = scope.clone();
+                    let task_ui = ui.clone();
+                    tokio::spawn(async move {
+                        let tasks = session_tasks(&task_client, &task_scope.session).await;
+                        task_scope.send(&task_ui, UiUpdate::Tasks(tasks));
+                    });
+                    let model_client = client.clone();
+                    let model_scope = scope.clone();
+                    let model_ui = ui.clone();
+                    tokio::spawn(async move {
+                        report_model(&model_client, &model_scope, &model_ui).await;
+                    });
+                }
                 Some(Outgoing::SetModel { provider, model_id }) => {
                     let client = client.clone();
-                    let session = session.clone();
+                    let scope = scope.clone();
                     let ui = ui.clone();
                     tokio::spawn(async move {
-                        match client.set_model(&session, &provider, &model_id).await {
-                            Ok(()) => report_model(&client, &session, &ui).await,
+                        match client.set_model(&scope.session, &provider, &model_id).await {
+                            Ok(()) => report_model(&client, &scope, &ui).await,
                             Err(error) => {
                                 eprintln!("pa-merida: set_model {provider}/{model_id}: {error:#}");
-                                let _ = ui.send(UiUpdate::Error(format!("Model not changed: {error}")));
+                                scope.send(
+                                    &ui,
+                                    UiUpdate::Error(format!("Model not changed: {error}")),
+                                );
                             }
                         }
                     });
                 }
                 Some(Outgoing::Prompt(text)) => {
-                    debug!(session = %session, chars = text.len(), "composer send");
-                    let _ = ui.send(UiUpdate::Busy(true));
+                    debug!(session = %scope.session, chars = text.len(), "composer send");
+                    scope.send(&ui, UiUpdate::Busy(true));
                     let sender = client.clone();
-                    let session = session.clone();
+                    let scope = scope.clone();
                     let ui = ui.clone();
                     #[cfg(debug_assertions)]
                     let queue_if_busy =
@@ -475,9 +593,12 @@ async fn pump(
                     #[cfg(not(debug_assertions))]
                     let queue_if_busy = true;
                     tokio::spawn(async move {
-                        if let Err(error) = sender.send_prompt(&session, &text, queue_if_busy, PromptMode::Chat).await {
+                        if let Err(error) = sender
+                            .send_prompt(&scope.session, &text, queue_if_busy, PromptMode::Chat)
+                            .await
+                        {
                             eprintln!("pa-merida: send failed: {error:#}");
-                            let _ = ui.send(UiUpdate::Error("Message could not be sent".to_owned()));
+                            scope.send(&ui, UiUpdate::Error("Message could not be sent".to_owned()));
                         }
                     });
                 }
@@ -586,6 +707,13 @@ mod tests {
     use pa_types::daemon::{DAEMON_PROTOCOL_NAME, DAEMON_PROTOCOL_VERSION};
     use serde_json::json;
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    fn without_scope(update: UiUpdate) -> UiUpdate {
+        match update {
+            UiUpdate::Scoped { update, .. } => *update,
+            other => other,
+        }
+    }
 
     #[test]
     fn model_spec_splits_at_the_first_slash() {
@@ -730,7 +858,7 @@ mod tests {
         while let Ok(Some(update)) =
             tokio::time::timeout(Duration::from_secs(2), ui_rx.recv()).await
         {
-            if let UiUpdate::Status(status) = update {
+            if let UiUpdate::Status(status) = without_scope(update) {
                 let done = status == ConnectionStatus::Disconnected;
                 statuses.push(status);
                 if done {
@@ -743,7 +871,7 @@ mod tests {
             vec![
                 ConnectionStatus::Connecting,
                 ConnectionStatus::Connected {
-                    session: "created".to_owned()
+                    session: "created".to_owned(),
                 },
                 ConnectionStatus::Disconnected,
             ]
@@ -787,7 +915,9 @@ mod tests {
         let mut rows = Vec::new();
         let mut busy = Vec::new();
         loop {
-            let update = tokio::time::timeout(Duration::from_secs(2), ui_rx.recv()).await;
+            let update = tokio::time::timeout(Duration::from_secs(2), ui_rx.recv())
+                .await
+                .map(|update| update.map(without_scope));
             match update {
                 Ok(Some(UiUpdate::Status(status))) => {
                     let done = status == ConnectionStatus::Disconnected;
@@ -808,7 +938,7 @@ mod tests {
             vec![
                 ConnectionStatus::Connecting,
                 ConnectionStatus::Connected {
-                    session: "abc".to_owned()
+                    session: "abc".to_owned(),
                 },
                 ConnectionStatus::Disconnected,
             ],
@@ -839,7 +969,7 @@ mod tests {
 
         let mut statuses = Vec::new();
         while let Ok(update) = tokio::time::timeout(Duration::from_secs(5), ui_rx.recv()).await {
-            match update {
+            match update.map(without_scope) {
                 Some(UiUpdate::Status(status)) => statuses.push(status),
                 Some(UiUpdate::Tasks(_)) | Some(UiUpdate::Ready) => {}
                 _ => break,
@@ -883,6 +1013,11 @@ mod tests {
         );
         sink.request_models();
         assert_eq!(outbox_rx.recv().await, Some(Outgoing::ListModels));
+        sink.open_session("abc");
+        assert_eq!(
+            outbox_rx.recv().await,
+            Some(Outgoing::OpenSession("abc".to_owned()))
+        );
         sink.select_model("anthropic", "claude-sonnet-5-5");
         assert_eq!(
             outbox_rx.recv().await,

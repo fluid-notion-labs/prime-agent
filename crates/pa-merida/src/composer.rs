@@ -282,7 +282,7 @@ impl Composer {
                 cx.notify();
             }
             // ── session-tree key routing ─────────────────────────────────────────
-            // Up/down move, enter/right expand, left collapse, esc returns to chat.
+            // Up/down move, ctrl-enter opens, enter/right expands, left collapses.
             _ if self.state.read(cx).mode() == AppMode::SessionTree => match key {
                 "escape" if !modifiers.modified() => {
                     self.state.update(cx, |state, _| {
@@ -303,6 +303,18 @@ impl Composer {
                     });
                     self.request_session_detail(cx);
                     cx.notify();
+                }
+                "enter"
+                    if (ctrl || alt) && !shift && !modifiers.platform && !modifiers.function =>
+                {
+                    let session_id = self
+                        .state
+                        .read(cx)
+                        .session_tree_selected_session()
+                        .map(|session| session.active_session_id.clone());
+                    if let Some(session_id) = session_id {
+                        self.sink.open_session(&session_id);
+                    }
                 }
                 "enter" | "right" if !modifiers.modified() => {
                     self.state.update(cx, |state, _| {
