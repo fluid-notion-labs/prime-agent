@@ -18,13 +18,13 @@ use pa_merida::session_tree_model::SessionTreeModel;
 use serde_json::json;
 use timing::{HeadlessApp, Samples, apply_rows, open_headless, timed_frame, transcript_rows};
 
-/// Release numbers on mbpro (2000 rows, 600 sessions): leaving a facet for
-/// chat or closing the 3D demo takes 280-340 ms, every other switch under
-/// 10 ms. The budget is a tripwire about 2x above the slowest, not a target.
-/// Unoptimized builds run far slower (bevy start alone is seconds), so debug
-/// gets a flat multiplier.
+/// Release numbers on mbpro (2000 rows, 600 sessions): every switch, chat
+/// included, takes under 6 ms since the transcript is virtualized (it took
+/// 280-340 ms before). The budget is a tripwire above 2x the slowest, not a
+/// target. Unoptimized builds run far slower (bevy start alone is seconds),
+/// so debug gets a flat multiplier.
 const FRAME_BUDGET: Duration =
-    Duration::from_millis(if cfg!(debug_assertions) { 8000 } else { 650 });
+    Duration::from_millis(if cfg!(debug_assertions) { 8000 } else { 25 });
 const TRANSCRIPT_ROWS: usize = 2000;
 const SESSIONS: usize = 600;
 
@@ -144,4 +144,33 @@ fn the_3d_demo_opens_and_closes_within_budget(cx: &mut TestAppContext) {
     }
     first_open.report();
     later.assert_under(FRAME_BUDGET);
+}
+
+#[gpui::test]
+fn a_long_transcript_builds_only_the_visible_rows(cx: &mut TestAppContext) {
+    let (app, cx) = open_headless(cx, Box::new(QuietSink));
+    apply_rows(&app, cx, transcript_rows(TRANSCRIPT_ROWS));
+    timed_frame(cx);
+    cx.update(|window, _| window.force_a11y_active());
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let json = cx
+        .update(|window, _| window.debug_a11y_tree_json())
+        .expect("a11y tree after a drawn frame");
+    let tree: serde_json::Value = serde_json::from_str(&json).expect("tree json");
+    let rows = tree["nodes"]
+        .as_object()
+        .expect("nodes map")
+        .values()
+        .filter(|node| {
+            node["aria"]["role"] == "ListItem"
+                && node["aria"]["label"]
+                    .as_str()
+                    .is_some_and(|label| label.contains(" reply ") || label.contains(" output "))
+        })
+        .count();
+    assert!(
+        (1..TRANSCRIPT_ROWS / 10).contains(&rows),
+        "built {rows} of {TRANSCRIPT_ROWS} transcript rows"
+    );
 }

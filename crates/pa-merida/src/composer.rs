@@ -1,7 +1,6 @@
 //! Bottom message box: bash/zsh/VSCode-style draft editing (motions,
 //! kills, selection via the system clipboard) and the send seam.
 
-use gpui::ScrollHandle;
 use gpui::prelude::*;
 use gpui::{
     App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Font, KeyDownEvent, MouseButton,
@@ -402,8 +401,8 @@ impl Composer {
             "down" => self.draft.move_down(shift),
             "home" => {
                 if ctrl {
-                    let handle: ScrollHandle = self.state.read(cx).transcript_scroll().clone();
-                    handle.set_offset(gpui::Point::default());
+                    let list = self.state.read(cx).transcript_list().clone();
+                    list.scroll_to(gpui::ListOffset::default());
                     cx.notify();
                 } else {
                     self.draft.move_line_start(shift);
@@ -411,8 +410,8 @@ impl Composer {
             }
             "end" => {
                 if ctrl {
-                    let handle: ScrollHandle = self.state.read(cx).transcript_scroll().clone();
-                    handle.scroll_to_bottom();
+                    let list = self.state.read(cx).transcript_list().clone();
+                    list.scroll_to_end();
                     cx.notify();
                 } else {
                     self.draft.move_line_end(shift);
@@ -461,18 +460,13 @@ impl Composer {
             // PageUp/PageDown: scroll by ~1 screen height.
             // ctrl-Home/ctrl-End: jump to top/bottom.
             "pageup" if !alt => {
-                let handle: ScrollHandle = self.state.read(cx).transcript_scroll().clone();
-                let mut off = handle.offset();
-                off.y = (off.y + gpui::px(300.0)).min(gpui::px(0.0));
-                handle.set_offset(off);
+                let list = self.state.read(cx).transcript_list().clone();
+                list.scroll_by(gpui::px(-300.0));
                 cx.notify();
             }
             "pagedown" if !alt => {
-                let handle: ScrollHandle = self.state.read(cx).transcript_scroll().clone();
-                let max = handle.max_offset();
-                let mut off = handle.offset();
-                off.y = (off.y - gpui::px(300.0)).max(max.y);
-                handle.set_offset(off);
+                let list = self.state.read(cx).transcript_list().clone();
+                list.scroll_by(gpui::px(300.0));
                 cx.notify();
             }
             "escape" if !modifiers.modified() => {
