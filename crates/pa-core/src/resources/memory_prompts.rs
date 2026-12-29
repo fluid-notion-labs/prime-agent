@@ -1,5 +1,5 @@
 //! Memory-backed prompt slots: `system/*` memories stand in for a missing
-//! SYSTEM.md, `user/*` memories for a missing APPEND_SYSTEM.md. Memories
+//! SYSTEM.md, `user/*` memories for a missing `APPEND_SYSTEM.md`. Memories
 //! tagged `context` (in `metadata.tags`) load from anywhere. Files win per
 //! slot, so nothing changes until the user moves them away.
 

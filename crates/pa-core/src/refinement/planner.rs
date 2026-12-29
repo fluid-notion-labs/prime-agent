@@ -407,7 +407,7 @@ pub fn apply_refinement_proposal(
                 edit,
                 RefinementAction::Create,
                 RefinementKind::Memory,
-                id.clone(),
+                id,
             );
             row.error = validation_error;
             applied_edits.push(row);
@@ -418,7 +418,7 @@ pub fn apply_refinement_proposal(
                 edit,
                 edit.action.unwrap_or(RefinementAction::Create),
                 kind,
-                id.clone(),
+                id,
             );
             row.error = Some(error);
             applied_edits.push(row);
@@ -746,7 +746,10 @@ mod tests {
         let reply = "{\"summary\":\"line one\nline two\",\"edits\":[]}";
         let parsed = parse_proposal(reply).unwrap();
         assert_eq!(parsed.summary, "line one\nline two");
-        assert!(parsed.edits.is_empty());
+        assert_eq!(
+            parsed.edits,
+            [] as [crate::refinement::planner::RefinementEdit; 0]
+        );
 
         // The retry covers every string field, not only the summary.
         let with_edit = "{\"summary\":\"ok\",\"edits\":[{\"action\":\"create\",\"kind\":\"memory\",\"id\":\"m\",\"title\":\"T\",\"content\":\"first\nsecond\tthird\"}]}";

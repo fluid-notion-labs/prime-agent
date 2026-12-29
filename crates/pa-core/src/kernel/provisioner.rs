@@ -1436,7 +1436,10 @@ for line in sys.stdin:
             restored.restored.is_empty(),
             "missing snapshot must never send Request::Restore to Python: {restored:?}"
         );
-        assert!(restored.failed.is_empty());
+        assert_eq!(
+            restored.failed,
+            [] as [crate::kernel::state_snapshot::SnapshotSkip; 0]
+        );
         assert_eq!(restored.load_error, None);
         assert_eq!(
             restored.path,
