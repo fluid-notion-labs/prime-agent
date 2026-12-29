@@ -1,5 +1,8 @@
 //! The `pa-perf` CLI: `corpus`, `bench`, `run`, and `report`.
 
+// Each subcommand handler takes its parsed clap options by value and consumes them.
+#![allow(clippy::needless_pass_by_value)]
+
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};

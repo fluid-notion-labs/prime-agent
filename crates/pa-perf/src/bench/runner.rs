@@ -697,7 +697,7 @@ fn at_completion(ctx: &RunCtx, child: &mut PtyChild) -> anyhow::Result<Measured>
     Ok(Measured::single(Mark::since(child, started)))
 }
 
-/// From the resumed tail: PAGES PageUps, each timed to the first frame whose
+/// From the resumed tail: PAGES `PageUps`, each timed to the first frame whose
 /// topmost block ordinal is above the previous frame's.
 fn transcript_paging(ctx: &RunCtx, child: &mut PtyChild) -> anyhow::Result<Measured> {
     wait_ordinal_frame(ctx, child)?;
@@ -976,7 +976,7 @@ fn stats(samples: &[f64]) -> (f64, f64, f64) {
     let median = if sorted.len() % 2 == 1 {
         sorted[sorted.len() / 2]
     } else {
-        (sorted[sorted.len() / 2 - 1] + sorted[sorted.len() / 2]) / 2.0
+        f64::midpoint(sorted[sorted.len() / 2 - 1], sorted[sorted.len() / 2])
     };
     let p95_index = ((sorted.len() as f64 - 1.0) * 0.95).ceil() as usize;
     (
