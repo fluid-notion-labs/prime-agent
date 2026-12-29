@@ -349,7 +349,10 @@ async fn overflow_retry_succeeds_on_the_compacted_context() {
     .unwrap();
 
     assert_eq!(compaction_count(&engine).await, 1);
-    assert!(outcome_rows(&engine).await.is_empty());
+    assert_eq!(
+        outcome_rows(&engine).await,
+        [] as [pa_types::session::CustomMessageEntry; 0]
+    );
     let last = last_assistant(&engine).await.expect("a settled turn");
     let text = last
         .content
@@ -443,7 +446,10 @@ async fn stale_overflow_error_recovers_before_the_next_prompt_after_a_resume() {
     .await
     .unwrap();
     assert_eq!(compaction_count(&engine_a).await, 0);
-    assert!(outcome_rows(&engine_a).await.is_empty());
+    assert_eq!(
+        outcome_rows(&engine_a).await,
+        [] as [pa_types::session::CustomMessageEntry; 0]
+    );
 
     // Run two: a fresh boundary over the persisted session, compaction enabled;
     // the faux queue carries the summarizer then the recovered turn.
@@ -478,7 +484,10 @@ async fn stale_overflow_error_recovers_before_the_next_prompt_after_a_resume() {
         1,
         "the pre-turn arm compacted the stale overflow"
     );
-    assert!(outcome_rows(&engine_b).await.is_empty());
+    assert_eq!(
+        outcome_rows(&engine_b).await,
+        [] as [pa_types::session::CustomMessageEntry; 0]
+    );
     let stale = last_assistant(&engine_b).await;
     assert!(
         !matches!(
@@ -545,7 +554,10 @@ async fn autonomous_continuation_turns_cross_the_boundary_arms() {
     .await
     .unwrap();
     assert_eq!(compaction_count(&engine).await, 1);
-    assert!(outcome_rows(&engine).await.is_empty());
+    assert_eq!(
+        outcome_rows(&engine).await,
+        [] as [pa_types::session::CustomMessageEntry; 0]
+    );
     let last = last_assistant(&engine).await.expect("a settled turn");
     assert_eq!(last.stop_reason, pa_types::ai::StopReason::Stop);
     let text = last
@@ -605,8 +617,7 @@ async fn refine_rows(engine: &SessionEngine) -> Vec<pa_types::session::CustomMes
                     timestamp: base
                         .timestamp
                         .as_deref()
-                        .map(pa_core::session::timestamp_to_millis)
-                        .unwrap_or_default(),
+                        .map_or_default(pa_core::session::timestamp_to_millis),
                     rest: base.rest,
                 };
                 (row.custom_type == "refinement_outcome" || row.custom_type == "refinement_notice")
@@ -1159,7 +1170,10 @@ async fn pre_turn_threshold_arm_compacts_a_resumed_session_before_the_prompt() {
     .await
     .unwrap();
     assert_eq!(compaction_count(&engine_a).await, 0);
-    assert!(outcome_rows(&engine_a).await.is_empty());
+    assert_eq!(
+        outcome_rows(&engine_a).await,
+        [] as [pa_types::session::CustomMessageEntry; 0]
+    );
 
     // Run two: a fresh boundary over the persisted session — the pre-turn arm
     // compacts first.
@@ -1201,7 +1215,10 @@ async fn pre_turn_threshold_arm_compacts_a_resumed_session_before_the_prompt() {
     assert_eq!(events[1]["result"]["summary"], "the resumed summary");
     assert_eq!(events[1]["willRetry"], false);
     assert_eq!(compaction_count(&engine_b).await, 1);
-    assert!(outcome_rows(&engine_b).await.is_empty());
+    assert_eq!(
+        outcome_rows(&engine_b).await,
+        [] as [pa_types::session::CustomMessageEntry; 0]
+    );
     // The settled boundary stays quiet (the stale-usage guard holds).
     admit(
         &mut boundary,
@@ -1258,7 +1275,10 @@ async fn pre_turn_abort_arm_drops_pending_requests_and_continues() {
     assert!(!engine.turn_boundary.refine_pending().await);
     assert!(events.lock().unwrap().is_empty(), "no compaction events");
     assert_eq!(compaction_count(&engine).await, 0);
-    assert!(outcome_rows(&engine).await.is_empty());
+    assert_eq!(
+        outcome_rows(&engine).await,
+        [] as [pa_types::session::CustomMessageEntry; 0]
+    );
     admit(&mut boundary, &engine, &model, "next prompt".to_string())
         .await
         .unwrap();
@@ -1698,7 +1718,10 @@ async fn non_overflow_error_never_triggers_the_arm() {
         .await
         .unwrap();
     assert_eq!(compaction_count(&engine).await, 0);
-    assert!(outcome_rows(&engine).await.is_empty());
+    assert_eq!(
+        outcome_rows(&engine).await,
+        [] as [pa_types::session::CustomMessageEntry; 0]
+    );
     let last = last_assistant(&engine)
         .await
         .expect("the settled error turn");
@@ -1729,7 +1752,10 @@ async fn overflow_error_with_compaction_disabled_ends_without_recovery() {
         .await
         .unwrap();
     assert_eq!(compaction_count(&engine).await, 0);
-    assert!(outcome_rows(&engine).await.is_empty());
+    assert_eq!(
+        outcome_rows(&engine).await,
+        [] as [pa_types::session::CustomMessageEntry; 0]
+    );
     let last = last_assistant(&engine)
         .await
         .expect("the settled error turn");
