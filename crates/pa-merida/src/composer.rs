@@ -9,6 +9,7 @@ use gpui::{
 
 use crate::app_state::{AppMode, AppState, ConnectionStatus, MessageSink, TranscriptRow, UiUpdate};
 use crate::editing::{Draft, Span, SpanKind, line_spans};
+use crate::facet_trace;
 use crate::keymap::{Action, lookup};
 use crate::model_chooser::ChooserCommit;
 use crate::settings_menu::SettingsMenu;
@@ -119,6 +120,7 @@ impl Composer {
         let request = self
             .state
             .update(cx, |state, _| state.session_tree_refresh_request());
+        facet_trace::mark("tree_refresh_asked");
         self.sink.request_sessions(request);
     }
 
@@ -139,6 +141,7 @@ impl Composer {
             state.cycle_facet(direction);
             (state.mode(), state.ui_ready())
         });
+        facet_trace::mark("mode_set");
         if mode == AppMode::SessionTree || (!ui_ready && direction > 0) {
             self.refresh_session_tree(cx);
         }

@@ -6,19 +6,29 @@
 //! inside it. The binary installs no `tracing` subscriber, so the line goes to
 //! stderr directly. Off by default: every entry point is one atomic load and
 //! an early return. Only mode names and durations are recorded.
+//!
+//! Each line starts with `t=<unix ms>` so it can be merged with outside logs.
+//! [`mark`] adds named stages (state changed, tree refresh asked, tree
+//! applied, ...) with their offset from the key press. `PA_MERIDA_TRACE_FRAMES=1`
+//! also prints one `frame` line per root render and per frame end.
 
 use std::cell::RefCell;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::app_state::AppMode;
 
 /// Environment variable that turns the trace on.
 pub const TRACE_ENV: &str = "PA_MERIDA_TRACE_FACET";
 
+/// Environment variable that adds one line per root render and frame end.
+pub(crate) const TRACE_FRAMES_ENV: &str = "PA_MERIDA_TRACE_FRAMES";
+
 static FORCED: AtomicBool = AtomicBool::new(false);
 static FROM_ENV: OnceLock<bool> = OnceLock::new();
+static FRAMES_FROM_ENV: OnceLock<bool> = OnceLock::new();
+static FRAME_COUNT: AtomicU64 = AtomicU64::new(0);
 
 /// One finished facet switch.
 #[derive(Debug, Clone, PartialEq)]
@@ -29,6 +39,8 @@ pub struct SwitchReport {
     pub total: Duration,
     /// Time inside the named view renders, in call order.
     pub phases: Vec<(&'static str, Duration)>,
+    /// Stages reached, as offsets from the key press, in call order.
+    pub(crate) marks: Vec<(&'static str, Duration)>,
 }
 
 impl SwitchReport {
@@ -46,6 +58,7 @@ struct Switch {
     from: AppMode,
     to: Option<AppMode>,
     phases: Vec<(&'static str, Duration)>,
+    marks: Vec<(&'static str, Duration)>,
 }
 
 thread_local! {
@@ -58,6 +71,20 @@ thread_local! {
 pub fn enabled() -> bool {
     FORCED.load(Ordering::Relaxed)
         || *FROM_ENV.get_or_init(|| std::env::var(TRACE_ENV).is_ok_and(|value| value == "1"))
+}
+
+fn unix_ms() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |elapsed| elapsed.as_secs_f64() * 1000.0)
+}
+
+/// Print one line stamped with the wall clock; used by wiring code that runs
+/// off the UI thread.
+pub(crate) fn log(message: &str) {
+    if enabled() {
+        eprintln!("pa-merida t={:.1} {message}", unix_ms());
+    }
 }
 
 /// Turn the trace on without the environment variable (tests).
@@ -83,8 +110,49 @@ pub fn begin(from: AppMode) {
             from,
             to: None,
             phases: Vec::new(),
+            marks: Vec::new(),
         });
+        eprintln!("pa-merida t={:.1} facet-key from={from:?}", unix_ms());
     });
+}
+
+/// Record a named stage of the switch in flight; no-op when none is.
+pub(crate) fn mark(stage: &'static str) {
+    if !enabled() {
+        return;
+    }
+    ACTIVE.with(|active| {
+        if let Some(switch) = active.borrow_mut().as_mut() {
+            switch.marks.push((stage, switch.started.elapsed()));
+        }
+    });
+}
+
+/// Count and print one root render (`PA_MERIDA_TRACE_FRAMES=1`).
+pub(crate) fn frame_render(mode: AppMode) {
+    if frames_enabled() {
+        let frame = FRAME_COUNT.fetch_add(1, Ordering::Relaxed) + 1;
+        eprintln!(
+            "pa-merida t={:.1} frame-render n={frame} mode={mode:?}",
+            unix_ms()
+        );
+    }
+}
+
+/// Print the end of a frame that had a root render (`PA_MERIDA_TRACE_FRAMES=1`).
+pub(crate) fn frame_end() {
+    if frames_enabled() {
+        let frame = FRAME_COUNT.load(Ordering::Relaxed);
+        eprintln!("pa-merida t={:.1} frame-end n={frame}", unix_ms());
+    }
+}
+
+/// Whether frame lines are on.
+#[must_use]
+pub(crate) fn frames_enabled() -> bool {
+    FORCED.load(Ordering::Relaxed)
+        || *FRAMES_FROM_ENV
+            .get_or_init(|| std::env::var(TRACE_FRAMES_ENV).is_ok_and(|value| value == "1"))
 }
 
 /// Times a named render until dropped; no-op when no switch is in flight.
@@ -152,14 +220,21 @@ pub fn finish() {
         to,
         total: switch.started.elapsed(),
         phases: switch.phases,
+        marks: switch.marks,
     };
     let phases: String = report
         .phases
         .iter()
         .map(|(name, time)| format!(" {name}={:.1}ms", time.as_secs_f64() * 1000.0))
         .collect();
+    let marks: String = report
+        .marks
+        .iter()
+        .map(|(name, time)| format!(" @{name}={:.1}ms", time.as_secs_f64() * 1000.0))
+        .collect();
     eprintln!(
-        "pa-merida facet-switch {:?}->{:?} total={:.1}ms{phases} other={:.1}ms",
+        "pa-merida t={:.1} facet-switch {:?}->{:?} total={:.1}ms{phases}{marks} other={:.1}ms",
+        unix_ms(),
         report.from,
         report.to,
         report.total.as_secs_f64() * 1000.0,

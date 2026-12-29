@@ -849,6 +849,7 @@ impl AppState {
                     self.session_tree = tree;
                     self.session_tree
                         .restore_selection(previous_session.as_deref());
+                    crate::facet_trace::mark("tree_applied");
                     notify();
                 }
             }

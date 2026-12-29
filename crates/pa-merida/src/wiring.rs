@@ -200,6 +200,7 @@ fn spawn_session_tree_refresh(
     let client = client.clone();
     let ui = ui.clone();
     tokio::spawn(async move {
+        crate::facet_trace::log(&format!("list_all start gen={}", request.generation));
         let data = match client.list_all().await {
             Ok(data) => data,
             Err(error) => {
@@ -212,6 +213,7 @@ fn spawn_session_tree_refresh(
             }
         };
         let tree = SessionTreeModel::from_list_reply(&data);
+        crate::facet_trace::log(&format!("list_all done gen={}", request.generation));
         let _ = ui.send(UiUpdate::Sessions { request, tree });
     });
 }
