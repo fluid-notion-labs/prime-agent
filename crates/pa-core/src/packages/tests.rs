@@ -172,7 +172,10 @@ fn npm_install_list_remove_flow() {
     assert!(manager
         .remove_and_persist("npm:fake-pkg", UserOrProject::User)
         .unwrap());
-    assert!(manager.list_configured_packages().is_empty());
+    assert_eq!(
+        manager.list_configured_packages(),
+        [] as [crate::packages::manager::ConfiguredPackage; 0]
+    );
     let log = sandbox.log();
     assert!(log.contains("npm install -g fake-pkg\n"), "{log}");
     assert!(log.contains("npm uninstall -g fake-pkg\n"), "{log}");
@@ -403,11 +406,7 @@ fn resolve_bundled_skills_dir_falls_back_to_xdg_data_home() {
     let skills = xdg.join("prime-agent/skills");
     std::fs::create_dir_all(&skills).unwrap();
 
-    let result = crate::packages::resolve_bundled_skills_dir(
-        &fake_package,
-        Some(&fake_source),
-        &xdg,
-    );
+    let result =
+        crate::packages::resolve_bundled_skills_dir(&fake_package, Some(&fake_source), &xdg);
     assert_eq!(result, skills);
 }
-
