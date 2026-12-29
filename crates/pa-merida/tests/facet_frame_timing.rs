@@ -5,7 +5,6 @@
 //! is loaded through the same `UiUpdate::Rows` path the wiring pump uses, then
 //! facet cycling, streaming-style row events, and typing are timed. Each
 //! measured action must paint within the budget on the next frame.
-#![cfg(debug_assertions)]
 
 mod timing;
 

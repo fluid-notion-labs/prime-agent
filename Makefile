@@ -236,3 +236,12 @@ merida-stories:
 	python3 scripts/merida_stories.py $(STORIES_ARGS)
 
 .PHONY: merida-stories
+
+# Headless merida timings on an optimized build; JSON lands in tmp/runs/timing-<host>/ (see crates/pa-merida/tests/timing/mod.rs).
+# Run on any machine: `make merida-timing`. Timings only count from --release.
+MERIDA_TIMING_HOST ?= $(shell hostname)
+merida-timing:
+	PA_MERIDA_TIMING_HOST=$(MERIDA_TIMING_HOST) PA_MERIDA_TIMING_DIR=$(CURDIR)/tmp/runs/timing-$(MERIDA_TIMING_HOST) \
+	cargo test --release -p pa-merida --test facet_frame_timing --test facet_switch_trace --test session_view_timing --test startup_timing -- --include-ignored --nocapture --test-threads=1
+
+.PHONY: merida-timing
