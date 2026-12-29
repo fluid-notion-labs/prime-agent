@@ -168,6 +168,26 @@ fn main() {
                     })
                     .detach();
 
+                    let builder_flag = paths::builder_down_flag_path();
+                    let builder_state = state.clone();
+                    cx.spawn(async move |cx| loop {
+                        let flag = builder_flag.clone();
+                        let down = cx
+                            .background_executor()
+                            .spawn(async move { flag.exists() })
+                            .await;
+                        builder_state.update(cx, |state, cx| {
+                            if state.builder_down() != down {
+                                state.set_builder_down(down);
+                                cx.notify();
+                            }
+                        });
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_secs(5))
+                            .await;
+                    })
+                    .detach();
+
                     let merida_state = paths::merida_state_dir().unwrap_or_else(|e| {
                         eprintln!("pa-merida: {e}");
                         std::process::exit(1);

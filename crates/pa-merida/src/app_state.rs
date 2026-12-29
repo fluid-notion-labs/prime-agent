@@ -278,6 +278,7 @@ pub struct AppState {
     chooser: ChooserState,
     /// Last send error from the wiring task; shown in the status bar.
     send_error: Option<String>,
+    builder_down: bool,
     /// Whether the agent is currently processing a turn (waiting for response).
     busy: bool,
     /// Virtualized transcript list and scroll position, shared between [`TranscriptView`] and [`Composer`].
@@ -312,6 +313,7 @@ impl AppState {
             model: None,
             chooser: ChooserState::default(),
             send_error: None,
+            builder_down: false,
             busy: false,
             transcript_list: ListState::new(0, ListAlignment::Top, px(400.0)),
             transcript_revision: 0,
@@ -884,6 +886,17 @@ impl AppState {
                 }
             }
         }
+    }
+
+    /// Record whether the build server is flagged down (see `scripts/merida/mbpro-alert`).
+    pub fn set_builder_down(&mut self, down: bool) {
+        self.builder_down = down;
+    }
+
+    /// Whether the build server is flagged down.
+    #[must_use]
+    pub fn builder_down(&self) -> bool {
+        self.builder_down
     }
 
     /// Clear the last send error (dismiss action).
