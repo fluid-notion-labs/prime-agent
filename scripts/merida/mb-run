@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""mb-run: push committed work to the mbpro build server and run cargo there under a target slot.
+
+Usage:
+  mb-run <worktree-or-branch> -- <cargo args...>
+  mb-run --status
+  mb-run --fetch-artifact <remote-path> [local-dir]
+
+Only committed work is built: HEAD is pushed to refs/mb/<branch-slug> in the mbpro repo and
+checked out detached in a dedicated mbpro worktree. mbpro has no internet, so build-type cargo
+subcommands get --offline; a crate missing from mbpro's ~/.cargo/registry fails with cargo's message.
+Sync one crate set from macpro: rsync -a ~/.cargo/registry/ nick@<mbpro>:.cargo/registry/ (check size
+with du -sh ~/.cargo/registry first; it is about 3 GB).
+Environment overrides: MB_HOST, MB_REPO (remote repo path), MB_WORKTREE (remote worktree path).
+"""
+import os
+import re
+import shlex
+import subprocess
+import sys
+
+OFFLINE_SUBCOMMANDS = {"check", "build", "test", "clippy", "doc", "run", "bench", "tree", "metadata", "fetch"}
+SSH_OPTS = ["-o", "ControlMaster=auto", "-o", "ControlPath=/tmp/ssh-mb-bt", "-o", "ControlPersist=300", "-o", "ConnectTimeout=8"]
+REMOTE_PRELUDE = 'export PATH="$HOME/bin:$PATH"; '
+
+
+def fail(message):
+    print(f"mb-run: {message}", file=sys.stderr)
+    sys.exit(2)
+
+
+def host():
+    if os.environ.get("MB_HOST"):
+        return os.environ["MB_HOST"]
+    out = subprocess.run([os.path.expanduser("~/bin/mbpro-path")], capture_output=True, text=True)
+    if out.returncode != 0 or not out.stdout.strip():
+        fail("mbpro is not reachable (~/bin/mbpro-path found no host)")
+    return out.stdout.strip()
+
+
+def ssh(target, remote_command, stdin=None):
+    return subprocess.run(["ssh", *SSH_OPTS, f"nick@{target}", remote_command], input=stdin, text=True)
+
+
+def git(cwd, *args):
+    out = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True)
+    if out.returncode != 0:
+        fail(f"git {' '.join(args)} failed in {cwd}: {out.stderr.strip()}")
+    return out.stdout.strip()
+
+
+def cargo_args_for_remote(cargo_args):
+    if cargo_args and cargo_args[0] in OFFLINE_SUBCOMMANDS and "--offline" not in cargo_args:
+        return [cargo_args[0], "--offline", *cargo_args[1:]]
+    return cargo_args
+
+
+def remote_script(slug, sha, cargo_args, repo, worktree):
+    cargo = " ".join(shlex.quote(arg) for arg in cargo_args_for_remote(cargo_args))
+    return f"""set -u
+{REMOTE_PRELUDE}
+repo={shlex.quote(repo)}
+wt={shlex.quote(worktree)}
+[ -d "$wt" ] || git -C "$repo" worktree add --detach "$wt" {sha} || exit 97
+git -C "$wt" checkout --quiet --detach {sha} || exit 97
+log="$HOME/Projects/buildbot/queue/mb-{slug}-$(date +%s).log"
+echo "mb-run: log $log"
+cd "$wt" || exit 97
+slot="$(target-slot acquire)" || {{ echo "mb-run: no free target slot" >&2; exit 98; }}
+n="${{slot##*-}}"
+trap 'target-slot release "$n"' EXIT
+target-slot cargo "$n" -- {cargo} 2>&1 | tee "$log"
+code=${{PIPESTATUS[0]}}
+echo "mb-run: exit=$code" | tee -a "$log"
+exit "$code"
+"""
+
+
+def run(target_arg, cargo_args):
+    cwd = os.path.abspath(target_arg) if os.path.isdir(target_arg) else os.getcwd()
+    rev = "HEAD" if os.path.isdir(target_arg) else target_arg
+    if os.path.isdir(target_arg) and git(cwd, "status", "--porcelain"):
+        fail("working tree is dirty; commit first (mb-run builds only committed work)")
+    branch = git(cwd, "rev-parse", "--abbrev-ref", rev)
+    sha = git(cwd, "rev-parse", rev)
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "-", branch).strip("-") or sha[:12]
+    target = host()
+    repo = os.environ.get("MB_REPO", "/home/nick/Projects/buildbot/repos/prime-agent")
+    worktree = os.environ.get("MB_WORKTREE", "/home/nick/Projects/buildbot/repos/prime-agent-mb")
+    ssh_command = "ssh " + " ".join(SSH_OPTS)
+    push = subprocess.run(
+        ["git", "-C", cwd, "push", "--quiet", "--force", f"ssh://nick@{target}{repo}", f"{sha}:refs/mb/{slug}"],
+        env={**os.environ, "GIT_SSH_COMMAND": ssh_command},
+    )
+    if push.returncode != 0:
+        fail("push to mbpro failed (ssh unreachable or rate-limited?)")
+    print(f"mb-run: {branch} {sha[:9]} -> {target}:refs/mb/{slug}", flush=True)
+    code = ssh(target, "bash -s", remote_script(slug, sha, cargo_args, repo, worktree)).returncode
+    if code == 255:
+        fail("ssh connection failed")
+    sys.exit(code)
+
+
+def status():
+    target = host()
+    remote = REMOTE_PRELUDE + "cd ~/Projects/buildbot/repos/prime-agent && target-slot status; uptime; df -h / | tail -1; ~/Projects/buildbot/bq list 2>&1 | tail -5"
+    sys.exit(ssh(target, remote).returncode)
+
+
+def fetch_artifact(remote_path, local_dir):
+    target = host()
+    code = subprocess.run(["scp", *SSH_OPTS, f"nick@{target}:{remote_path}", local_dir]).returncode
+    sys.exit(code)
+
+
+def main(argv):
+    if argv[:1] == ["--status"]:
+        status()
+    if argv[:1] == ["--fetch-artifact"]:
+        if len(argv) not in (2, 3):
+            fail("usage: mb-run --fetch-artifact <remote-path> [local-dir]")
+        fetch_artifact(argv[1], argv[2] if len(argv) == 3 else ".")
+    if len(argv) < 3 or argv[1] != "--":
+        fail("usage: mb-run <worktree-or-branch> -- <cargo args...>")
+    run(argv[0], argv[2:])
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
