@@ -878,7 +878,7 @@ mod tests {
         )];
         let harness = drive(&fast_failover(), &candidates, script).await;
         assert_eq!(harness.attempts, 1);
-        assert!(harness.switches.is_empty());
+        assert_eq!(harness.switches, [] as [std::string::String; 0]);
         assert_eq!(
             harness.events.as_slice(),
             &[AutoRetryEvent::End {
@@ -903,7 +903,7 @@ mod tests {
         )];
         let harness = drive(&fast_failover(), &candidates, script).await;
         assert_eq!(harness.attempts, 1);
-        assert!(harness.switches.is_empty());
+        assert_eq!(harness.switches, [] as [std::string::String; 0]);
         assert_eq!(
             harness.events.as_slice(),
             &[AutoRetryEvent::End {
@@ -982,7 +982,7 @@ mod tests {
             .collect();
         let harness = drive(&disabled, &candidates, script).await;
         assert_eq!(harness.attempts, 4);
-        assert!(harness.switches.is_empty());
+        assert_eq!(harness.switches, [] as [std::string::String; 0]);
         // Jittered around the 2s/4s/8s ladder (±20% with rounding
         // headroom: [1600, 2800], [3200, 5600], [6400, 11200]).
         let band = |base: u64| (base * 4 / 5, base * 7 / 5);
@@ -1012,7 +1012,7 @@ mod tests {
             .collect();
         let harness = drive(&fast_failover(), &[], script).await;
         assert_eq!(harness.attempts, 4);
-        assert!(harness.switches.is_empty());
+        assert_eq!(harness.switches, [] as [std::string::String; 0]);
         let band = |base: u64| (base * 4 / 5, base * 7 / 5);
         for (wait, base) in harness.waits.iter().zip([2000u64, 4000, 8000]) {
             let (low, high) = band(base);
@@ -1030,9 +1030,15 @@ mod tests {
         let candidates = vec![model("backup-a")];
         let harness = drive(&fast_failover(), &candidates, vec![ok_message("done")]).await;
         assert_eq!(harness.attempts, 1);
-        assert!(harness.events.is_empty());
-        assert!(harness.switches.is_empty());
-        assert!(harness.restores.is_empty());
+        assert_eq!(
+            harness.events,
+            [] as [crate::session_engine::auto_retry::AutoRetryEvent; 0]
+        );
+        assert_eq!(harness.switches, [] as [std::string::String; 0]);
+        assert_eq!(
+            harness.restores,
+            [] as [std::option::Option<std::string::String>; 0]
+        );
     }
 
     /// The compact-and-retry recovery owns it (TS `_isRetryableError`).
@@ -1045,9 +1051,15 @@ mod tests {
             Some("prompt is too long: 213462 tokens > 200000 maximum".to_string());
         let harness = drive(&fast_failover(), &candidates, vec![overflow]).await;
         assert_eq!(harness.attempts, 1);
-        assert!(harness.events.is_empty());
-        assert!(harness.switches.is_empty());
-        assert!(harness.restores.is_empty());
+        assert_eq!(
+            harness.events,
+            [] as [crate::session_engine::auto_retry::AutoRetryEvent; 0]
+        );
+        assert_eq!(harness.switches, [] as [std::string::String; 0]);
+        assert_eq!(
+            harness.restores,
+            [] as [std::option::Option<std::string::String>; 0]
+        );
     }
 
     fn error_message_from(provider: &str, model_id: &str, error: &str) -> AssistantMessage {
