@@ -8,6 +8,7 @@
 #   - no live links: live daemon, auth and sessions are never read or written
 # --live-auth: keep root, symlink live auth/settings/models + kernel venv (real model, real auth).
 set -u
+SELF=$(readlink -f "$0")
 ROOT=${MTEST_DIR:-/tmp/mtest-$(id -u)}
 SOCK=$ROOT/daemon.sock; AGENT=$ROOT/agent
 DLOG=$ROOT/daemon.log; MLOG=$ROOT/merida.log
@@ -21,7 +22,7 @@ up)
   MODE=lite; shift
   while [ $# -gt 0 ]; do case "$1" in --lite|--fresh) MODE=lite ;; --live-auth) MODE=live ;; *) BINARG=$1 ;; esac; shift; done
   BIN=${BINARG:-$(newest)}; [ -x "$BIN" ] || { echo "no binary: $BIN"; exit 1; }
-  "$0" stop >/dev/null 2>&1
+  "$SELF" stop >/dev/null 2>&1
   if [ "$MODE" = lite ]; then
     case "$ROOT" in /tmp/mtest-*) rm -rf "$ROOT" ;; *) echo "refusing to wipe $ROOT"; exit 1 ;; esac
   fi
@@ -51,11 +52,11 @@ EOF
     echo $! > $ROOT/merida.pid; sleep 3
     alive $ROOT/merida.pid || { echo "merida died; see $MLOG"; tail -5 "$MLOG"; exit 1; }
   fi
-  "$0" status ;;
+  "$SELF" status ;;
 sway-up)
   # headless sway + lite daemon + merida, all private. Drive with: mtest.sh sway-env then wtype/grim.
   BIN=${2:-$(newest)}; [ -x "$BIN" ] || { echo "no binary: $BIN"; exit 1; }
-  "$0" stop >/dev/null 2>&1; "$0" sway-stop >/dev/null 2>&1
+  "$SELF" stop >/dev/null 2>&1; "$SELF" sway-stop >/dev/null 2>&1
   case "$ROOT" in /tmp/mtest-*) rm -rf "$ROOT" ;; *) exit 1 ;; esac
   mkdir -p "$AGENT" "$ROOT/home" "$ROOT/run" "$ROOT/shots"; chmod 700 "$ROOT/run"
   echo '{"engine":"faux","repeatLastResponse":true,"responses":["Hello from the faux model."]}' > "$ROOT/faux.json"
@@ -70,7 +71,7 @@ sway-up)
   echo $! > $ROOT/sway.pid; sleep 3
   HOME=$ROOT/home WAYLAND_DISPLAY=wayland-1 setsid nohup "$BIN" --daemon-socket "$SOCK" </dev/null >"$MLOG" 2>&1 &
   echo $! > $ROOT/merida.pid; echo "$BIN" > $ROOT/binary; sleep 5
-  echo "sway env: export XDG_RUNTIME_DIR=$ROOT/run WAYLAND_DISPLAY=wayland-1 (then wtype / grim)"; "$0" status ;;
+  echo "sway env: export XDG_RUNTIME_DIR=$ROOT/run WAYLAND_DISPLAY=wayland-1 (then wtype / grim)"; "$SELF" status ;;
 sway-stop)
   for n in merida sway daemon; do alive $ROOT/$n.pid && kill "$(cat $ROOT/$n.pid)"; rm -f $ROOT/$n.pid; done ;;
 status)
