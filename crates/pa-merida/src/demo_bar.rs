@@ -7,11 +7,11 @@
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    ClickEvent, Context, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Render, SharedString,
-    Window, div, px, rgb,
+    div, px, rgb, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Render,
+    SharedString, Window,
 };
 
-use crate::demos::{DemoId, Kind, three_d, two_d};
+use crate::demos::{three_d, two_d, DemoId, Kind};
 use crate::theme;
 
 const BG: u32 = theme::BAR;
@@ -121,17 +121,16 @@ impl DemoBar {
 
     /// Activate button `i` in the flat list (tops, then 2D demos).
     fn activate(&mut self, i: usize, cx: &mut Context<Self>) {
-        match TOPS.get(i) {
-            Some((top, _)) => self.pick_top(*top, cx),
-            None => {
-                let index = i - TOPS.len();
-                let demo = match self.active {
-                    Some(Kind::ThreeD) => three_d().nth(index),
-                    Some(Kind::Text) | Some(Kind::TwoD) | None => two_d().nth(index),
-                };
-                let id = demo.expect("button index is in range").id;
-                self.pick_type(id, cx);
-            }
+        if let Some((top, _)) = TOPS.get(i) {
+            self.pick_top(*top, cx);
+        } else {
+            let index = i - TOPS.len();
+            let demo = match self.active {
+                Some(Kind::ThreeD) => three_d().nth(index),
+                Some(Kind::Text | Kind::TwoD) | None => two_d().nth(index),
+            };
+            let id = demo.expect("button index is in range").id;
+            self.pick_type(id, cx);
         }
     }
 

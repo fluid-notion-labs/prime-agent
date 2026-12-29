@@ -1,7 +1,7 @@
 //! Root view: switches between the chat layout and the full-screen tasklist.
 
 use gpui::prelude::*;
-use gpui::{Entity, Focusable, KeyDownEvent, Render, Window, div, px, rgb};
+use gpui::{div, px, rgb, Entity, Focusable, KeyDownEvent, Render, Window};
 #[cfg(feature = "bevy-3d")]
 use pa_telemetry::{
     MeridaDrivenPanelOpened, MeridaGraph3dDemoOpened, MeridaGraph3dScenePickerUsed, TelemetryClient,
@@ -14,10 +14,10 @@ use crate::demo_screen::{CloseDemo, DemoScreen};
 use crate::demos::{DemoId, TreeFile};
 use crate::devforge_panel::DevforgePanel;
 use crate::driven_panel::{CloseDrivenPanel, DrivenPanel};
-use crate::facet_indicator::{FacetIndicator, strip_visible};
+use crate::facet_indicator::{strip_visible, FacetIndicator};
 use crate::facet_trace;
 use crate::help_view::HelpView;
-use crate::keymap::{Action, KeyTier, lookup};
+use crate::keymap::{lookup, Action, KeyTier};
 use crate::model_chooser_view::ModelChooserView;
 use crate::paths;
 use crate::session_tree::{SessionRowClicked, SessionTreeView};
@@ -27,7 +27,7 @@ use crate::status_bar::{ModelTitleClicked, StatusBar};
 use crate::synopsis_view::SynopsisView;
 use crate::tasks_panel::TasksPanel;
 use crate::transcript_view::TranscriptView;
-use crate::tree_view::{ExperimentalAction, TreeLeafSelected, experimental_key};
+use crate::tree_view::{experimental_key, ExperimentalAction, TreeLeafSelected};
 use crate::view_picker::ViewPicker;
 
 /// Palette: the root surface behind all regions.
@@ -268,7 +268,7 @@ impl Render for MeridaApp {
                         facet_trace::begin(this.state.read(cx).mode());
                     }
                     this.composer.update(cx, |composer, cx| {
-                        composer.run_inner_circle(binding.action, cx)
+                        composer.run_inner_circle(binding.action, cx);
                     });
                     cx.stop_propagation();
                     return;
@@ -327,10 +327,12 @@ impl MeridaApp {
         self.set_demo_open(true, window, cx);
     }
 
+    #[must_use]
     pub fn demo(&self) -> Option<&Entity<DemoScreen>> {
         self.demo.as_ref()
     }
 
+    #[must_use]
     pub fn demo_open(&self) -> bool {
         self.demo_open
     }
@@ -545,7 +547,7 @@ impl MeridaApp {
         let view_picker = cx.new(|_| ViewPicker::new(state.clone()));
         cx.subscribe(&status_bar, |this, _, _: &ModelTitleClicked, cx| {
             this.composer
-                .update(cx, |composer, cx| composer.toggle_model_chooser(cx));
+                .update(cx, super::composer::Composer::toggle_model_chooser);
         })
         .detach();
         let model_chooser = cx.new(|_| ModelChooserView::new(state.clone()));

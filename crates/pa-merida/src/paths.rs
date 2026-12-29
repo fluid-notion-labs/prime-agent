@@ -81,10 +81,7 @@ mod tests {
             ],
             || {
                 let dir = merida_state_dir().unwrap();
-                assert_eq!(
-                    dir,
-                    PathBuf::from("/home/testuser/.prime/agent/merida")
-                );
+                assert_eq!(dir, PathBuf::from("/home/testuser/.prime/agent/merida"));
             },
         );
     }
@@ -93,10 +90,7 @@ mod tests {
     #[cfg(unix)]
     fn state_dir_errors_when_home_unresolvable() {
         with_env(
-            &[
-                ("HOME", None),
-                ("PRIME_AGENT_CODING_AGENT_DIR", None),
-            ],
+            &[("HOME", None), ("PRIME_AGENT_CODING_AGENT_DIR", None)],
             || {
                 assert!(
                     merida_state_dir().is_err(),
@@ -128,9 +122,8 @@ mod tests {
         with_env(
             &[("PRIME_AGENT_DAEMON_SOCKET", Some("/tmp/env-daemon.sock"))],
             || {
-                let path = pa_daemon::socket::resolve_daemon_socket_path(
-                    Some("/tmp/flag-daemon.sock"),
-                );
+                let path =
+                    pa_daemon::socket::resolve_daemon_socket_path(Some("/tmp/flag-daemon.sock"));
                 assert_eq!(path, PathBuf::from("/tmp/flag-daemon.sock"));
             },
         );
@@ -145,5 +138,4 @@ mod tests {
             assert_eq!(path, default);
         });
     }
-
 }

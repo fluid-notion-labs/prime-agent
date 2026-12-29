@@ -11,7 +11,7 @@ use pa_merida::devforge_panel::DevforgePanel;
 use pa_merida::driven_panel::DrivenPanel;
 use pa_merida::merida_app::MeridaApp;
 use pa_merida::sidebar::SidebarView;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use tempfile::TempDir;
 
 /// One node of the debug a11y tree, as dev-relay would ship it.

@@ -96,6 +96,7 @@ pub struct DevforgeSeam {
 
 /// Launch the bridge on `runtime`. `root` is the scenario repo root — the
 /// daemon is spawned there on first connect if none is running.
+#[must_use]
 pub fn launch(
     runtime: &tokio::runtime::Handle,
     root: PathBuf,
@@ -174,7 +175,7 @@ async fn run(
                     // Resync after state-changing verbs.
                     if !matches!(cmd, DevforgeCmd::Status | DevforgeCmd::Logs(_)) {
                         let _ = client.status().await.map(|s| {
-                            let _ = events_tx.send(DevforgeEvent::Connected(s.clone()));
+                            let _ = events_tx.send(DevforgeEvent::Connected(s));
                         });
                     }
                 }
@@ -224,6 +225,7 @@ fn transition_notice(t: &Transition) -> String {
 
 /// Wire name of a state ("up", "compiling", …). The shared vocabulary of
 /// notices, panel cards, and the JSON wire.
+#[must_use]
 pub fn state_name(state: ServiceState) -> &'static str {
     match state {
         ServiceState::Idle => "idle",
@@ -247,12 +249,12 @@ fn reply_notice(cmd: &DevforgeCmd, reply: Reply) -> Option<String> {
     }
 }
 
-/// Human summary of a scenario_status payload.
+/// Human summary of a `scenario_status` payload.
 fn status_notice(value: &serde_json::Value) -> String {
     let services: Vec<String> = value
         .get("services")
         .and_then(serde_json::Value::as_array)
-        .map(|rows| {
+        .map_or_default(|rows| {
             rows.iter()
                 .filter_map(|s| {
                     let name = s.get("name")?.as_str()?;
@@ -260,27 +262,26 @@ fn status_notice(value: &serde_json::Value) -> String {
                     Some(format!("{name}: {state}"))
                 })
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     format!("status — {}", services.join(", "))
 }
 
-/// Tail of a service_logs payload.
+/// Tail of a `service_logs` payload.
 fn logs_notice(service: &str, value: &serde_json::Value) -> String {
     let lines: Vec<String> = value
         .get("lines")
         .and_then(serde_json::Value::as_array)
-        .map(|rows| {
+        .map_or_default(|rows| {
             rows.iter()
                 .filter_map(|l| l.get("line")?.as_str().map(str::to_owned))
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     format!("{service} tail:\n{}", lines.join("\n"))
 }
 
 /// A seam with no live bridge: commands go nowhere, notices can be pushed
 /// and observed. For tests of the wiring side.
+#[must_use]
 pub fn dead_seam() -> (
     DevforgeSeam,
     UnboundedSender<String>,
@@ -306,6 +307,7 @@ pub fn dead_seam() -> (
 /// `devforge status`, `devforge reload`.
 /// Markdown decoration (bullets, quotes, backticks) is tolerated before the
 /// word `devforge` so fenced replies still steer.
+#[must_use]
 pub fn parse_directive(text: &str) -> Option<DevforgeCmd> {
     for line in text.lines() {
         let trimmed = line

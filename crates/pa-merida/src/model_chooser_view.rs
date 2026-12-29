@@ -159,9 +159,10 @@ impl Render for ModelChooserView {
                 .child(note)
         });
 
-        let current_text = current
-            .as_ref()
-            .map_or_else(|| "no model reported yet".to_owned(), |model| model.label());
+        let current_text = current.as_ref().map_or_else(
+            || "no model reported yet".to_owned(),
+            super::current_model::CurrentModel::label,
+        );
         let query_text = if query.is_empty() {
             "type to search all models…".to_owned()
         } else {
