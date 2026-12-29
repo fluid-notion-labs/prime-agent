@@ -1,0 +1,1 @@
+- Fixed editing a queued message sending the old text: while you browse or edit a parked message, the session now holds off delivering queued input, so your edit is applied before the message runs.
