@@ -25,7 +25,7 @@ ndk-context = "0.1"
 ndk-sys = "0.6"
 android-activity = { version = "0.6", features = ["native-activity"] }
 android_logger = "0.15"
-gpui_wgpu = { package = "gpui-wgpu-gpui-unofficial", git = "https://github.com/fluid-notion-labs/gpui-unofficial", rev = "ab1ed4dd35a1e980372e3eccd9df4a011062b959" }
+gpui_wgpu = { package = "gpui-wgpu-gpui-unofficial", git = "https://github.com/fluid-notion-labs/gpui-unofficial", rev = "c7edd73507ad87391bdba255dcffd9b76d6b3fdf" }
 rustc-hash = "2"
 uuid = { version = "1", features = ["v5"] }
 

@@ -4913,7 +4913,7 @@ dependencies = [
 [[package]]
 name = "gpui-wgpu-gpui-unofficial"
 version = "1.33.1"
-source = "git+https://github.com/fluid-notion-labs/gpui-unofficial?rev=ab1ed4dd35a1e980372e3eccd9df4a011062b959#ab1ed4dd35a1e980372e3eccd9df4a011062b959"
+source = "git+https://github.com/fluid-notion-labs/gpui-unofficial?rev=c7edd73507ad87391bdba255dcffd9b76d6b3fdf#c7edd73507ad87391bdba255dcffd9b76d6b3fdf"
 dependencies = [
  "anyhow",
  "bytemuck",
