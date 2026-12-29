@@ -82,8 +82,13 @@ impl Render for MeridaApp {
         self.demo_bar
             .update(cx, |bar, cx| bar.sync(demo_open, open, cx));
         let mode = self.state.read(cx).mode();
+        facet_trace::frame_render(mode);
         if facet_trace::rendered(mode) {
+            facet_trace::mark("first_render");
             window.on_next_frame(|_, _| facet_trace::finish());
+        }
+        if facet_trace::frames_enabled() {
+            window.on_next_frame(|_, _| facet_trace::frame_end());
         }
         let loading_hint = self.state.read(cx).loading_hint();
 
