@@ -219,7 +219,17 @@ target-slots-test:
 mb-build-watch-test:
 	python3 scripts/merida/test_mb_build_watch.py
 
-.PHONY: ftree ftree-check ftree-gates target-slots-test mb-build-watch-test
+# Seeded pa-merida run dir: stat parsing in seeded-measure.py and a syntax check of seeded-run.sh.
+seeded-env-test:
+	python3 scripts/merida/test_seeded_measure.py
+	bash -n scripts/merida/seeded-run.sh
+
+# Open the seeded run dir RUN_DIR (a dev-run drop holding bin/) in its own headless sway: make seeded-env RUN_DIR=<dir>
+seeded-env:
+	install -m755 scripts/merida/seeded-run.sh $(RUN_DIR)/run.sh
+	$(RUN_DIR)/run.sh up --relay
+
+.PHONY: ftree ftree-check ftree-gates target-slots-test mb-build-watch-test seeded-env-test seeded-env
 
 .PHONY: check deny windows-cross actionlint glibc-gate release-dry-run continuous-dry-run audit-build package catalog-assets catalog-assets-fixture catalog-assets-gates fold-gates restamp-gates shard-gates perf
 
