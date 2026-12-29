@@ -1,0 +1,1 @@
+- The model chooser says no models are available when no provider is logged in, instead of "No matching models".

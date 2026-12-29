@@ -129,6 +129,15 @@ impl ChooserState {
         self.models.is_some()
     }
 
+    /// Whether the daemon reported any model at all (none means no provider
+    /// has a credential).
+    #[must_use]
+    pub fn has_models(&self) -> bool {
+        self.models
+            .as_ref()
+            .is_some_and(|models| !models.is_empty())
+    }
+
     #[must_use]
     pub fn step(&self) -> ChooserStep {
         self.step

@@ -606,6 +606,25 @@ fn alt_m_requests_models_and_enter_on_a_found_model_selects_it(cx: &mut TestAppC
     assert!(!has(cx, "Group", "model-chooser"));
 }
 
+#[gpui::test]
+fn an_empty_model_list_says_no_models_available_not_no_matching(cx: &mut TestAppContext) {
+    let (app, cx) = open_with_sink(cx, Box::new(ModelSink::default()));
+    cx.simulate_keystrokes("alt-m");
+    app.state.update(cx, |state, _| {
+        state.apply_update(UiUpdate::Models(Vec::new()), &mut || {});
+    });
+    cx.run_until_parked();
+    assert!(
+        has(
+            cx,
+            "ListItem",
+            "No models available: no provider is logged in"
+        ),
+        "tree: {:#?}",
+        nodes(cx)
+    );
+}
+
 fn click_model_title(cx: &mut VisualTestContext) {
     let title = find(
         &nodes(cx),
