@@ -83,6 +83,7 @@ impl SynopsisView {
 
 impl Render for SynopsisView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _timed = crate::timing::timed("synopsis_render_timed");
         let _trace = facet_trace::phase("synopsis_render");
         let scroll = self.state.read(cx).synopsis_scroll();
 

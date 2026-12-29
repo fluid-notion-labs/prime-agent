@@ -22,6 +22,7 @@ pub struct HelpView;
 
 impl Render for HelpView {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let _timed = crate::timing::timed("help_render");
         let mut list = div()
             .id("help-keys")
             .role(Role::List)

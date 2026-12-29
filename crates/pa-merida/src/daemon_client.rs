@@ -3,18 +3,18 @@
 //! in `pa-types` (`DaemonCommandEnvelope`, `DaemonResponse`).
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use pa_types::daemon::{
-    DaemonCommand, DaemonCommandEnvelope, DaemonCommandFrameType, DaemonProtocolInfo,
-    DaemonResponse, PromptMode, StreamingBehavior, DAEMON_PROTOCOL_NAME, DAEMON_PROTOCOL_VERSION,
+    DAEMON_PROTOCOL_NAME, DAEMON_PROTOCOL_VERSION, DaemonCommand, DaemonCommandEnvelope,
+    DaemonCommandFrameType, DaemonProtocolInfo, DaemonResponse, PromptMode, StreamingBehavior,
 };
 use serde_json::{Map, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::sync::{mpsc, oneshot, Mutex};
+use tokio::sync::{Mutex, mpsc, oneshot};
 
 pub const DEFAULT_REQUEST_TIMEOUT_MS: u64 = 30_000;
 const CONNECT_TIMEOUT_MS: u64 = 3_000;
@@ -73,6 +73,19 @@ impl Shared {
     }
 }
 
+/// The `"type"` tag of a serialized command envelope, for logs.
+fn envelope_kind(line: &str) -> String {
+    serde_json::from_str::<Value>(line)
+        .ok()
+        .and_then(|frame| {
+            frame
+                .pointer("/command/type")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| "unknown".to_owned())
+}
+
 /// Pull typed fields out of one JSONL frame.
 fn string_field(frame: &Value, key: &str) -> String {
     frame
@@ -90,6 +103,7 @@ impl DaemonClient {
     /// # Errors
     ///
     /// Connect or hello timeout, transport failure, or unknown protocol.
+    #[tracing::instrument(level = "debug", target = "pa_merida::span", skip_all)]
     pub async fn connect(
         socket_path: &Path,
     ) -> Result<(Self, mpsc::UnboundedReceiver<DaemonEvent>)> {
@@ -137,10 +151,17 @@ impl DaemonClient {
                         break;
                     }
                 }
+                let parse_started = std::time::Instant::now();
                 let frame: Value = match serde_json::from_str(line.trim()) {
                     Ok(frame) => frame,
                     Err(_) => continue,
                 };
+                tracing::trace!(
+                    target: "pa_merida::daemon",
+                    bytes = line.len(),
+                    parse_us = parse_started.elapsed().as_micros() as u64,
+                    "frame"
+                );
                 match frame
                     .get("type")
                     .and_then(Value::as_str)
@@ -228,8 +249,8 @@ impl DaemonClient {
             ));
         }
         if protocol.version != DAEMON_PROTOCOL_VERSION {
-            eprintln!(
-                "pa-merida: daemon protocol version mismatch: got {} expected {DAEMON_PROTOCOL_VERSION}; sends may fail silently",
+            tracing::warn!(
+                "daemon protocol version mismatch: got {} expected {DAEMON_PROTOCOL_VERSION}; sends may fail silently",
                 protocol.version
             );
         }
@@ -282,6 +303,9 @@ impl DaemonClient {
             command,
         };
         let line = serde_json::to_string(&envelope).context("Serialize command envelope")?;
+        let kind = envelope_kind(&line);
+        let request_bytes = line.len();
+        let started = std::time::Instant::now();
         let (reply_tx, reply_rx) = oneshot::channel();
         self.shared
             .pending
@@ -292,17 +316,33 @@ impl DaemonClient {
             .send(line)
             .map_err(|_| anyhow!("The daemon connection is closed."))?;
 
-        match tokio::time::timeout(timeout, reply_rx).await {
-            Ok(Ok(result)) => result,
-            Ok(Err(_)) => Err(anyhow!("The daemon connection closed before replying.")),
+        let (outcome, result) = match tokio::time::timeout(timeout, reply_rx).await {
+            Ok(Ok(result)) => (if result.is_ok() { "reply" } else { "failed" }, result),
+            Ok(Err(_)) => (
+                "closed",
+                Err(anyhow!("The daemon connection closed before replying.")),
+            ),
             Err(_) => {
                 self.shared.pending.lock().await.remove(&envelope.id);
-                Err(anyhow!(
-                    "Timed out after {}ms waiting for a daemon response.",
-                    timeout.as_millis()
-                ))
+                (
+                    "timeout",
+                    Err(anyhow!(
+                        "Timed out after {}ms waiting for a daemon response.",
+                        timeout.as_millis()
+                    )),
+                )
             }
-        }
+        };
+        tracing::debug!(
+            target: "pa_merida::daemon",
+            id = %envelope.id,
+            kind,
+            request_bytes,
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            outcome,
+            "request"
+        );
+        result
     }
 
     /// Attach to a session by id. Returns the worker's canonical active id,
@@ -311,6 +351,7 @@ impl DaemonClient {
     /// # Errors
     ///
     /// Transport failure, timeout, or a daemon refusal.
+    #[tracing::instrument(level = "debug", target = "pa_merida::span", skip_all)]
     pub async fn attach(&self, active_session_id: &str) -> Result<String> {
         let data = self
             .session_command_data(
@@ -342,6 +383,7 @@ impl DaemonClient {
     /// # Errors
     ///
     /// Transport failure, timeout, or a daemon refusal.
+    #[tracing::instrument(level = "debug", target = "pa_merida::span", skip_all)]
     pub async fn detach(&self, active_session_id: &str) -> Result<()> {
         self.session_command_data(
             DaemonCommand::Detach {
@@ -356,6 +398,7 @@ impl DaemonClient {
     }
 
     /// List live sessions.
+    #[tracing::instrument(level = "debug", target = "pa_merida::span", skip_all)]
     pub async fn list(&self) -> Result<Value> {
         let response = self
             .request(DaemonCommand::List {
@@ -373,6 +416,7 @@ impl DaemonClient {
     }
 
     /// List live and saved sessions for the read-only session tree.
+    #[tracing::instrument(level = "debug", target = "pa_merida::span", skip_all)]
     pub async fn list_all(&self) -> Result<Value> {
         let response = self
             .request(DaemonCommand::List {
@@ -394,6 +438,7 @@ impl DaemonClient {
     /// # Errors
     ///
     /// Transport failure, a daemon refusal, or a reply without an id.
+    #[tracing::instrument(level = "debug", target = "pa_merida::span", skip_all)]
     pub async fn create(&self, cwd: &str) -> Result<String> {
         let response = self
             .request(DaemonCommand::Create {
@@ -412,9 +457,11 @@ impl DaemonClient {
             })
             .await?;
         if !response.success {
-            return Err(anyhow!(response
-                .error
-                .unwrap_or_else(|| "The daemon rejected create.".to_owned())));
+            return Err(anyhow!(
+                response
+                    .error
+                    .unwrap_or_else(|| "The daemon rejected create.".to_owned())
+            ));
         }
         response
             .data
@@ -502,9 +549,11 @@ impl DaemonClient {
         if response.success {
             Ok(response.data.unwrap_or(Value::Null))
         } else {
-            Err(anyhow!(response
-                .error
-                .unwrap_or_else(|| format!("The daemon rejected {name}."))))
+            Err(anyhow!(
+                response
+                    .error
+                    .unwrap_or_else(|| format!("The daemon rejected {name}."))
+            ))
         }
     }
 

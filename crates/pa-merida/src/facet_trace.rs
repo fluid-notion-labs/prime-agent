@@ -3,8 +3,8 @@
 //! Set `PA_MERIDA_TRACE_FACET=1` and merida prints one stderr line per facet
 //! switch: total milliseconds from the key press to the end of the first frame
 //! that drew the new facet, plus the time spent in the view renders measured
-//! inside it. The binary installs no `tracing` subscriber, so the line goes to
-//! stderr directly. Off by default: every entry point is one atomic load and
+//! inside it. Lines go through `tracing` (target `pa_merida::facet`, see
+//! [`crate::logging`]). Off by default: every entry point is one atomic load and
 //! an early return. Only mode names and durations are recorded.
 //!
 //! Each line starts with `t=<unix ms>` so it can be merged with outside logs.
@@ -83,7 +83,7 @@ fn unix_ms() -> f64 {
 /// off the UI thread.
 pub(crate) fn log(message: &str) {
     if enabled() {
-        eprintln!("pa-merida t={:.1} {message}", unix_ms());
+        tracing::info!(target: "pa_merida::facet", "t={:.1} {message}", unix_ms());
     }
 }
 
@@ -112,7 +112,7 @@ pub fn begin(from: AppMode) {
             phases: Vec::new(),
             marks: Vec::new(),
         });
-        eprintln!("pa-merida t={:.1} facet-key from={from:?}", unix_ms());
+        tracing::info!(target: "pa_merida::facet", "t={:.1} facet-key from={from:?}", unix_ms());
     });
 }
 
@@ -130,20 +130,34 @@ pub(crate) fn mark(stage: &'static str) {
 
 /// Count and print one root render (`PA_MERIDA_TRACE_FRAMES=1`).
 pub(crate) fn frame_render(mode: AppMode) {
+    tracing::debug!(target: "pa_merida::timing", name = "frame_gap", gap_us = frame_gap_us(), ?mode);
     if frames_enabled() {
         let frame = FRAME_COUNT.fetch_add(1, Ordering::Relaxed) + 1;
-        eprintln!(
-            "pa-merida t={:.1} frame-render n={frame} mode={mode:?}",
+        tracing::info!(
+            target: "pa_merida::facet",
+            "t={:.1} frame-render n={frame} mode={mode:?}",
             unix_ms()
         );
     }
+}
+
+/// Microseconds since the previous root render, `0` for the first.
+fn frame_gap_us() -> u64 {
+    thread_local! { static LAST_FRAME: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) }; }
+    LAST_FRAME.with(|last| {
+        let now = Instant::now();
+        let gap = last
+            .replace(Some(now))
+            .map_or(0, |prev| now.duration_since(prev).as_micros() as u64);
+        gap
+    })
 }
 
 /// Print the end of a frame that had a root render (`PA_MERIDA_TRACE_FRAMES=1`).
 pub(crate) fn frame_end() {
     if frames_enabled() {
         let frame = FRAME_COUNT.load(Ordering::Relaxed);
-        eprintln!("pa-merida t={:.1} frame-end n={frame}", unix_ms());
+        tracing::info!(target: "pa_merida::facet", "t={:.1} frame-end n={frame}", unix_ms());
     }
 }
 
@@ -232,8 +246,9 @@ pub fn finish() {
         .iter()
         .map(|(name, time)| format!(" @{name}={:.1}ms", time.as_secs_f64() * 1000.0))
         .collect();
-    eprintln!(
-        "pa-merida t={:.1} facet-switch {:?}->{:?} total={:.1}ms{phases}{marks} other={:.1}ms",
+    tracing::info!(
+        target: "pa_merida::facet",
+        "t={:.1} facet-switch {:?}->{:?} total={:.1}ms{phases}{marks} other={:.1}ms",
         unix_ms(),
         report.from,
         report.to,

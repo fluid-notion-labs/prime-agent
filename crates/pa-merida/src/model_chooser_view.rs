@@ -40,6 +40,7 @@ fn window_start(selected: usize, max: usize) -> usize {
 
 impl Render for ModelChooserView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _timed = crate::timing::timed("model_chooser_render");
         let state = self.state.read(cx);
         let chooser = state.chooser();
         let current = state.model().cloned();

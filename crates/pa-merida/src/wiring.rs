@@ -9,13 +9,13 @@ use std::time::Duration;
 use pa_types::daemon::PromptMode;
 use serde_json::Value;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
-use tracing::debug;
+use tracing::{debug, warn};
 
 use crate::app_state::{ConnectionStatus, MessageSink, TranscriptRow, UiUpdate};
 use crate::current_model::CurrentModel;
 use crate::daemon_client::{DaemonClient, DaemonEvent};
+use crate::devforge::{DevforgeCmd, DevforgeSeam, parse_directive};
 use crate::model_chooser::ModelEntry;
-use crate::devforge::{parse_directive, DevforgeCmd, DevforgeSeam};
 use crate::session_tree_model::{SessionListRequest, SessionTreeModel};
 use crate::task_item::TaskItem;
 use crate::transcript::TranscriptModel;
@@ -161,7 +161,7 @@ fn spawn_startup_model(client: &DaemonClient, scope: SessionScope, ui: &Unbounde
                 }
                 Some((provider, model_id)) => {
                     if let Err(error) = client.set_model(&scope.session, provider, model_id).await {
-                        eprintln!("pa-merida: PA_MERIDA_MODEL {spec}: {error:#}");
+                        warn!("PA_MERIDA_MODEL {spec}: {error:#}");
                         scope.send(&ui, UiUpdate::Error(format!("Model not changed: {error}")));
                     }
                 }
@@ -181,7 +181,7 @@ fn spawn_list_models(client: &DaemonClient, scope: SessionScope, ui: &UnboundedS
                 scope.send(&ui, UiUpdate::Models(ModelEntry::from_reply(&data)));
             }
             Err(error) => {
-                eprintln!("pa-merida: get_available_models: {error:#}");
+                warn!("get_available_models: {error:#}");
                 scope.send(
                     &ui,
                     UiUpdate::Error(format!("Could not list models: {error}")),
@@ -204,7 +204,7 @@ fn spawn_session_tree_refresh(
         let data = match client.list_all().await {
             Ok(data) => data,
             Err(error) => {
-                eprintln!("pa-merida: list all sessions: {error:#}");
+                warn!("list all sessions: {error:#}");
                 let _ = ui.send(UiUpdate::SessionTreeError {
                     request,
                     error: format!("Could not list sessions: {error}"),
@@ -219,6 +219,7 @@ fn spawn_session_tree_refresh(
 }
 
 /// Read the session's model and thinking level and hand them to the UI.
+#[tracing::instrument(level = "debug", target = "pa_merida::span", skip_all)]
 async fn report_model(client: &DaemonClient, scope: &SessionScope, ui: &UnboundedSender<UiUpdate>) {
     match client.get_state(&scope.session).await {
         Ok(data) => {
@@ -226,11 +227,12 @@ async fn report_model(client: &DaemonClient, scope: &SessionScope, ui: &Unbounde
                 scope.send(&ui, UiUpdate::Model(model));
             }
         }
-        Err(error) => eprintln!("pa-merida: get_state: {error:#}"),
+        Err(error) => warn!("get_state: {error:#}"),
     }
 }
 
 /// Connect with 1s-doubling backoff: `None` when every attempt fails.
+#[tracing::instrument(level = "debug", target = "pa_merida::span", skip_all)]
 async fn connect_with_retries(
     socket_path: &Path,
     _ui: &UnboundedSender<UiUpdate>,
@@ -242,7 +244,7 @@ async fn connect_with_retries(
         }
         match DaemonClient::connect(socket_path).await {
             Ok(pair) => return Some(pair),
-            Err(error) => eprintln!("pa-merida: daemon connect: {error:#}"),
+            Err(error) => warn!("daemon connect: {error:#}"),
         }
     }
     None
@@ -252,6 +254,7 @@ async fn connect_with_retries(
 /// `PA_MERIDA_SESSION` (else the first), and return the client, its event
 /// stream, and the session id. With no live session it creates one; any
 /// failure is reported to the UI as an error.
+#[tracing::instrument(level = "debug", target = "pa_merida::span", skip_all)]
 async fn discover_session(
     client: DaemonClient,
     events: UnboundedReceiver<DaemonEvent>,
@@ -260,7 +263,7 @@ async fn discover_session(
     let data = match client.list().await {
         Ok(data) => data,
         Err(error) => {
-            eprintln!("pa-merida: session discovery: {error:#}");
+            warn!("session discovery: {error:#}");
             let _ = ui.send(UiUpdate::Error(format!("Could not list sessions: {error}")));
             return None;
         }
@@ -273,8 +276,10 @@ async fn discover_session(
             match client.create(&cwd.display().to_string()).await {
                 Ok(session) => session,
                 Err(error) => {
-                    eprintln!("pa-merida: create session: {error:#}");
-                    let _ = ui.send(UiUpdate::Error(format!("Could not create a session: {error}")));
+                    warn!("create session: {error:#}");
+                    let _ = ui.send(UiUpdate::Error(format!(
+                        "Could not create a session: {error}"
+                    )));
                     return None;
                 }
             }
@@ -283,7 +288,7 @@ async fn discover_session(
     let session = match client.attach(&session).await {
         Ok(session) => session,
         Err(error) => {
-            eprintln!("pa-merida: attach {session}: {error:#}");
+            warn!("attach {session}: {error:#}");
             let _ = ui.send(UiUpdate::Error(format!(
                 "Could not attach to {session}: {error}"
             )));
@@ -308,6 +313,7 @@ fn session_id_from_list(data: &Value, preferred: Option<&str>) -> Option<String>
 }
 
 /// Load the subagent children for the tasklist view.
+#[tracing::instrument(level = "debug", target = "pa_merida::span", skip_all)]
 async fn session_tasks(client: &DaemonClient, session: &str) -> Vec<TaskItem> {
     // cfg(debug_assertions): PA_MERIDA_TASK_FIXTURE overrides with a fixture JSON file.
     #[cfg(debug_assertions)]
@@ -318,7 +324,7 @@ async fn session_tasks(client: &DaemonClient, session: &str) -> Vec<TaskItem> {
         {
             Ok(data) => TaskItem::from_children_response(&data),
             Err(e) => {
-                eprintln!("pa-merida: PA_MERIDA_TASK_FIXTURE read failed: {e:#}");
+                warn!("PA_MERIDA_TASK_FIXTURE read failed: {e:#}");
                 Vec::new()
             }
         }
@@ -326,7 +332,7 @@ async fn session_tasks(client: &DaemonClient, session: &str) -> Vec<TaskItem> {
         match client.get_rlm_children(session).await {
             Ok(data) => TaskItem::from_children_response(&data),
             Err(e) => {
-                eprintln!("pa-merida: get_rlm_children: {e:#}");
+                warn!("get_rlm_children: {e:#}");
                 Vec::new()
             }
         }
@@ -335,7 +341,7 @@ async fn session_tasks(client: &DaemonClient, session: &str) -> Vec<TaskItem> {
     let tasks = match client.get_rlm_children(session).await {
         Ok(data) => TaskItem::from_children_response(&data),
         Err(e) => {
-            eprintln!("pa-merida: get_rlm_children: {e:#}");
+            warn!("get_rlm_children: {e:#}");
             Vec::new()
         }
     };
@@ -388,9 +394,21 @@ async fn pump(
                             }
                         }
                     }
-                    for update in wire_update(&mut model, &event) {
+                    let wire_started = std::time::Instant::now();
+                    let updates = wire_update(&mut model, &event);
+                    let update_count = updates.len();
+                    for update in updates {
                         scope.send(&ui, update);
                     }
+                    debug!(
+                        target: "pa_merida::pump",
+                        event = event_kind(&event),
+                        backlog = events.len(),
+                        updates = update_count,
+                        model_rows = model.rows().len(),
+                        elapsed_us = wire_started.elapsed().as_micros() as u64,
+                        "wire_update"
+                    );
                 }
             },
             notice = devforge.notices.recv() => {
@@ -408,7 +426,7 @@ async fn pump(
                             )
                             .await
                         {
-                            eprintln!("pa-merida: devforge notice send failed: {error:#}");
+                            warn!("devforge notice send failed: {error:#}");
                             scope.send(&ui, UiUpdate::Error(format!("send failed: {error:#}")));
                         }
                     });
@@ -433,7 +451,7 @@ async fn pump(
                     let attached_session = match client.attach(&target).await {
                         Ok(session) => session,
                         Err(error) => {
-                            eprintln!("pa-merida: attach {target}: {error:#}");
+                            warn!("attach {target}: {error:#}");
                             scope.send(
                                 &ui,
                                 UiUpdate::Error(format!("Could not attach to {target}: {error}")),
@@ -460,7 +478,7 @@ async fn pump(
                         generation: scope.generation,
                     });
                     if let Err(error) = client.detach(&previous_session).await {
-                        eprintln!("pa-merida: detach {previous_session}: {error:#}");
+                        warn!("detach {previous_session}: {error:#}");
                         scope.send(
                             &ui,
                             UiUpdate::Error(format!(
@@ -490,7 +508,7 @@ async fn pump(
                         match client.set_model(&scope.session, &provider, &model_id).await {
                             Ok(()) => report_model(&client, &scope, &ui).await,
                             Err(error) => {
-                                eprintln!("pa-merida: set_model {provider}/{model_id}: {error:#}");
+                                warn!("set_model {provider}/{model_id}: {error:#}");
                                 scope.send(
                                     &ui,
                                     UiUpdate::Error(format!("Model not changed: {error}")),
@@ -515,13 +533,26 @@ async fn pump(
                             .send_prompt(&scope.session, &text, queue_if_busy, PromptMode::Chat)
                             .await
                         {
-                            eprintln!("pa-merida: send failed: {error:#}");
+                            warn!("send failed: {error:#}");
                             scope.send(&ui, UiUpdate::Error("Message could not be sent".to_owned()));
                         }
                     });
                 }
             },
         }
+    }
+}
+
+/// Short name of a daemon event for logs: the session event's `type`, else the frame kind.
+fn event_kind(event: &DaemonEvent) -> &str {
+    match event {
+        DaemonEvent::SessionEvent { event, .. } => event
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or("session_event"),
+        DaemonEvent::SnapshotChunk { .. } => "snapshot_chunk",
+        DaemonEvent::DaemonClosing { .. } => "daemon_closing",
+        DaemonEvent::Other(_) => "other",
     }
 }
 
