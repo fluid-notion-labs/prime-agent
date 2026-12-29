@@ -76,6 +76,7 @@ pub struct MeridaApp {
 impl Render for MeridaApp {
     fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let _trace = facet_trace::phase("app_render");
+        crate::frame_stats::root_render();
         let open = self.demo.as_ref().map(|d| d.read(cx).open());
         let demo_open = self.demo_open;
         self.demo_bar

@@ -402,6 +402,7 @@ impl AppState {
     }
 
     pub fn replace_rows(&mut self, rows: Vec<TranscriptRow>) {
+        crate::frame_stats::rows_pushed(rows.len());
         self.transcript = rows;
         self.transcript_revision += 1;
     }
