@@ -14,8 +14,8 @@ use tracing::debug;
 use crate::app_state::{ConnectionStatus, MessageSink, TranscriptRow, UiUpdate};
 use crate::current_model::CurrentModel;
 use crate::daemon_client::{DaemonClient, DaemonEvent};
-use crate::model_chooser::ModelEntry;
 use crate::devforge::{parse_directive, DevforgeCmd, DevforgeSeam};
+use crate::model_chooser::ModelEntry;
 use crate::session_tree_model::{SessionListRequest, SessionTreeModel};
 use crate::task_item::TaskItem;
 use crate::transcript::TranscriptModel;
@@ -87,6 +87,7 @@ impl MessageSink for DaemonSink {
 /// devforge seam's notices are forwarded into the session as `[devforge]`
 /// prompts, and `devforge …` lines in assistant replies are parsed back
 /// into daemon commands.
+#[must_use]
 pub fn launch(
     runtime: &tokio::runtime::Handle,
     socket_path: std::path::PathBuf,
@@ -221,7 +222,7 @@ async fn report_model(client: &DaemonClient, scope: &SessionScope, ui: &Unbounde
     match client.get_state(&scope.session).await {
         Ok(data) => {
             if let Some(model) = CurrentModel::from_state(&data) {
-                scope.send(&ui, UiUpdate::Model(model));
+                scope.send(ui, UiUpdate::Model(model));
             }
         }
         Err(error) => eprintln!("pa-merida: get_state: {error:#}"),
@@ -264,17 +265,18 @@ async fn discover_session(
         }
     };
     let listed = session_id_from_list(&data, std::env::var("PA_MERIDA_SESSION").ok().as_deref());
-    let session = match listed {
-        Some(session) => session,
-        None => {
-            let cwd = std::env::current_dir().unwrap_or_default();
-            match client.create(&cwd.display().to_string()).await {
-                Ok(session) => session,
-                Err(error) => {
-                    eprintln!("pa-merida: create session: {error:#}");
-                    let _ = ui.send(UiUpdate::Error(format!("Could not create a session: {error}")));
-                    return None;
-                }
+    let session = if let Some(session) = listed {
+        session
+    } else {
+        let cwd = std::env::current_dir().unwrap_or_default();
+        match client.create(&cwd.display().to_string()).await {
+            Ok(session) => session,
+            Err(error) => {
+                eprintln!("pa-merida: create session: {error:#}");
+                let _ = ui.send(UiUpdate::Error(format!(
+                    "Could not create a session: {error}"
+                )));
+                return None;
             }
         }
     };
@@ -567,11 +569,9 @@ fn wire_update(model: &mut TranscriptModel, event: &DaemonEvent) -> Vec<UiUpdate
             match event.get("type").and_then(Value::as_str) {
                 Some("agent_start") => updates.push(UiUpdate::Busy(true)),
                 Some("agent_end") => updates.push(UiUpdate::Busy(false)),
-                Some("turn_end") => {
-                    if event.get("error").and_then(Value::as_str).is_some() {
-                        updates.push(UiUpdate::Error("Error".to_owned()));
-                        updates.push(UiUpdate::Busy(false));
-                    }
+                Some("turn_end") if event.get("error").and_then(Value::as_str).is_some() => {
+                    updates.push(UiUpdate::Error("Error".to_owned()));
+                    updates.push(UiUpdate::Busy(false));
                 }
                 _ => {}
             }
@@ -650,7 +650,7 @@ mod tests {
     /// command (`list` answers with `list_data`), then `trailing_frames`,
     /// then it keeps answering and forwards every later envelope (prompts
     /// and steering) to the returned channel.
-    async fn serve_scripted(
+    fn serve_scripted(
         dir: &std::path::Path,
         list_data: Value,
         trailing_frames: Vec<Value>,
@@ -763,7 +763,7 @@ mod tests {
     async fn run_creates_a_session_when_the_daemon_has_none() {
         let dir = tempfile::tempdir().unwrap();
         let (socket_path, _prompts) =
-            serve_scripted(dir.path(), json!({ "sessions": [] }), vec![], false).await;
+            serve_scripted(dir.path(), json!({ "sessions": [] }), vec![], false);
         let (_outbox, outbox_rx) = mpsc::unbounded_channel();
         let (ui, mut ui_rx) = mpsc::unbounded_channel();
         let (seam, _notices, _cmds) = crate::devforge::dead_seam();
@@ -819,9 +819,8 @@ mod tests {
             json!({ "sessions": [{ "id": "s1", "activeSessionId": "abc" }] }),
             vec![snapshot, event, agent_end],
             false,
-        )
-        .await;
-        let (outbox, outbox_rx) = mpsc::unbounded_channel();
+        );
+        let (_outbox, outbox_rx) = mpsc::unbounded_channel();
         let (ui, mut ui_rx) = mpsc::unbounded_channel();
         let (seam, _notices, _cmds) = crate::devforge::dead_seam();
 
@@ -844,7 +843,7 @@ mod tests {
                 }
                 Ok(Some(UiUpdate::Rows(new_rows))) => rows = new_rows,
                 Ok(Some(UiUpdate::Busy(now_busy))) => busy.push(now_busy),
-                Ok(Some(UiUpdate::Tasks(_))) | Ok(Some(UiUpdate::Ready)) => {}
+                Ok(Some(UiUpdate::Tasks(_) | UiUpdate::Ready)) => {}
                 _ => break,
             }
         }
@@ -887,7 +886,7 @@ mod tests {
         while let Ok(update) = tokio::time::timeout(Duration::from_secs(5), ui_rx.recv()).await {
             match update.map(without_scope) {
                 Some(UiUpdate::Status(status)) => statuses.push(status),
-                Some(UiUpdate::Tasks(_)) | Some(UiUpdate::Ready) => {}
+                Some(UiUpdate::Tasks(_) | UiUpdate::Ready) => {}
                 _ => break,
             }
         }
@@ -905,7 +904,7 @@ mod tests {
         let serve_dir = dir.path().to_owned();
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(300)).await;
-            serve_scripted(&serve_dir, json!({}), vec![], false).await;
+            serve_scripted(&serve_dir, json!({}), vec![], false);
         });
 
         let (ui, mut ui_rx) = mpsc::unbounded_channel();
@@ -952,9 +951,8 @@ mod tests {
             json!({ "sessions": [{ "id": "s1", "activeSessionId": "abc" }] }),
             vec![],
             true,
-        )
-        .await;
-        let (outbox, outbox_rx) = mpsc::unbounded_channel();
+        );
+        let (_outbox, outbox_rx) = mpsc::unbounded_channel();
         let (ui, _ui_rx) = mpsc::unbounded_channel();
         let (seam, notices, _cmds) = crate::devforge::dead_seam();
         tokio::spawn(run(socket_path, ui, outbox_rx, seam));
@@ -990,7 +988,7 @@ mod tests {
     #[tokio::test]
     async fn send_prompt_carries_idea_mode_and_leaves_chat_wire_unchanged() {
         let dir = tempfile::tempdir().unwrap();
-        let (socket_path, mut prompts) = serve_scripted(dir.path(), json!({}), vec![], true).await;
+        let (socket_path, mut prompts) = serve_scripted(dir.path(), json!({}), vec![], true);
         let (client, _events) = DaemonClient::connect(&socket_path).await.unwrap();
         client.attach("abc").await.unwrap();
         for (mode, text) in [(PromptMode::Idea, "idea"), (PromptMode::Chat, "chat")] {
@@ -1023,8 +1021,7 @@ mod tests {
             json!({ "sessions": [{ "id": "s1", "activeSessionId": "abc" }] }),
             vec![event],
             true,
-        )
-        .await;
+        );
         let (_outbox, outbox_rx) = mpsc::unbounded_channel();
         let (ui, _ui_rx) = mpsc::unbounded_channel();
         let (seam, _notices, mut cmds) = crate::devforge::dead_seam();

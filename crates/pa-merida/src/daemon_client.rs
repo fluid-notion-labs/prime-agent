@@ -68,7 +68,7 @@ impl Shared {
     async fn fail_all(&self, error: &str) {
         let mut pending = self.pending.lock().await;
         for (_, reply) in pending.drain() {
-            let _ = reply.send(Err(anyhow!("{}", error)));
+            let _ = reply.send(Err(anyhow!("{error}")));
         }
     }
 }
@@ -246,10 +246,12 @@ impl DaemonClient {
         ))
     }
 
+    #[must_use]
     pub fn protocol(&self) -> &DaemonProtocolInfo {
         &self.protocol
     }
 
+    #[must_use]
     pub fn socket_path(&self) -> &Path {
         &self.socket_path
     }
@@ -482,7 +484,7 @@ impl DaemonClient {
             .request(DaemonCommand::GetRlmChildren {
                 id: None,
                 active_session_id: active_session_id.to_owned(),
-                rest: Default::default(),
+                rest: Map::default(),
             })
             .await?;
         if response.success {
@@ -620,13 +622,9 @@ pub(crate) mod fake_daemon {
                 "type": "daemon_hello",
                 "protocol": { "name": DAEMON_PROTOCOL_NAME, "version": DAEMON_PROTOCOL_VERSION }
             });
-            let _ = write_half
-                .write_all(format!("{}\n", hello).as_bytes())
-                .await;
+            let _ = write_half.write_all(format!("{hello}\n").as_bytes()).await;
             for frame in extra_frames {
-                let _ = write_half
-                    .write_all(format!("{}\n", frame).as_bytes())
-                    .await;
+                let _ = write_half.write_all(format!("{frame}\n").as_bytes()).await;
             }
             let mut reader = BufReader::new(read_half);
             let mut line = String::new();
@@ -657,9 +655,7 @@ pub(crate) mod fake_daemon {
                     "error": rejected.then_some("Agent is already processing."),
                     "data": { "echoed": command }
                 });
-                let _ = write_half
-                    .write_all(format!("{}\n", reply).as_bytes())
-                    .await;
+                let _ = write_half.write_all(format!("{reply}\n").as_bytes()).await;
             }
         });
         socket_path
@@ -773,9 +769,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let socket_path = dir.path().join("nothing-here.sock");
         let result = DaemonClient::connect(&socket_path).await;
-        let error = match result {
-            Err(error) => error,
-            Ok(_) => panic!("connect should fail on a missing socket"),
+        let Err(error) = result else {
+            panic!("connect should fail on a missing socket")
         };
         assert!(error.to_string().contains("Failed to connect"));
     }
@@ -793,14 +788,11 @@ mod tests {
                 "type": "daemon_hello",
                 "protocol": { "name": "wrong-daemon", "version": 1 }
             });
-            let _ = write_half
-                .write_all(format!("{}\n", hello).as_bytes())
-                .await;
+            let _ = write_half.write_all(format!("{hello}\n").as_bytes()).await;
             drop(read_half);
         });
-        let error = match DaemonClient::connect(&socket_path).await {
-            Err(error) => error,
-            Ok(_) => panic!("connect should reject an unknown protocol"),
+        let Err(error) = DaemonClient::connect(&socket_path).await else {
+            panic!("connect should reject an unknown protocol")
         };
         assert!(error.to_string().contains("Unknown daemon protocol"));
     }

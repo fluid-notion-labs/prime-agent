@@ -5,11 +5,14 @@
 //! reported SKIPPED with the reason; a skip is never a pass. Any FAILED scenario fails the test.
 //! Set `STORY=<substring>` to run only matching feature files or scenarios. Run with
 //! `--nocapture` to see the report on success.
+
+// Story scripts are linear step lists; splitting them hides the sequence they pin.
+#![allow(clippy::too_many_lines)]
 #![cfg(debug_assertions)]
 
 use std::path::{Path, PathBuf};
 
-use gpui::{accesskit, AppContext, Entity, TestAppContext, VisualTestContext, WindowHandle};
+use gpui::{AppContext, Entity, TestAppContext, VisualTestContext, WindowHandle};
 use pa_merida::app_state::{AppState, UiUpdate};
 use pa_merida::dev_relay::{relay_action_to_request, RelayAction, RelayActionKind};
 use pa_merida::devforge::dead_seam;
@@ -358,25 +361,21 @@ fn parse_step(text: &str) -> Result<Step, String> {
                 body => (body, 5),
             };
             match body {
-                [target_words @ .., "exists"] => Ok(Step::Exists(
-                    target(target_words, &quotes).ok_or_else(unsupported)?,
-                    timeout,
-                )),
                 [target_words @ .., "does", "not", "exist"] => Ok(Step::Absent(
                     target(target_words, &quotes).ok_or_else(unsupported)?,
                 )),
-                [target_words @ .., "is", "visible"] => Ok(Step::Exists(
-                    target(target_words, &quotes).ok_or_else(unsupported)?,
-                    timeout,
-                )),
-                [target_words @ .., "was", "dismissed"] => Ok(Step::Disappears(
-                    target(target_words, &quotes).ok_or_else(unsupported)?,
-                    timeout,
-                )),
-                [target_words @ .., "disappears"] => Ok(Step::Disappears(
-                    target(target_words, &quotes).ok_or_else(unsupported)?,
-                    timeout,
-                )),
+                [target_words @ .., "exists"] | [target_words @ .., "is", "visible"] => {
+                    Ok(Step::Exists(
+                        target(target_words, &quotes).ok_or_else(unsupported)?,
+                        timeout,
+                    ))
+                }
+                [target_words @ .., "was", "dismissed"] | [target_words @ .., "disappears"] => {
+                    Ok(Step::Disappears(
+                        target(target_words, &quotes).ok_or_else(unsupported)?,
+                        timeout,
+                    ))
+                }
                 _ => Err(unsupported()),
             }
         }
@@ -492,7 +491,7 @@ fn open_world<'a>(
     });
     let state = cx.new(|_| AppState::new("/test/daemon.sock"));
     state.update(cx, |state, _| {
-        state.apply_update(UiUpdate::Ready, &mut || {})
+        state.apply_update(UiUpdate::Ready, &mut || {});
     });
     let sink: Box<dyn pa_merida::app_state::MessageSink> = Box::new(sink);
     let window = cx.add_window({
@@ -546,14 +545,11 @@ fn nodes(cx: &mut VisualTestContext) -> Vec<Node> {
             label: text(&node["aria"]["label"]),
             description: text(&node["aria"]["description"]),
             value: text(&node["aria"]["value"]),
-            children: node["children"]
-                .as_array()
-                .map(|keys| {
-                    keys.iter()
-                        .filter_map(|key| key.as_str().map(str::to_owned))
-                        .collect()
-                })
-                .unwrap_or_default(),
+            children: node["children"].as_array().map_or_default(|keys| {
+                keys.iter()
+                    .filter_map(|key| key.as_str().map(str::to_owned))
+                    .collect()
+            }),
         })
         .collect()
 }

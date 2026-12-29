@@ -21,7 +21,7 @@ pub struct Layout {
     temp: f64,
 }
 
-/// SplitMix64: tiny, fixed, good enough for the starting jitter.
+/// `SplitMix64`: tiny, fixed, good enough for the starting jitter.
 fn next_unit(state: &mut u64) -> f64 {
     *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
     let mut z = *state;
@@ -32,6 +32,7 @@ fn next_unit(state: &mut u64) -> f64 {
 
 impl Layout {
     /// Start on a spiral with seeded jitter, then settle.
+    #[must_use]
     pub fn new(graph: &Graph) -> Self {
         let mut state = SEED;
         let pos = (0..graph.nodes.len())
@@ -42,11 +43,17 @@ impl Layout {
             })
             .collect();
         let edges = graph.edges.iter().map(|e| (e.from, e.to)).collect();
-        let mut layout = Self { pos, edges, pinned: None, temp: REST };
+        let mut layout = Self {
+            pos,
+            edges,
+            pinned: None,
+            temp: REST,
+        };
         layout.settle(1000);
         layout
     }
 
+    #[must_use]
     pub fn positions(&self) -> &[[f64; 2]] {
         &self.pos
     }
@@ -123,7 +130,10 @@ impl Layout {
     }
 
     fn delta(&self, i: usize, j: usize) -> (f64, f64, f64) {
-        let (mut dx, mut dy) = (self.pos[i][0] - self.pos[j][0], self.pos[i][1] - self.pos[j][1]);
+        let (mut dx, mut dy) = (
+            self.pos[i][0] - self.pos[j][0],
+            self.pos[i][1] - self.pos[j][1],
+        );
         let mut dist = dx.hypot(dy);
         if dist < 1e-6 {
             // Same spot: split along an index-derived direction.
@@ -172,8 +182,12 @@ mod tests {
     use serde_json::json;
 
     fn graph(cap: usize) -> Graph {
-        let items: Vec<serde_json::Value> = (0..40).map(|i| json!({"k": i, "v": [i, i + 1]})).collect();
-        Graph::from_provider(&JsonProvider::new(json!({"items": items, "link": "#/items/3"})), cap)
+        let items: Vec<serde_json::Value> =
+            (0..40).map(|i| json!({"k": i, "v": [i, i + 1]})).collect();
+        Graph::from_provider(
+            &JsonProvider::new(json!({"items": items, "link": "#/items/3"})),
+            cap,
+        )
     }
 
     #[test]
@@ -188,7 +202,11 @@ mod tests {
         let mut layout = Layout::new(&g);
         assert!(g.nodes.len() > 100, "nodes: {}", g.nodes.len());
         assert!(layout.step() < FROZEN * 2.0, "still moving");
-        assert!(layout.min_distance() >= 2.0 * NODE_RADIUS, "overlap: {}", layout.min_distance());
+        assert!(
+            layout.min_distance() >= 2.0 * NODE_RADIUS,
+            "overlap: {}",
+            layout.min_distance()
+        );
     }
 
     #[test]

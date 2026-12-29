@@ -3,6 +3,39 @@
 //! The window layer (`main.rs`) composes the regions from these modules;
 //! everything testable lives here.
 
+// Pixel, layout and colour math converts between integer and float coordinates; the values are
+// bounded by window and texture sizes, so the checked conversions would only add noise.
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap
+)]
+// View render and layout bodies are flat sequences of element builders; splitting them adds
+// indirection without changing the flow.
+#![allow(clippy::too_many_lines)]
+// The crate is an application, not a library API: its fallible helpers and panics are
+// documented at the call sites that handle them.
+#![allow(clippy::missing_errors_doc, clippy::missing_panics_doc)]
+// gpui view and renderer trait methods fix these signatures (`self`, by-value handles, `Result`).
+#![allow(
+    clippy::needless_pass_by_value,
+    clippy::unused_self,
+    clippy::unnecessary_wraps,
+    clippy::trivially_copy_pass_by_ref
+)]
+// Geometry code names coordinate pairs after their axes (`dx`/`dy`, `x0`/`x1`) and tuple
+// shapes mirror the layout data.
+#![allow(
+    clippy::similar_names,
+    clippy::many_single_char_names,
+    clippy::type_complexity
+)]
+// `TaskItem::from_str` returns an `Option`, so it is not the `FromStr` trait method.
+#![allow(clippy::should_implement_trait)]
+// The two string builders format a handful of short rows once per frame at most.
+#![allow(clippy::format_collect)]
+
 pub mod app_state;
 #[cfg(feature = "bevy-3d")]
 mod bevy_3d;

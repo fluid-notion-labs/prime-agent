@@ -8,8 +8,8 @@
 //! an early return. Only mode names and durations are recorded.
 
 use std::cell::RefCell;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use crate::app_state::AppMode;

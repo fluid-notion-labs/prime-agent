@@ -5,15 +5,15 @@
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Render, SharedString,
-    Window, div, px, rgb,
+    div, px, rgb, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Render,
+    SharedString, Window,
 };
 
 use crate::demos::{DemoId, DemoView, TreeFile};
 #[cfg(feature = "bevy-3d")]
 use crate::graph_3d_view::Graph3dView;
 #[cfg(feature = "bevy-3d")]
-use crate::keymap::{Action, lookup};
+use crate::keymap::{lookup, Action};
 use crate::theme;
 use crate::tree_view::TreeView;
 use crate::treemap_view::TreemapView;
@@ -44,10 +44,12 @@ impl DemoScreen {
         screen
     }
 
+    #[must_use]
     pub fn open(&self) -> DemoId {
         self.open
     }
 
+    #[must_use]
     pub fn treemap(&self) -> Option<&Entity<TreemapView>> {
         self.built.iter().find_map(|(_, view)| match view {
             DemoView::Treemap(treemap) => Some(treemap),
@@ -107,7 +109,7 @@ impl DemoScreen {
                 if binding.action == Action::StepGraph3dYaw {
                     if let Some(DemoView::Graph3d(graph)) = self.view(self.open) {
                         let graph = graph.clone();
-                        graph.update(cx, |graph, cx| graph.step_yaw(cx));
+                        graph.update(cx, super::graph_3d_view::Graph3dView::step_yaw);
                         cx.stop_propagation();
                     }
                 }
@@ -118,14 +120,15 @@ impl DemoScreen {
         #[cfg(feature = "bevy-3d")]
         if let Some(graph) = self.open_graph_3d().filter(|_| key == "m") {
             let graph = graph.clone();
-            graph.update(cx, |graph, cx| graph.cycle_scene(cx));
+            graph.update(cx, super::graph_3d_view::Graph3dView::cycle_scene);
             cx.stop_propagation();
             return;
         }
         #[cfg(feature = "bevy-3d")]
         if let Some(graph) = self.open_graph_3d() {
             let graph = graph.clone();
-            if key == "escape" && graph.update(cx, |graph, cx| graph.close_picker(cx)) {
+            if key == "escape" && graph.update(cx, super::graph_3d_view::Graph3dView::close_picker)
+            {
                 cx.stop_propagation();
                 return;
             }

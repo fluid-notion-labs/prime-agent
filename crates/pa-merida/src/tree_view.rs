@@ -9,8 +9,8 @@
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    ClickEvent, Context, EventEmitter, Keystroke, Render, ScrollStrategy, SharedString,
-    UniformListScrollHandle, Window, div, px, rgb, uniform_list,
+    div, px, rgb, uniform_list, ClickEvent, Context, EventEmitter, Keystroke, Render,
+    ScrollStrategy, SharedString, UniformListScrollHandle, Window,
 };
 use serde_json::Value;
 
@@ -32,6 +32,7 @@ pub enum ExperimentalAction {
 
 /// PROVISIONAL: ctrl-alt-* is the experimental key area, not decided yet.
 /// All ctrl-alt bindings live here so they are easy to move later.
+#[must_use]
 pub fn experimental_key(ks: &Keystroke) -> Option<ExperimentalAction> {
     let m = &ks.modifiers;
     if m.control && m.alt && !m.shift && !m.platform {
@@ -53,10 +54,7 @@ fn kind_glyph(kind: NodeKind, has_links: bool) -> Option<(&'static str, u32)> {
         (NodeKind::Array, _) => Some(("[ ]", theme::KIND_ARRAY)),
         (NodeKind::Link, true) => Some(("→", theme::LINK)),
         (NodeKind::Link, false)
-        | (NodeKind::String, _)
-        | (NodeKind::Number, _)
-        | (NodeKind::Boolean, _)
-        | (NodeKind::Null, _) => None,
+        | (NodeKind::String | NodeKind::Number | NodeKind::Boolean | NodeKind::Null, _) => None,
     }
 }
 
@@ -229,14 +227,14 @@ impl Render for TreeView {
                         };
                         let label = row.label;
                         let flat_id: String = path.iter().map(|i| format!("{i}.")).collect();
-                        let aria: SharedString = if !has_links {
-                            label.clone().into()
-                        } else {
+                        let aria: SharedString = if has_links {
                             let targets: Vec<&str> = links
                                 .iter()
                                 .map(|l| l.label.trim_start_matches("-> "))
                                 .collect();
                             format!("{} (links: {})", label, targets.join(", ")).into()
+                        } else {
+                            label.clone().into()
                         };
                         // Containers show just their key; scalars and links split at the first ':'.
                         let key_text = match kind {

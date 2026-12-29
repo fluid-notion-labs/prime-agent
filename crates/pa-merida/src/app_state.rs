@@ -11,7 +11,7 @@ use crate::model_chooser::{ChooserState, ModelEntry};
 use crate::session_tree_model::{FlatRow, SessionListRequest, SessionRef, SessionTreeModel};
 use crate::synopsis_view::MOCK_TRANSCRIPT;
 use crate::task_item::TaskItem;
-use gpui::{ListAlignment, ListOffset, ListState, px};
+use gpui::{px, ListAlignment, ListOffset, ListState};
 
 /// Wire status of the daemon connection.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,9 +74,10 @@ impl AppMode {
 }
 
 /// One entry in the view-filter picker.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ViewFilter {
     // --- Conversation ---
+    #[default]
     All,
     Chat,
     UserOnly,
@@ -98,14 +99,9 @@ pub enum ViewFilter {
     UsageCost,
 }
 
-impl Default for ViewFilter {
-    fn default() -> Self {
-        Self::All
-    }
-}
-
 impl ViewFilter {
     /// Human-readable label shown in the picker.
+    #[must_use]
     pub fn label(self) -> &'static str {
         match self {
             Self::All => "All messages",
@@ -127,6 +123,7 @@ impl ViewFilter {
     }
 
     /// Group label for the picker's visual grouping.
+    #[must_use]
     pub fn group(self) -> &'static str {
         match self {
             Self::All => "",
@@ -141,6 +138,7 @@ impl ViewFilter {
     }
 
     /// Whether `row` should be shown under this filter.
+    #[must_use]
     pub fn matches(self, row: &TranscriptRow) -> bool {
         match self {
             Self::All | Self::Protocol => true,
@@ -150,7 +148,11 @@ impl ViewFilter {
             ),
             Self::UserOnly => matches!(row, TranscriptRow::User { .. }),
             Self::AssistantOnly => matches!(row, TranscriptRow::Assistant { .. }),
-            Self::Thinking => false, // thinking stripped in wiring; no rows today
+            Self::Thinking
+            | Self::Compaction
+            | Self::AgentMessages
+            | Self::SubagentProgress
+            | Self::UsageCost => false, // thinking stripped in wiring; no rows today
             Self::Tools => matches!(row, TranscriptRow::Tool { .. }),
             Self::Bash => {
                 matches!(row, TranscriptRow::Tool { name, .. } if name == "bash")
@@ -163,11 +165,7 @@ impl ViewFilter {
             }
             Self::ToolErrors => {
                 matches!(row, TranscriptRow::Tool { text, .. } if text.starts_with("error:"))
-            }
-            // Future entries: 0 rows today.
-            Self::Compaction | Self::AgentMessages | Self::SubagentProgress | Self::UsageCost => {
-                false
-            }
+            } // Future entries: 0 rows today.
         }
     }
 
@@ -210,11 +208,13 @@ impl EarlyQueue {
     }
 
     /// Whether a mode is waiting.
+    #[must_use]
     pub fn has_queued(&self) -> bool {
         self.queued.is_some()
     }
 
     /// Label for the loading hint.
+    #[must_use]
     pub fn hint(&self) -> Option<&'static str> {
         match self.queued {
             Some(AppMode::Tasklist) => Some("loading, tasklist queued"),
@@ -321,7 +321,7 @@ impl AppState {
         }
     }
 
-    /// List state for the transcript — rendered by TranscriptView and scrolled by
+    /// List state for the transcript — rendered by `TranscriptView` and scrolled by
     /// key handlers in the Composer.
     #[must_use]
     pub fn transcript_list(&self) -> &ListState {
@@ -484,7 +484,7 @@ impl AppState {
     }
 
     /// Toggle the synopsis facet (ctrl-shift-Y). Opens from Chat or
-    /// SessionTree; closes (back to Chat) when already open. Does not
+    /// `SessionTree`; closes (back to Chat) when already open. Does not
     /// interrupt overlays or the tasklist. Before the UI is ready the press
     /// is queued. Returns `true` when the key was handled.
     pub fn toggle_synopsis(&mut self) -> bool {
@@ -551,7 +551,7 @@ impl AppState {
         true
     }
 
-    /// Return to Chat mode from any overlay (Tasklist or ViewPicker).
+    /// Return to Chat mode from any overlay (Tasklist or `ViewPicker`).
     pub fn exit_mode(&mut self) -> bool {
         if self.mode == AppMode::Chat {
             return false;
@@ -579,7 +579,7 @@ impl AppState {
         self.view_filter
     }
 
-    /// Set the active view filter directly (called by picker_commit).
+    /// Set the active view filter directly (called by `picker_commit`).
     pub fn set_view_filter(&mut self, filter: ViewFilter) {
         self.view_filter = filter;
     }
@@ -630,6 +630,7 @@ impl AppState {
 
     /// Filtered variant list matching the current query (case-insensitive
     /// substring on label or group).
+    #[must_use]
     pub fn picker_filtered(&self) -> Vec<ViewFilter> {
         let q = self.picker_query.to_lowercase();
         ViewFilter::ALL
@@ -1005,10 +1006,10 @@ mod tests {
         );
 
         assert_eq!(state.mode(), AppMode::Chat);
-        assert!(state.transcript().is_empty());
+        assert_eq!(state.transcript(), []);
         assert!(!state.is_busy());
         state.apply_update(scoped_rows("a", 0, "stale a"), &mut || {});
-        assert!(state.transcript().is_empty());
+        assert_eq!(state.transcript(), []);
         state.apply_update(scoped_rows("b", 1, "current b"), &mut || {});
         assert_eq!(
             state.transcript(),
@@ -1025,7 +1026,7 @@ mod tests {
             &mut || {},
         );
         state.apply_update(scoped_rows("a", 0, "ancient a"), &mut || {});
-        assert!(state.transcript().is_empty());
+        assert_eq!(state.transcript(), []);
     }
 
     #[test]
@@ -1141,8 +1142,8 @@ mod tests {
         // Mash both toggles: second press back to Chat wins.
         state.toggle_tasklist(); // queue: Tasklist
         state.toggle_tasklist(); // queue: Tasklist (no-op toggle of same key)
-        // Actually toggles queue each time since it's always enqueue(Tasklist).
-        // Verify the queue holds exactly Tasklist.
+                                 // Actually toggles queue each time since it's always enqueue(Tasklist).
+                                 // Verify the queue holds exactly Tasklist.
         assert_eq!(state.early_queue.queued, Some(AppMode::Tasklist));
     }
 
