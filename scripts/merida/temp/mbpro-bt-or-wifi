@@ -1,0 +1,9 @@
+#!/bin/bash
+# prints best reachable ssh host for mbpro: Wi-Fi first (faster when it works), then bluetooth PAN.
+# usage: ssh $(mbpro-bt-or-wifi) ...   ;  mbpro-bt-or-wifi -v shows both results
+O="-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=10 -o ServerAliveCountMax=3"
+for h in nick@192.168.1.172 nick@10.99.0.2; do
+  if ssh $O $h true 2>/dev/null; then echo "${h#nick@}"; exit 0; fi
+  [ "$1" = -v ] && echo "down: $h" >&2
+done
+echo "mbpro unreachable" >&2; exit 1
