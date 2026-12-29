@@ -595,6 +595,11 @@ pub(crate) enum Outbound {
 ///
 /// Returns an error when the supervisor cannot start or its serve loop fails.
 pub async fn run_supervisor(options: SupervisorOptions) -> Result<()> {
+    // Shed inherited descriptors: a detached supervisor outlives its launcher
+    // and must not hold its stray fds (a build-lock flock inherited from a test
+    // harness would starve builds). Only non-CLOEXEC fds close, so the async
+    // runtime's own descriptors stay.
+    pa_core::platform::process::close_inherited_fds();
     let supervisor = Arc::new(Supervisor::new(options)?);
     supervisor.run().await
 }

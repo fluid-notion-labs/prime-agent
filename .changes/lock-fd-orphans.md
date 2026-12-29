@@ -1,0 +1,1 @@
+- Fixed orphaned daemon and session-worker processes keeping inherited build-lock file descriptors, which starved other builds after a test or launcher died.
