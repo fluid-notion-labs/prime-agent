@@ -66,8 +66,6 @@ fn expand_socket_path_os(value: &std::ffi::OsStr) -> std::path::PathBuf {
     }
 }
 
-
-
 /// Try to connect to an endpoint within `timeout`; true when a peer accepts.
 /// A peer refused as another user's still counts as live, so stale-socket
 /// cleanup never unlinks it.
@@ -712,7 +710,8 @@ mod tests {
     /// Env-mutating resolver tests share one mutex so they don't race each other.
     fn env_lock() -> std::sync::MutexGuard<'static, ()> {
         static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        LOCK.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     #[test]
@@ -761,5 +760,4 @@ mod tests {
         let _ = resolve_daemon_socket_path(None);
         std::env::remove_var(ENV_DAEMON_SOCKET);
     }
-
 }
