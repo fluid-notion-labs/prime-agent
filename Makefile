@@ -219,7 +219,11 @@ target-slots-test:
 mb-build-watch-test:
 	python3 scripts/merida/test_mb_build_watch.py
 
-.PHONY: ftree ftree-check ftree-gates target-slots-test mb-build-watch-test
+# Push-and-build route to mbpro (scripts/merida/mb-run), tested with a fake ssh.
+mb-run-test:
+	python3 scripts/merida/test_mb_run.py
+
+.PHONY: ftree ftree-check ftree-gates target-slots-test mb-build-watch-test mb-run-test
 
 .PHONY: check deny windows-cross actionlint glibc-gate release-dry-run continuous-dry-run audit-build package catalog-assets catalog-assets-fixture catalog-assets-gates fold-gates restamp-gates shard-gates perf
 
