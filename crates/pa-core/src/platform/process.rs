@@ -86,6 +86,77 @@ pub fn set_no_window(command: &mut Command) {
 #[cfg(not(windows))]
 pub fn set_no_window(_command: &mut Command) {}
 
+/// Close the inherited descriptors above stdio (0/1/2).
+///
+/// Detached service processes (the supervisor daemon and its session workers)
+/// are reparented to init when their launcher dies. An inherited descriptor —
+/// e.g. a build-lock `flock` fd a test harness passed down from cargo — would
+/// otherwise keep a machine-wide lock held long after the launcher is gone.
+///
+/// Only descriptors *without* `FD_CLOEXEC` are closed: an fd marked CLOEXEC in
+/// the launcher never survives exec into this process, so every inherited fd
+/// present here lacks the flag, while everything this process opened itself
+/// (the async runtime's epoll/eventfd, sockets, files) is CLOEXEC and stays.
+/// That makes the shed safe at service entry even after the runtime is up.
+#[cfg(unix)]
+pub fn close_inherited_fds() {
+    // Linux: enumerate only the open descriptors via /proc (a soft-limit sweep
+    // would touch up to a million slots once the limit is raised).
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(entries) = std::fs::read_dir("/proc/self/fd") {
+            for entry in entries.flatten() {
+                if let Some(fd) = entry
+                    .file_name()
+                    .to_str()
+                    .and_then(|name| name.parse::<libc::c_int>().ok())
+                {
+                    close_if_inherited(fd);
+                }
+            }
+            return;
+        }
+        // /proc unreadable: fall through to the bounded sweep.
+    }
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: getrlimit fills the rlimit struct this call owns.
+    let max = if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit) } == 0
+        && limit.rlim_cur != libc::RLIM_INFINITY
+    {
+        limit.rlim_cur
+    } else {
+        // Unlimited or unreadable limit: a bounded sweep still sheds the low
+        // descriptors where inherited locks live.
+        4_096
+    };
+    for fd in 3..max {
+        close_if_inherited(fd as libc::c_int);
+    }
+}
+
+/// Close `fd` when it is an inherited stray: above stdio and lacking
+/// `FD_CLOEXEC`. A closed fd (`EBADF`) or a CLOEXEC fd is left alone.
+#[cfg(unix)]
+fn close_if_inherited(fd: libc::c_int) {
+    if fd <= 2 {
+        return;
+    }
+    // SAFETY: fcntl(F_GETFD) reads the descriptor flags of an open fd.
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
+    if flags >= 0 && flags & libc::FD_CLOEXEC == 0 {
+        // SAFETY: close(2) on an inherited descriptor lacking CLOEXEC.
+        unsafe { libc::close(fd) };
+    }
+}
+
+/// Windows: std spawns children with handle inheritance off except the stdio
+/// handles it wires explicitly, so no stray handle reaches a service process.
+#[cfg(not(unix))]
+pub fn close_inherited_fds() {}
+
 /// Raise the soft open-file limit to the hard limit and return the
 /// resulting soft limit (Node raises it the same way at startup). macOS
 /// refuses a soft limit above `kern.maxfilesperproc`, so the target is

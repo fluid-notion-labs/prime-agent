@@ -1304,6 +1304,10 @@ pub async fn run_worker() -> Result<()> {
     if std::env::var(WORKER_ROLE_ENV).unwrap_or_default() != "1" {
         return Err(anyhow!("worker mode requires {WORKER_ROLE_ENV}=1"));
     }
+    // Shed inherited descriptors (see run_supervisor): a worker outlives a
+    // dead launcher and must not hold its stray build-lock fds. Only
+    // non-CLOEXEC fds close, so the async runtime's own descriptors stay.
+    pa_core::platform::process::close_inherited_fds();
     // Structured logs land in the worker's captured stderr log.
     pa_ai::utils::log::install_stderr_log_sink();
     let config = WorkerConfig::from_env()?;
