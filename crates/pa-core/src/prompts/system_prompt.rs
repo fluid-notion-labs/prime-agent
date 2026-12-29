@@ -133,9 +133,14 @@ pub fn system_prompt_breakdown(options: &BuildSystemPromptOptions) -> SystemProm
     // The static prefix: the user's replacement prompt, or the layered files.
     match options.resources.system_prompt.as_deref() {
         Some(custom) if !custom.is_empty() => {
+            let (name, source) = if options.resources.memory_prompt.system.is_some() {
+                ("system-memories", "system/* memories (SYSTEM.md absent)")
+            } else {
+                ("custom", "--system-prompt")
+            };
             segments.push(PromptSegment::static_segment(
-                "custom",
-                "--system-prompt",
+                name,
+                source,
                 custom.to_string(),
             ));
         }
@@ -234,11 +239,12 @@ pub fn system_prompt_breakdown(options: &BuildSystemPromptOptions) -> SystemProm
 
     let appended = options.resources.append_system_prompt.join("\n\n");
     if !appended.is_empty() {
-        segments.push(PromptSegment::dynamic_segment(
-            "appended-prompt",
-            "--append-system-prompt",
-            appended,
-        ));
+        let (name, source) = if options.resources.memory_prompt.append.is_some() {
+            ("user-memories", "user/* memories (APPEND_SYSTEM.md absent)")
+        } else {
+            ("appended-prompt", "--append-system-prompt")
+        };
+        segments.push(PromptSegment::dynamic_segment(name, source, appended));
     }
 
     let assembled = segments
