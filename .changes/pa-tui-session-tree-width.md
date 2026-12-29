@@ -1,0 +1,1 @@
+- Doubled the Session column width in the agents view (40 to 80 cells on wide terminals) so long session names are no longer cut off.
