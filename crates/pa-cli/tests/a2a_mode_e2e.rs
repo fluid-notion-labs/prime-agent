@@ -241,6 +241,25 @@ impl A2a {
             .expect("the daemon answers")
     }
 
+    /// Wait for the task flow's post-settle detach: the session reads are
+    /// comparable once no A2A link holds an attach.
+    fn wait_detached(&self, active: &str) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let state = self.daemon(&json!({ "type": "get_state", "activeSessionId": active }))
+                ["data"]
+                .clone();
+            if state["attachedClients"] == 0 {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the a2a link stayed attached: {state}"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     /// The daemon sessions the A2A contexts host (not their child agents).
     fn sessions(&self) -> Vec<Value> {
         self.daemon(&json!({ "type": "list", "all": true }))["data"]["sessions"]
@@ -885,4 +904,127 @@ fn a_client_that_accepts_none_of_the_output_modes_gets_no_task() {
     )["result"]["task"]
         .clone();
     assert_eq!(state(&accepted), "TASK_STATE_COMPLETED", "{accepted}");
+}
+
+/// The session-method error envelope: the daemon's own failure text rides
+/// a JSON-RPC internal error with the prime-agent `ErrorInfo` detail.
+fn daemon_failure(message: &str) -> Value {
+    json!({
+        "jsonrpc": "2.0", "id": 1,
+        "error": {
+            "code": -32603,
+            "message": message,
+            "data": [{
+                "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                "reason": "DAEMON_COMMAND_FAILED",
+                "domain": "prime-agent",
+            }],
+        },
+    })
+}
+
+#[test]
+fn list_sessions_answers_the_daemon_catalog() {
+    let server = A2a::start(&json!({ "engine": "faux", "responses": ["ok"] }), None, &[]);
+    let task = server.send("hello", None, &json!({}))["result"]["task"].clone();
+    assert_eq!(state(&task), "TASK_STATE_COMPLETED", "{task}");
+    let sessions = server.sessions();
+    assert_eq!(sessions.len(), 1);
+    let active = sessions[0]["activeSessionId"].as_str().unwrap();
+    server.wait_detached(active);
+    // The whole catalog: the daemon's own `list --all` data, verbatim.
+    let expected = server.daemon(&json!({ "type": "list", "all": true }))["data"].clone();
+    assert_eq!(server.rpc("ListSessions", &json!({}))["result"], expected);
+    // A cwd scope rides the daemon's saved-session filter.
+    let cwd = sessions[0]["cwd"].clone();
+    let scoped = server.daemon(&json!({ "type": "list", "all": true, "cwd": cwd }))["data"].clone();
+    assert_eq!(
+        server.rpc("ListSessions", &json!({ "cwd": cwd }))["result"],
+        scoped
+    );
+}
+
+#[test]
+fn get_session_answers_the_daemon_state() {
+    let server = A2a::start(&json!({ "engine": "faux", "responses": ["ok"] }), None, &[]);
+    let task = server.send("hello", None, &json!({}))["result"]["task"].clone();
+    assert_eq!(state(&task), "TASK_STATE_COMPLETED", "{task}");
+    let sessions = server.sessions();
+    let active = sessions[0]["activeSessionId"].as_str().unwrap();
+    server.wait_detached(active);
+    let expected =
+        server.daemon(&json!({ "type": "get_state", "activeSessionId": active }))["data"].clone();
+    let got = server.rpc("GetSession", &json!({ "sessionId": active }));
+    assert_eq!(got["result"], expected);
+    assert_eq!(
+        got["result"]["messageCount"], 2,
+        "the user turn and its reply"
+    );
+    assert_eq!(
+        server.rpc("GetSession", &json!({ "sessionId": "nope" })),
+        daemon_failure("Unknown active session: nope")
+    );
+    let missing = server.rpc("GetSession", &json!({}));
+    assert_eq!(missing["error"]["code"], -32602, "{missing}");
+    assert_eq!(
+        missing["error"]["data"][0]["fieldViolations"][0]["field"],
+        "params"
+    );
+}
+
+#[test]
+fn fork_session_copies_full_history_by_default() {
+    let server = A2a::start(&json!({ "engine": "faux", "responses": ["ok"] }), None, &[]);
+    let task = server.send("hello", None, &json!({}))["result"]["task"].clone();
+    assert_eq!(state(&task), "TASK_STATE_COMPLETED", "{task}");
+    let sessions = server.sessions();
+    let active = sessions[0]["activeSessionId"].as_str().unwrap();
+    server.wait_detached(active);
+    let source =
+        server.daemon(&json!({ "type": "get_state", "activeSessionId": active }))["data"].clone();
+    // The default fork copies the full history at the current leaf: the
+    // worker keeps its active id and moves onto the new durable session.
+    let forked = server.rpc("ForkSession", &json!({ "sessionId": active }))["result"].clone();
+    assert_eq!(
+        forked,
+        server.daemon(&json!({ "type": "get_state", "activeSessionId": active }))["data"]
+    );
+    assert_eq!(forked["activeSessionId"], source["activeSessionId"]);
+    assert_ne!(forked["sessionId"], source["sessionId"]);
+    assert_ne!(forked["sessionFile"], source["sessionFile"]);
+    assert_eq!(forked["messageCount"], source["messageCount"]);
+    // The source file survives: the catalog now holds both sessions.
+    assert_eq!(
+        server.rpc("ListSessions", &json!({}))["result"]["sessions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    // An explicit entry with position "before" drops the user entry: a fork
+    // before the first user message lands at the empty root.
+    let tree = server.daemon(&json!({ "type": "get_session_tree", "activeSessionId": active }))
+        ["data"]
+        .clone();
+    let user_entry = tree["flatNodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|node| &node["entry"])
+        .find(|entry| entry["message"]["role"] == "user")
+        .expect("the turn's user entry");
+    let before = server.rpc(
+        "ForkSession",
+        &json!({ "sessionId": active, "entryId": user_entry["id"], "position": "before" }),
+    )["result"]
+        .clone();
+    assert_eq!(before["messageCount"], 0, "{before}");
+    assert_ne!(before["sessionId"], forked["sessionId"]);
+    assert_eq!(
+        server.rpc(
+            "ForkSession",
+            &json!({ "sessionId": active, "entryId": "nope" })
+        ),
+        daemon_failure("Invalid entry ID for forking")
+    );
 }

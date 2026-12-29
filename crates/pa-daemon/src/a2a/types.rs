@@ -262,6 +262,36 @@ pub struct ListTasksResponse {
     pub total_size: u32,
 }
 
+/// `ListSessions` params: an optional cwd filter over the saved-session
+/// catalog; absent lists every session the daemon knows.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListSessionsParams {
+    #[serde(default)]
+    pub cwd: Option<String>,
+}
+
+/// `GetSession` params: the daemon active session id (a superseded id
+/// rebinds to its current resident).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetSessionParams {
+    pub session_id: String,
+}
+
+/// `ForkSession` params: the session to fork, an optional fork entry
+/// (absent forks the full history at the current leaf), and the entry's
+/// position (`before` drops the entry, `at` keeps it).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForkSessionParams {
+    pub session_id: String,
+    #[serde(default)]
+    pub entry_id: Option<String>,
+    #[serde(default)]
+    pub position: Option<pa_types::daemon::ForkPosition>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
