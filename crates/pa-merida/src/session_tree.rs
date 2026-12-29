@@ -128,7 +128,16 @@ impl Render for SessionTreeView {
                                     .child(
                                         div().flex_1().min_w_0().text_color(rgb(TEXT)).child(label),
                                     )
-                                    .child(div().text_color(rgb(status_color)).child(status_text)),
+                                    .child(
+                                        div()
+                                            .text_color(rgb(status_color))
+                                            .when(idx == 0, |cell| {
+                                                cell.debug_selector(|| {
+                                                    "session-tree-text-size".to_owned()
+                                                })
+                                            })
+                                            .child(status_text),
+                                    ),
                             )
                         })
                         .collect()
@@ -143,6 +152,7 @@ impl Render for SessionTreeView {
             .id("session-tree")
             .role(Role::Tree)
             .aria_label("session tree")
+            .text_size(crate::text_scale::TRANSCRIPT)
             .flex()
             .flex_col()
             .w_full()

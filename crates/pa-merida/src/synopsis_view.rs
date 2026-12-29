@@ -3,7 +3,7 @@
 //! wired yet. Read-only; up/down scroll the view.
 
 use gpui::prelude::*;
-use gpui::{div, px, rgb, Context, Entity, Render, Role, SharedString, Window};
+use gpui::{Context, Entity, Render, Role, SharedString, Window, div, px, rgb};
 
 use crate::app_state::AppState;
 use crate::facet_trace;
@@ -135,7 +135,14 @@ impl Render for SynopsisView {
                     .gap(px(8.0))
                     .px(px(12.0))
                     .py(px(5.0))
-                    .child(div().text_color(rgb(MUTED)).child(ts))
+                    .child(
+                        div()
+                            .text_color(rgb(MUTED))
+                            .when(idx == 0, |cell| {
+                                cell.debug_selector(|| "synopsis-text-size".to_owned())
+                            })
+                            .child(ts),
+                    )
                     .child(div().text_color(rgb(color)).child(spk))
                     .child(div().flex_1().min_w_0().text_color(rgb(TEXT)).child(text)),
             );
@@ -149,6 +156,7 @@ impl Render for SynopsisView {
             .id("synopsis-view")
             .role(Role::Group)
             .aria_label("synopsis")
+            .text_size(crate::text_scale::TRANSCRIPT)
             .child(list)
     }
 }

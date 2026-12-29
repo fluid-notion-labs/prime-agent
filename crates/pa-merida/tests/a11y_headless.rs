@@ -1641,6 +1641,64 @@ fn f1_opens_the_help_from_the_keymap_and_f1_or_escape_closes_it(cx: &mut TestApp
 }
 
 #[gpui::test]
+fn full_screen_views_resolve_to_the_transcript_text_size(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    // The transcript row size anchors the text scale; one line of it is this tall.
+    // 13px is the transcript reference and 16px the gpui default rem size.
+    let transcript_line_height = gpui::TextStyle {
+        font_size: gpui::px(13.0).into(),
+        ..gpui::TextStyle::default()
+    }
+    .line_height_in_pixels(gpui::px(16.0));
+
+    press(&app, cx, "f1");
+    nodes(cx);
+    let help = cx
+        .debug_bounds("help-text-size")
+        .expect("help text bounds")
+        .size
+        .height;
+    press(&app, cx, "escape");
+
+    press(&app, cx, "ctrl-shift-s");
+    nodes(cx);
+    let session_tree = cx
+        .debug_bounds("session-tree-text-size")
+        .expect("session tree text bounds")
+        .size
+        .height;
+    press(&app, cx, "escape");
+
+    press(&app, cx, "ctrl-shift-y");
+    nodes(cx);
+    let synopsis = cx
+        .debug_bounds("synopsis-text-size")
+        .expect("synopsis text bounds")
+        .size
+        .height;
+    press(&app, cx, "escape");
+
+    press(&app, cx, "ctrl-t");
+    nodes(cx);
+    let tasks = cx
+        .debug_bounds("tasks-text-size")
+        .expect("tasks text bounds")
+        .size
+        .height;
+
+    assert_eq!(
+        (help, session_tree, synopsis, tasks),
+        (
+            transcript_line_height,
+            transcript_line_height,
+            transcript_line_height,
+            transcript_line_height
+        ),
+        "full-screen views must read at the transcript text size, not gpui's 16px default"
+    );
+}
+
+#[gpui::test]
 fn ctrl_shift_right_cycles_facets_and_left_cycles_back(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     // Facet order: Chat -> SessionTree -> Synopsis -> Chat (wrap).

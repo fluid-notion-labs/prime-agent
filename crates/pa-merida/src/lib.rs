@@ -49,6 +49,7 @@ pub mod status_bar;
 pub mod synopsis_view;
 pub mod task_item;
 pub mod tasks_panel;
+mod text_scale;
 pub mod theme;
 pub mod transcript;
 pub mod transcript_view;
