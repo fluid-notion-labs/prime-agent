@@ -142,6 +142,8 @@ impl Render for ModelChooserView {
 
         let note = if !chooser.is_loaded() {
             Some("loading models…")
+        } else if !chooser.has_models() {
+            Some("No models available: no provider is logged in")
         } else if rows.is_empty() {
             Some("No matching models")
         } else {
