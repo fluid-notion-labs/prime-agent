@@ -78,6 +78,9 @@ fn main() {
         .build()
         .expect("pa-merida: tokio runtime");
     let runtime_handle = runtime.handle().clone();
+    if tracing::enabled!(target: "pa_merida::timing", tracing::Level::DEBUG) {
+        pa_merida::timing::spawn_runtime_probe(&runtime_handle);
+    }
     let socket_path = resolve_daemon_socket_path(daemon_socket_arg().as_deref());
 
     let app = move |cx: &mut App| {
@@ -167,6 +170,7 @@ fn main() {
                                 UiUpdate::Scoped { update, .. } => &**update,
                                 other => other,
                             };
+                            let kind = inner.kind();
                             let rows = match inner {
                                 UiUpdate::Rows(rows) => Some(rows.len()),
                                 _ => None,
@@ -174,11 +178,15 @@ fn main() {
                             let started = std::time::Instant::now();
                             pump_state.update(cx, |state, cx| {
                                 let _entered = pa_merida::stall_watch::enter("apply_update");
-                                state.apply_update(update, &mut || cx.notify());
+                                state.apply_update(update, &mut || {
+                                    pa_merida::timing::notified();
+                                    cx.notify();
+                                });
                             });
                             tracing::debug!(
                                 target: "pa_merida::pump",
                                 backlog,
+                                kind,
                                 rows,
                                 elapsed_us = started.elapsed().as_micros() as u64,
                                 "apply_update"
