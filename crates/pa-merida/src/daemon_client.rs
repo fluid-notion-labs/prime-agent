@@ -73,6 +73,37 @@ impl Shared {
     }
 }
 
+/// Per-second tally of incoming frames, logged at debug: shows event rate and size.
+#[derive(Default)]
+struct FrameWindow {
+    started: Option<std::time::Instant>,
+    frames: u64,
+    bytes: usize,
+    max_bytes: usize,
+    parse_us: u64,
+}
+
+impl FrameWindow {
+    fn record(&mut self, bytes: usize, parse_us: u64) {
+        let started = *self.started.get_or_insert_with(std::time::Instant::now);
+        self.frames += 1;
+        self.bytes += bytes;
+        self.max_bytes = self.max_bytes.max(bytes);
+        self.parse_us += parse_us;
+        if started.elapsed() >= Duration::from_secs(1) {
+            tracing::debug!(
+                target: "pa_merida::daemon",
+                frames = self.frames,
+                bytes = self.bytes,
+                max_frame_bytes = self.max_bytes,
+                parse_us = self.parse_us,
+                "frames_per_second"
+            );
+            *self = Self::default();
+        }
+    }
+}
+
 /// The `"type"` tag of a serialized command envelope, for logs.
 fn envelope_kind(line: &str) -> String {
     serde_json::from_str::<Value>(line)
@@ -136,6 +167,7 @@ impl DaemonClient {
             let mut reader = BufReader::new(reader_half);
             let mut line = String::new();
             let mut hello_reply = Some(hello_tx);
+            let mut window = FrameWindow::default();
             loop {
                 line.clear();
                 match reader.read_line(&mut line).await {
@@ -156,12 +188,14 @@ impl DaemonClient {
                     Ok(frame) => frame,
                     Err(_) => continue,
                 };
+                let parse_us = parse_started.elapsed().as_micros() as u64;
                 tracing::trace!(
                     target: "pa_merida::daemon",
                     bytes = line.len(),
-                    parse_us = parse_started.elapsed().as_micros() as u64,
+                    parse_us,
                     "frame"
                 );
+                window.record(line.len(), parse_us);
                 match frame
                     .get("type")
                     .and_then(Value::as_str)

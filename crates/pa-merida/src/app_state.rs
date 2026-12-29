@@ -952,6 +952,27 @@ pub enum UiUpdate {
     Models(Vec<ModelEntry>),
 }
 
+impl UiUpdate {
+    /// Variant name for logs; a scoped update reports the update it wraps.
+    #[must_use]
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Scoped { update, .. } => update.kind(),
+            Self::Status(_) => "status",
+            Self::SessionOpened { .. } => "session_opened",
+            Self::Rows(_) => "rows",
+            Self::Tasks(_) => "tasks",
+            Self::Sessions { .. } => "sessions",
+            Self::SessionTreeError { .. } => "session_tree_error",
+            Self::Ready => "ready",
+            Self::Error(_) => "error",
+            Self::Busy(_) => "busy",
+            Self::Model(_) => "model",
+            Self::Models(_) => "models",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
