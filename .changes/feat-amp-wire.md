@@ -1,0 +1,1 @@
+- Added A2A session methods `ListSessions`, `GetSession`, and `ForkSession` over the existing daemon handlers, so A2A clients can list saved sessions, read a session's state, and fork a session's full history.
