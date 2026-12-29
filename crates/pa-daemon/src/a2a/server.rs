@@ -9,20 +9,25 @@
 //! Between tasks the server detaches from the session, so the daemon's idle
 //! passivation can reclaim the worker; the next task re-opens the session
 //! file (a live worker is reused) and attaches again.
+//!
+//! The session methods (`ListSessions`, `GetSession`, `ForkSession`) read
+//! and fork the daemon's sessions over the same link. Sessions are shared
+//! daemon state: every authenticated client sees the same rows, unlike the
+//! per-client tasks.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use pa_types::daemon::{DaemonCommand, DaemonResponse, PromptInput};
+use pa_types::daemon::{DaemonCommand, DaemonResponse, ForkPosition, PromptInput};
 use serde_json::{json, Map, Value};
 use tokio::sync::broadcast;
 
 use super::jsonrpc::{self, A2aError};
 use super::tasks::{ContextKey, SubscribeError, Tasks};
 use super::types::{
-    prompt_text, ListTasksParams, PartsError, Role, SendMessageRequest, StreamResponse, Task,
-    TaskQuery, TaskState,
+    prompt_text, ForkSessionParams, GetSessionParams, ListSessionsParams, ListTasksParams,
+    PartsError, Role, SendMessageRequest, StreamResponse, Task, TaskQuery, TaskState,
 };
 use crate::acp::daemon::{
     acquire_session_input_pause, attach_daemon_session, create_daemon_session,
@@ -298,6 +303,9 @@ impl Server {
                 },
                 Err(reply) => Reply::Json(reply),
             },
+            "ListSessions" => Reply::Json(self.list_sessions(&id, params).await),
+            "GetSession" => Reply::Json(self.get_session(&id, params).await),
+            "ForkSession" => Reply::Json(self.fork_session(&id, params).await),
             "CreateTaskPushNotificationConfig"
             | "GetTaskPushNotificationConfig"
             | "ListTaskPushNotificationConfigs"
@@ -329,6 +337,114 @@ impl Server {
             Ok(query)
         } else {
             Err(task_not_found(id, &query.id))
+        }
+    }
+
+    /// `ListSessions`: the daemon's saved-session catalog (`list --all`),
+    /// optionally filtered by cwd. Sessions are shared daemon state: every
+    /// authenticated client reads the same rows, unlike per-client tasks.
+    async fn list_sessions(&self, id: &Value, params: Value) -> Value {
+        let params = match parse::<ListSessionsParams>(id, params) {
+            Ok(params) => params,
+            Err(reply) => return reply,
+        };
+        match daemon_data(
+            id,
+            self.link
+                .request(DaemonCommand::List {
+                    id: None,
+                    all: Some(true),
+                    cwd: params.cwd,
+                    session_dir: None,
+                    include_client_owned: None,
+                    rest: Map::default(),
+                })
+                .await,
+        ) {
+            Ok(data) => jsonrpc::response(id, &data),
+            Err(reply) => reply,
+        }
+    }
+
+    /// `GetSession`: the session's live state (`get_state`), the same
+    /// summary the daemon's list rows and roster serve.
+    async fn get_session(&self, id: &Value, params: Value) -> Value {
+        let params = match parse::<GetSessionParams>(id, params) {
+            Ok(params) => params,
+            Err(reply) => return reply,
+        };
+        match daemon_data(
+            id,
+            self.link
+                .request(DaemonCommand::GetState {
+                    id: None,
+                    active_session_id: params.session_id,
+                    rest: Map::default(),
+                })
+                .await,
+        ) {
+            Ok(data) => jsonrpc::response(id, &data),
+            Err(reply) => reply,
+        }
+    }
+
+    /// `ForkSession`: the daemon's full-history `fork`. Without an
+    /// `entryId` the fork point is the current leaf (position `at` keeps
+    /// it); the fork keeps the worker's active session id and moves it onto
+    /// the new durable session, so the answer is the forked session's fresh
+    /// state.
+    async fn fork_session(&self, id: &Value, params: Value) -> Value {
+        let params = match parse::<ForkSessionParams>(id, params) {
+            Ok(params) => params,
+            Err(reply) => return reply,
+        };
+        let (entry_id, position) = if let Some(entry_id) = params.entry_id {
+            (entry_id, params.position)
+        } else {
+            let state = match daemon_data(
+                id,
+                self.link
+                    .request(DaemonCommand::GetConnectionState {
+                        id: None,
+                        active_session_id: params.session_id.clone(),
+                        rest: Map::default(),
+                    })
+                    .await,
+            ) {
+                Ok(state) => state,
+                Err(reply) => return reply,
+            };
+            let Some(leaf) = state.get("leafId").and_then(Value::as_str) else {
+                return server_error(id, "NO_FORK_POINT", "the session has no entries to fork");
+            };
+            (leaf.to_string(), Some(ForkPosition::At))
+        };
+        if let Err(reply) = daemon_data(
+            id,
+            self.link
+                .request(DaemonCommand::Fork {
+                    id: None,
+                    active_session_id: params.session_id.clone(),
+                    entry_id,
+                    position,
+                    rest: Map::default(),
+                })
+                .await,
+        ) {
+            return reply;
+        }
+        match daemon_data(
+            id,
+            self.link
+                .request(DaemonCommand::GetState {
+                    id: None,
+                    active_session_id: params.session_id,
+                    rest: Map::default(),
+                })
+                .await,
+        ) {
+            Ok(data) => jsonrpc::response(id, &data),
+            Err(reply) => reply,
         }
     }
 
@@ -863,6 +979,26 @@ fn to_json(value: &impl serde::Serialize) -> Value {
 
 fn task_reply(id: &Value, task: &Task) -> Value {
     jsonrpc::response(id, &to_json(task))
+}
+
+/// A daemon exchange as its result data, or the error reply: the daemon's
+/// own failure text rides an internal error with a prime-agent `ErrorInfo`.
+fn daemon_data(id: &Value, outcome: anyhow::Result<DaemonResponse>) -> Result<Value, Value> {
+    match outcome {
+        Ok(response) if response.success => Ok(response.data.unwrap_or(Value::Null)),
+        Ok(response) => Err(server_error(
+            id,
+            "DAEMON_COMMAND_FAILED",
+            &response
+                .error
+                .unwrap_or_else(|| "the daemon command failed".to_string()),
+        )),
+        Err(error) => Err(server_error(
+            id,
+            "DAEMON_UNAVAILABLE",
+            &format!("{error:#}"),
+        )),
+    }
 }
 
 /// A server-side refusal (JSON-RPC internal error) with an `ErrorInfo`
