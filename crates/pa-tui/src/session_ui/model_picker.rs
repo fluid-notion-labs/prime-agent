@@ -514,14 +514,13 @@ fn parse_model_catalog_update(value: &Value) -> ModelCatalogUpdate {
     let configured_providers: std::collections::HashSet<String> = value
         .get("configuredProviders")
         .and_then(Value::as_array)
-        .map(|providers| {
+        .map_or_default(|providers| {
             providers
                 .iter()
                 .filter_map(Value::as_str)
                 .map(str::to_string)
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     ModelCatalogUpdate {
         models,
         configured_providers,
