@@ -5,7 +5,6 @@
 //! frames, selection navigation, and chat streaming events while the tree
 //! facet is open. Requires the session-tree UiUpdate API, so it only runs at
 //! commits that have it (968c195a0 and later).
-#![cfg(debug_assertions)]
 
 mod timing;
 
@@ -14,7 +13,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::TestAppContext;
-use pa_merida::app_state::{AppState, MessageSink, TranscriptRow, UiUpdate};
+use pa_merida::app_state::{MessageSink, TranscriptRow, UiUpdate};
 use pa_merida::session_tree_model::SessionTreeModel;
 use serde_json::{Value, json};
 use timing::{

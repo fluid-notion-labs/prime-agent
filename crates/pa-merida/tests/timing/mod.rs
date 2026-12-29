@@ -140,8 +140,56 @@ impl Samples {
         sorted.get(sorted.len() / 2).copied().unwrap_or_default()
     }
 
-    /// Print one line: name, count, median, max (milliseconds).
+    pub fn p95(&self) -> Duration {
+        let mut sorted = self.times.clone();
+        sorted.sort();
+        let rank = (sorted.len() * 95).div_ceil(100).saturating_sub(1);
+        sorted.get(rank).copied().unwrap_or_default()
+    }
+
+    /// Write `<dir>/<name>.json` with the samples in ms, the build profile and
+    /// the commit. `dir` is `PA_MERIDA_TIMING_DIR`, else `tmp/runs/timing-local`.
+    fn record(&self) {
+        let dir = std::env::var_os("PA_MERIDA_TIMING_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/runs/timing-local")
+            });
+        let commit = std::process::Command::new("git")
+            .args(["rev-parse", "--short", "HEAD"])
+            .output()
+            .ok()
+            .and_then(|out| String::from_utf8(out.stdout).ok())
+            .unwrap_or_default();
+        let profile = if cfg!(debug_assertions) {
+            "dev"
+        } else {
+            "release"
+        };
+        let host = std::env::var("PA_MERIDA_TIMING_HOST").unwrap_or_default();
+        let ms: Vec<f64> = self
+            .times
+            .iter()
+            .map(|t| t.as_secs_f64() * 1000.0)
+            .collect();
+        let record = serde_json::json!({
+            "name": self.name,
+            "profile": profile,
+            "host": host,
+            "commit": commit.trim(),
+            "median_ms": self.median().as_secs_f64() * 1000.0,
+            "p95_ms": self.p95().as_secs_f64() * 1000.0,
+            "samples_ms": ms,
+        });
+        let file = dir.join(format!("{}.json", self.name.replace([' ', '/'], "-")));
+        std::fs::create_dir_all(&dir).expect("create timing dir");
+        std::fs::write(file, serde_json::to_string_pretty(&record).expect("json"))
+            .expect("write timing record");
+    }
+
+    /// Print one line: name, count, median, max (milliseconds), and record it.
     pub fn report(&self) {
+        self.record();
         println!(
             "{:<28} n={:<3} median={:>8.2}ms max={:>8.2}ms",
             self.name,
