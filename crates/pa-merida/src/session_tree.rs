@@ -65,6 +65,7 @@ impl SessionTreeView {
 
 impl Render for SessionTreeView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _timed = crate::timing::timed("session_tree_render");
         let row_count = self.state.read(cx).session_tree_rows().len();
 
         // Virtualized: only the visible rows are built each frame, so a

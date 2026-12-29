@@ -41,6 +41,7 @@ impl FacetIndicator {
 
 impl Render for FacetIndicator {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _timed = crate::timing::timed("facet_indicator_render");
         let active = self.state.read(cx).mode();
 
         let mut strip = div()

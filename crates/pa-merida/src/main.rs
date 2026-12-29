@@ -12,7 +12,7 @@ use gpui::{App, Bounds, Focusable, Point, WindowBounds, WindowOptions, px, size}
 use gpui_platform::application;
 use pa_daemon::socket::resolve_daemon_socket_path;
 
-use pa_merida::app_state::AppState;
+use pa_merida::app_state::{AppState, UiUpdate};
 use pa_merida::build_info::BuildInfo;
 use pa_merida::devforge;
 use pa_merida::devforge_panel::DevforgePanel;
@@ -72,6 +72,7 @@ fn tree_arg() -> Option<(String, serde_json::Value)> {
 }
 
 fn main() {
+    pa_merida::logging::init();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -161,9 +162,27 @@ fn main() {
                     let pump_state = state.clone();
                     cx.spawn(async move |cx| {
                         while let Some(update) = ui_rx.recv().await {
+                            let backlog = ui_rx.len();
+                            let inner = match &update {
+                                UiUpdate::Scoped { update, .. } => &**update,
+                                other => other,
+                            };
+                            let rows = match inner {
+                                UiUpdate::Rows(rows) => Some(rows.len()),
+                                _ => None,
+                            };
+                            let started = std::time::Instant::now();
                             pump_state.update(cx, |state, cx| {
+                                let _entered = pa_merida::stall_watch::enter("apply_update");
                                 state.apply_update(update, &mut || cx.notify());
                             });
+                            tracing::debug!(
+                                target: "pa_merida::pump",
+                                backlog,
+                                rows,
+                                elapsed_us = started.elapsed().as_micros() as u64,
+                                "apply_update"
+                            );
                         }
                     })
                     .detach();
@@ -234,6 +253,7 @@ fn main() {
             .expect("pa-merida: failed to open window");
         #[cfg(any(debug_assertions, feature = "dev-relay"))]
         pa_merida::dev_relay::spawn_pump(cx, window_handle);
+        pa_merida::stall_watch::start(cx);
         println!("pa-merida ready");
         cx.activate(true);
     };

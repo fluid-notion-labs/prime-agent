@@ -147,6 +147,7 @@ fn tail_of(line: &str) -> SharedString {
 
 impl Render for DevforgePanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _timed = crate::timing::timed("devforge_render");
         div()
             .id("devforge-panel")
             .flex()

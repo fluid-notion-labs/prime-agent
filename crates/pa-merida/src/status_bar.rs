@@ -53,6 +53,7 @@ impl StatusBar {
 
 impl Render for StatusBar {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _timed = crate::timing::timed("status_bar_render");
         let state = self.state.read(cx);
         let status = state.status().clone();
         let send_error = state.send_error().map(str::to_owned);

@@ -180,6 +180,7 @@ impl Composer {
     }
 
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let _timed = crate::timing::timed("composer_key_down");
         let keystroke = &event.keystroke;
         let key = keystroke.key.as_str();
         let modifiers = &keystroke.modifiers;
@@ -573,6 +574,7 @@ impl Focusable for Composer {
 
 impl Render for Composer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _timed = crate::timing::timed("composer_render");
         let empty = self.draft.is_empty();
         let focused = self.focus_handle.is_focused(window);
         let font = window.text_style().font();

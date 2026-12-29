@@ -39,6 +39,7 @@ impl ViewPicker {
 
 impl Render for ViewPicker {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _timed = crate::timing::timed("view_picker_render");
         let st = self.state.read(cx);
         let query = st.picker_query().to_owned();
         let active = st.view_filter();

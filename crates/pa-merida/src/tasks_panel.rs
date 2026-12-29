@@ -277,6 +277,7 @@ impl Default for TasksPanel {
 
 impl Render for TasksPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _timed = crate::timing::timed("tasks_panel_render");
         let _ = window;
         div()
             .size_full()

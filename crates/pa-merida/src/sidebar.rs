@@ -82,6 +82,7 @@ impl SidebarView {
 
 impl Render for SidebarView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _timed = crate::timing::timed("sidebar_render");
         let rows = self.rows.clone();
         div()
             .h_full()

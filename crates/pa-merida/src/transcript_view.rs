@@ -76,6 +76,7 @@ impl TranscriptView {
 
 impl Render for TranscriptView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _timed = crate::timing::timed("transcript_render_timed");
         let _trace = facet_trace::phase("transcript_render");
         let _stats = crate::frame_stats::transcript_render();
         let st = self.state.read(cx);
@@ -84,6 +85,7 @@ impl Render for TranscriptView {
         let current = (st.transcript_revision(), filter);
         if self.synced != Some(current) {
             crate::frame_stats::transcript_rebuilt();
+            let sync_started = std::time::Instant::now();
             self.rows = Rc::new(
                 st.transcript()
                     .iter()
@@ -98,6 +100,12 @@ impl Render for TranscriptView {
                 ..top
             });
             self.synced = Some(current);
+            tracing::debug!(
+                target: "pa_merida::timing",
+                name = "transcript_sync",
+                rows = self.rows.len(),
+                elapsed_us = sync_started.elapsed().as_micros() as u64,
+            );
         }
 
         let rows = Rc::clone(&self.rows);

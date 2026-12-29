@@ -77,6 +77,7 @@ impl Render for MeridaApp {
     fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let _trace = facet_trace::phase("app_render");
         crate::frame_stats::root_render();
+        let _timed = crate::timing::timed("app_render_timed");
         let open = self.demo.as_ref().map(|d| d.read(cx).open());
         let demo_open = self.demo_open;
         self.demo_bar
@@ -259,6 +260,7 @@ impl Render for MeridaApp {
         div()
             .size_full()
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                let _timed = crate::timing::timed("key_down");
                 let m = &ev.keystroke.modifiers;
                 let inner = lookup(m.control, m.alt, m.shift, &ev.keystroke.key)
                     .filter(|b| b.tier == KeyTier::InnerCircle);
