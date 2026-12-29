@@ -205,7 +205,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(parsed.epoch, 0);
-        assert!(parsed.failures.is_empty());
+        assert_eq!(
+            parsed.failures,
+            [] as [crate::daemon::update_flow::artifact::UpdateStatusFailure; 0]
+        );
         assert_eq!(
             parsed.rest.get("requestId").and_then(|v| v.as_str()),
             Some("r1")
