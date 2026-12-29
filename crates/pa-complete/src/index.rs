@@ -57,8 +57,8 @@ mod tests {
         future::Future,
         pin::Pin,
         sync::{
-            Arc,
             mpsc::{self, RecvTimeoutError},
+            Arc,
         },
         task::{Context, Poll, Wake, Waker},
         thread,
@@ -106,7 +106,7 @@ mod tests {
     }
 
     fn publish_ready(index: &Index, source: &impl Source) {
-        let mut publish = Box::pin(index.publish(source));
+        let mut publish = std::pin::pin!(index.publish(source));
         assert_eq!(poll_once(publish.as_mut()), Poll::Ready(()));
     }
 
@@ -142,7 +142,7 @@ mod tests {
     fn hanging_source_blocks_neither_complete_nor_publish() {
         let index = Arc::new(Index::default());
         let hanging_source = HangingSource;
-        let mut hanging_publish = Box::pin(index.publish(&hanging_source));
+        let mut hanging_publish = std::pin::pin!(index.publish(&hanging_source));
         assert_eq!(poll_once(hanging_publish.as_mut()), Poll::Pending);
         let expected = candidates(&["alpha-one", "beta-alpha"]);
         let (result_sender, result_receiver) = mpsc::channel();
