@@ -246,17 +246,16 @@ fn a_click_clears_the_exit_hint_and_the_armed_delete_confirm() {
 fn long_session_names_clip_to_the_name_column() {
     let (mode, index) = mode_with_row(&"a".repeat(100), "mock-1");
     let layout = build_layout(&mode.rows, 120);
-    // The widened name column (the machine and bot rows' chip-prefixed
-    // names cut off at 28 cells): 40 cells.
-    assert_eq!(layout.name_width, 40);
+    // The widened name column (long names cut off at 28, then 40 cells): 80 cells.
+    assert_eq!(layout.name_width, 80);
     assert_eq!(layout.model_width, 12);
     let line = mode.render_row(&mode.rows[index], &layout, 120, false);
     let text = flat(&line);
-    // The name cell clips with an empty ellipsis marker: it keeps the icon and space plus 38
+    // The name cell clips with an empty ellipsis marker: it keeps the icon and space plus 78
     // name characters.
-    assert_eq!(text, expected_row(&"a".repeat(38), &layout));
+    assert_eq!(text, expected_row(&"a".repeat(78), &layout));
     let model_at = text.find("mock-1").expect("model column present");
-    assert_eq!(str_width(&text[..model_at]), 40 + 2);
+    assert_eq!(str_width(&text[..model_at]), 80 + 2);
     assert!(text.ends_with("$0.00   1s"));
 }
 
@@ -274,12 +273,12 @@ fn the_model_column_fits_the_widest_model_name_and_gives_way_first() {
         let available = width - 4 - str_width(&layout.details[&title]);
         if width == 140 {
             assert!(text.contains(model), "{text:?}");
-            assert_eq!(layout.name_width, 40);
+            assert_eq!(layout.name_width, 80);
             assert!(str_width(&text) <= width);
         } else {
             assert!(!text.contains(model), "{text:?}");
             assert_eq!(str_width(&text), width);
-            assert!(layout.name_width >= available.div_ceil(2).min(40));
+            assert!(layout.name_width >= available.div_ceil(2).min(80));
         }
     }
 }
@@ -289,10 +288,10 @@ fn the_model_column_fits_the_widest_model_name_and_gives_way_first() {
 #[test]
 fn deep_rows_clip_their_indent_to_the_name_column() {
     let (mut mode, index) = mode_with_row("deep", "mock-1");
-    mode.rows[index].depth = 10;
+    mode.rows[index].depth = 20;
     mode.selected = index;
     let layout = build_layout(&mode.rows, 120);
-    assert!(4 * 10 + 2 > layout.name_width);
+    assert!(4 * 20 + 2 > layout.name_width);
     let text = flat(&mode.render_row(&mode.rows[index], &layout, 120, false));
     assert_eq!(str_width(&text), 120);
     let model_at = str_width(&text[..text.find("mock-1").expect("model cell")]);
@@ -304,10 +303,10 @@ fn deep_rows_clip_their_indent_to_the_name_column() {
 fn short_session_names_pad_to_the_name_column() {
     let (mode, index) = mode_with_row("short name", "mock-1");
     let layout = build_layout(&mode.rows, 120);
-    assert_eq!(layout.name_width, 40);
+    assert_eq!(layout.name_width, 80);
     let line = mode.render_row(&mode.rows[index], &layout, 120, false);
     let text = flat(&line);
-    let name_cell = format!("short name{}", " ".repeat(40 - 2 - 10));
+    let name_cell = format!("short name{}", " ".repeat(80 - 2 - 10));
     assert_eq!(text, expected_row(&name_cell, &layout));
 }
 
@@ -395,7 +394,7 @@ fn unverified_persistent_group_stays_visible_without_an_unsafe_cancel() {
 fn shell_rows_render_in_the_session_table_columns() {
     let mut mode = fresh_mode(vec![roster_entry("i", "idle", &parent_summary("i"))]);
     mode.rebuild_rows();
-    let command = "python train.py --epochs 40 --config configs/sweep-large.yaml";
+    let command = "python train.py --epochs 40 --config configs/sweep-large.yaml --output-dir /var/tmp/runs/sweep-large-nightly-2026-12-29";
     mode.apply_persistent_shells(serde_json::json!({ "activities": [
         { "id": "s1", "command": command, "sessionId": "i", "status": "running", "durationMs": 754_000 },
     ]}));
@@ -546,5 +545,22 @@ fn persistent_shells_head_the_list_above_every_section() {
     assert!(
         mode.click_rows.windows(2).all(|pair| pair[0].1 < pair[1].1),
         "the row order is the display order"
+    );
+}
+
+#[test]
+fn a_long_shell_command_renders_whole_in_the_wide_session_column() {
+    let mut mode = fresh_mode(vec![roster_entry("i", "idle", &parent_summary("i"))]);
+    mode.rebuild_rows();
+    let command = "python train.py --epochs 40 --config configs/sweep-large.yaml";
+    mode.apply_persistent_shells(serde_json::json!({ "activities": [
+        { "id": "s1", "command": command, "sessionId": "i", "status": "running", "durationMs": 754_000 },
+    ]}));
+    let row = mode.persistent_shell_rows(&[]).remove(0);
+    let layout = build_layout(std::slice::from_ref(&row), 160);
+    let rendered = flat(&mode.render_row(&row, &layout, 160, false));
+    assert_eq!(
+        rendered.chars().take(2 + command.len()).collect::<String>(),
+        format!("$ {command}")
     );
 }

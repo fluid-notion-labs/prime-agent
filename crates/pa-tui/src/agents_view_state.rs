@@ -135,10 +135,11 @@ fn saved_aliases(saved: &Value) -> Vec<String> {
     aliases
 }
 
-/// The SESSION column's width cap (TS `Math.min(28, ...)` originally; widened for the agents
-/// view's machine rows, whose chip-prefixed names — `⚙` machine children — cut off at 28
-/// cells): the widest the name column ever renders.
-const SESSION_NAME_COLUMN_MAX_CELLS: usize = 40;
+/// The SESSION column's width cap (TS `Math.min(28, ...)` originally; widened to 40 for the
+/// agents view's machine rows, whose chip-prefixed names cut off at 28 cells, then doubled so
+/// long session names stop cutting off): the widest the name column ever renders. Narrow
+/// terminals still clamp to the available width.
+const SESSION_NAME_COLUMN_MAX_CELLS: usize = 80;
 
 /// The widest title the SESSION column renders: the column cap minus the two cells every agent
 /// row spends on its icon and gap.
@@ -1179,7 +1180,8 @@ mod tests {
         // Only the visible HEAD of the first prompt is searchable: text past the column's clip
         // never matches (the TS corpus joined the whole prompt and transcript).
         let prompt = format!(
-            "fix the agents view search{}",
+            "fix the agents view search{}{}",
+            " filler".repeat(12),
             " and then also check the queue lane backoff ceiling because CI is red".repeat(3)
         );
         let roster = vec![roster_entry(
