@@ -23,6 +23,15 @@ pub fn merida_state_dir() -> Result<PathBuf> {
     Ok(base.join("merida"))
 }
 
+/// Flag file `mbpro-alert check` writes while the build server is down:
+/// `$XDG_RUNTIME_DIR/mbpro-down`, else `/tmp/mbpro-down`.
+#[must_use]
+pub fn builder_down_flag_path() -> PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .map_or_else(|| PathBuf::from("/tmp"), PathBuf::from)
+        .join("mbpro-down")
+}
+
 /// The sidebar database path within `state_dir`.
 #[must_use]
 pub fn sidebar_db_path(state_dir: &Path) -> PathBuf {

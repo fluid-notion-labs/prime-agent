@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# mbpro-alert speak "<text>"  - speak text via piper, at most once per 5 min (MBPRO_ALERT_GAP), no stacking.
+# mbpro-alert check           - ssh Wi-Fi host then bt host; both fail: write flag file, speak, exit 1.
+#                               An answer clears the flag file and exits 0.
+# Env: MBPRO_RUNTIME_DIR (flag + stamp dir, default $XDG_RUNTIME_DIR), MBPRO_SPEAK_CMD (replaces piper, gets text as $1),
+#      MBPRO_SSH_CMD (replaces ssh, gets host as $1), MBPRO_HOSTS (default "192.168.1.172 10.99.0.2").
+set -u
+dir="${MBPRO_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
+flag="$dir/mbpro-down"
+stamp="$dir/mbpro-alert.last"
+gap="${MBPRO_ALERT_GAP:-300}"
+base="$HOME/.local/share/prime-agent/sounds"
+
+speak_now() {
+  if [ -n "${MBPRO_SPEAK_CMD:-}" ]; then "$MBPRO_SPEAK_CMD" "$1"; return; fi
+  local wav; wav="$(mktemp --suffix=.wav)"
+  "$base/.venv/bin/python" -W ignore - "$1" "$wav" "$base/voices/en.onnx" <<'PY' && pw-play "$wav"
+import sys, wave
+from piper import PiperVoice
+v = PiperVoice.load(sys.argv[3])
+with wave.open(sys.argv[2], "wb") as w:
+    v.synthesize_wav(sys.argv[1], w)
+PY
+  rm -f "$wav"
+}
+
+speak() {
+  mkdir -p "$dir"
+  exec 9>"$dir/mbpro-alert.lock"
+  flock -n 9 || return 0
+  local now last; now=$(date +%s); last=$(cat "$stamp" 2>/dev/null || echo 0)
+  [ $((now - last)) -ge "$gap" ] || return 0
+  echo "$now" > "$stamp"
+  speak_now "$1"
+}
+
+check() {
+  mkdir -p "$dir"
+  local h
+  for h in ${MBPRO_HOSTS:-192.168.1.172 10.99.0.2}; do
+    if "${MBPRO_SSH_CMD:-ssh}" -o ConnectTimeout=5 -o BatchMode=yes "nick@$h" true 2>/dev/null; then
+      rm -f "$flag" "$stamp"
+      return 0
+    fi
+  done
+  echo "mbpro DOWN" > "$flag"
+  speak "mbpro is down"
+  return 1
+}
+
+case "${1:-}" in
+  speak) speak "${2:?text}" ;;
+  check) check ;;
+  *) echo "usage: mbpro-alert speak <text> | check" >&2; exit 2 ;;
+esac
