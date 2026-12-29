@@ -173,7 +173,10 @@ mod tests {
         // so the decoder ended the line at `\r` and the `\n` became a false
         // blank line - dispatching "a" alone and dropping the joined text.
         let mut decoder = SseDecoder::new();
-        assert!(decoder.push_text("data: a\r").is_empty());
+        assert_eq!(
+            decoder.push_text("data: a\r"),
+            [] as [crate::utils_inner::sse::ServerSentEvent; 0]
+        );
         let events = decoder.push_text("\ndata: b\r\n\r\n");
         let extra = decoder.finish();
         let data: Vec<&str> = events
@@ -187,11 +190,17 @@ mod tests {
     #[test]
     fn preserves_fragmented_line_breaks_and_raw_lines() {
         let mut decoder = SseDecoder::new();
-        assert!(decoder.push_text("data: first\r").is_empty());
+        assert_eq!(
+            decoder.push_text("data: first\r"),
+            [] as [crate::utils_inner::sse::ServerSentEvent; 0]
+        );
         // A chunk-final `\r` is held until the next chunk says whether it is a
         // CRLF: `\r` + `\n` is ONE line ending, so the event dispatches on the
         // blank line that follows, not on the `\n` that completes the CRLF.
-        assert!(decoder.push_text("\n").is_empty());
+        assert_eq!(
+            decoder.push_text("\n"),
+            [] as [crate::utils_inner::sse::ServerSentEvent; 0]
+        );
         assert_eq!(
             decoder.push_text("\n"),
             vec![ServerSentEvent {
@@ -208,7 +217,10 @@ mod tests {
                 raw: vec!["event: update".into(), "data: next".into()],
             }]
         );
-        assert!(decoder.push_text("data: final").is_empty());
+        assert_eq!(
+            decoder.push_text("data: final"),
+            [] as [crate::utils_inner::sse::ServerSentEvent; 0]
+        );
         assert_eq!(
             decoder.finish(),
             vec![ServerSentEvent {
