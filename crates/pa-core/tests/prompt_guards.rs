@@ -735,3 +735,42 @@ fn system_prompt_aligns_dynamic_bash_wait_and_avoids_hallucination_bracket_tags(
         "core layer must describe closed <harness_notice> tags"
     );
 }
+
+#[test]
+fn memory_slots_are_a_static_prefix_and_a_dynamic_tail() {
+    let skills = sorted_bundled_skills();
+    let settings = default_settings();
+    let resources = LoadedResources {
+        system_prompt: Some("system from memories".into()),
+        append_system_prompt: vec!["user from memories".into()],
+        memory_prompt: pa_core::resources::MemoryPromptSources {
+            system: Some(pa_core::resources::MemorySlot {
+                entries: 1,
+                bytes: 20,
+            }),
+            append: Some(pa_core::resources::MemorySlot {
+                entries: 1,
+                bytes: 18,
+            }),
+        },
+        ..Default::default()
+    };
+    let breakdown = system_prompt_breakdown(&session_options(&settings, &resources, &skills));
+    let labels: Vec<(&str, &str)> = breakdown
+        .segments
+        .iter()
+        .filter(|segment| matches!(segment.name, "system-memories" | "user-memories"))
+        .map(|segment| (segment.name, segment.source))
+        .collect();
+    assert_eq!(
+        labels,
+        vec![
+            ("system-memories", "system/* memories (SYSTEM.md absent)"),
+            ("user-memories", "user/* memories (APPEND_SYSTEM.md absent)"),
+        ]
+    );
+    assert_eq!(
+        &breakdown.assembled[..breakdown.cached_prefix_len],
+        "system from memories"
+    );
+}

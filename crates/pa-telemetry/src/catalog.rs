@@ -791,6 +791,20 @@ const AUTOCOMPACT_MODEL_THRESHOLD_APPLIED: EventRule = EventRule {
     )],
 };
 
+/// Adoption of memory-backed prompt slots: a root session whose SYSTEM or
+/// APPEND slot came from `system/*` / `user/*` memories. Sizes only, never
+/// memory content.
+const MEMORY_PROMPT_RENDERED: EventRule = EventRule {
+    name: "memory prompt rendered",
+    since: 2,
+    properties: &[
+        ("system_entries", required(count())),
+        ("system_bytes", required(count())),
+        ("append_entries", required(count())),
+        ("append_bytes", required(count())),
+    ],
+};
+
 /// Adoption of the merida bevy graph demo; only the sample's node count.
 const MERIDA_GRAPH_3D_DEMO_OPENED: EventRule = EventRule {
     name: "merida graph 3d demo opened",
@@ -1318,6 +1332,7 @@ pub fn catalog() -> Vec<&'static EventRule> {
         &AGENT_COMMAND_USED,
         &AUTOCOMPACT_THRESHOLD_CHANGED,
         &AUTOCOMPACT_MODEL_THRESHOLD_APPLIED,
+        &MEMORY_PROMPT_RENDERED,
         &MERIDA_GRAPH_3D_DEMO_OPENED,
         &MERIDA_GRAPH_3D_SCENE_PICKER_USED,
         &MERIDA_DRIVEN_PANEL_OPENED,
