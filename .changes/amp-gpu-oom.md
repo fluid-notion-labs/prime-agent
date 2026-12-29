@@ -1,0 +1,1 @@
+- Fixed the Android hello app crashing with a GPU out-of-memory error on PowerVR GE8320 tablets (quad shader border color).
