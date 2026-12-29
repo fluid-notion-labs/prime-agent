@@ -109,7 +109,8 @@ async fn acp_mode_main(options: &RunOptions) -> Result<i32, String> {
     // install-rust.sh pins that env, so the ACP path must honor it or it
     // would target the TypeScript default socket and treat the schema
     // mismatch as a stale daemon).
-    let socket_path = pa_daemon::socket::resolve_daemon_socket_path(options.daemon_socket.as_deref());
+    let socket_path =
+        pa_daemon::socket::resolve_daemon_socket_path(options.daemon_socket.as_deref());
     crate::interactive_mode::ensure_daemon_running(&socket_path, &options.config.cwd)
         .await
         .map_err(|error| format!("{error:#}"))?;

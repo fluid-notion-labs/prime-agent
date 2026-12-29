@@ -3,18 +3,18 @@
 use crate::command_registry::COMMAND_SPECS;
 use pa_core::completion::{self, Candidate, Host, HotLoop, Kind};
 use pa_core::settings::SettingsManager;
-use std::{io::Write as _, time::Duration};
+use std::{fmt::Write as _, io::Write as _, time::Duration};
 
 const USAGE: &str = "usage: prime-agent complete <branch|memory|command|label> <prefix>\n       prime-agent complete init <bash|zsh>";
 /// The loop exits after this long without a request.
-const IDLE_EXIT: Duration = Duration::from_secs(15 * 60);
+const IDLE_EXIT: Duration = Duration::from_mins(15);
 
 pub fn run(args: &[String]) -> Result<i32, String> {
     crate::config::require_agent_dir()?;
     let agent_dir = crate::config::get_agent_dir();
     let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
     let settings = SettingsManager::create(&cwd, &agent_dir);
-    let hot = if settings.get_completion_cli_hot() {
+    let hot_loop = if settings.get_completion_cli_hot() {
         HotLoop::On
     } else {
         HotLoop::Off
@@ -54,18 +54,18 @@ pub fn run(args: &[String]) -> Result<i32, String> {
                 "zsh" => completion::ZSH_GLUE,
                 other => return Err(format!("unknown shell `{other}`\n{USAGE}")),
             };
-            if matches!(hot, HotLoop::On) {
+            if matches!(hot_loop, HotLoop::On) {
                 print!("{glue}");
             }
             Ok(0)
         }
         [kind, prefix] => {
             let kind = Kind::parse(kind).ok_or_else(|| USAGE.to_string())?;
-            let rows = runtime.block_on(completion::complete(&host, hot, kind, prefix, &cwd));
-            let text: String = rows
-                .iter()
-                .map(|row| format!("{}\t{}\n", row.label, row.detail))
-                .collect();
+            let rows = runtime.block_on(completion::complete(&host, hot_loop, kind, prefix, &cwd));
+            let text = rows.iter().fold(String::new(), |mut text, row| {
+                let _ = writeln!(text, "{}\t{}", row.label, row.detail);
+                text
+            });
             // A closed pipe (the shell stopped reading) is not an error.
             let _ = std::io::stdout().write_all(text.as_bytes());
             Ok(0)
