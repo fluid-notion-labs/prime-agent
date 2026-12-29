@@ -5,7 +5,7 @@
 //! ball-and-stick display; colours follow CPK conventions. No extra precision
 //! is implied.
 
-use crate::graph_3d::{NodeStyle, Scene3d, normalize_positions};
+use crate::graph_3d::{normalize_positions, NodeStyle, Scene3d};
 
 const ATOM_RADIUS_SCALE: f32 = 0.25;
 

@@ -232,7 +232,7 @@ mod tests {
     fn visible_window_empty() {
         let (start, slice) = visible_window(&[], 0, 12);
         assert_eq!(start, 0);
-        assert!(slice.is_empty());
+        assert_eq!(slice, []);
     }
 
     #[test]

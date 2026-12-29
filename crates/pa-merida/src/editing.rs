@@ -35,6 +35,7 @@ pub struct Draft {
 
 impl Draft {
     /// A draft pre-filled with `text`, cursor at the end.
+    #[must_use]
     pub fn new(text: &str) -> Self {
         Self {
             text: text.to_owned(),
@@ -43,21 +44,25 @@ impl Draft {
         }
     }
 
+    #[must_use]
     pub fn text(&self) -> &str {
         &self.text
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.text.is_empty()
     }
 
     /// The active selection as an ordered `(start, end)` char range.
+    #[must_use]
     pub fn selection(&self) -> Option<(usize, usize)> {
         let anchor = self.anchor?;
         Some((anchor.min(self.cursor), anchor.max(self.cursor)))
     }
 
     /// The selected text, if any.
+    #[must_use]
     pub fn selected_text(&self) -> Option<String> {
         let (start, end) = self.selection()?;
         Some(self.text.chars().skip(start).take(end - start).collect())
@@ -71,8 +76,7 @@ impl Draft {
             .rsplit('\n')
             .next()
             .map(str::chars)
-            .map(Iterator::count)
-            .unwrap_or(0);
+            .map_or(0, Iterator::count);
         (line, col)
     }
 
@@ -230,6 +234,7 @@ impl Draft {
     }
 
     /// The selection as `(start, end)` char offsets into `self.text`.
+    #[must_use]
     pub fn selection_range(&self) -> (usize, usize) {
         self.selection().unwrap_or((0, 0))
     }
@@ -337,6 +342,7 @@ fn char_byte(text: &str, index: usize) -> usize {
 /// caret as styled slices. `sel_start`/`sel_end` are char offsets into the
 /// line; `caret` is the caret column, when the cursor is on this line. An
 /// end-of-line caret arrives as an empty [`SpanKind::Caret`] span.
+#[must_use]
 pub fn line_spans(line: &str, sel_start: usize, sel_end: usize, caret: Option<usize>) -> Vec<Span> {
     let chars: Vec<char> = line.chars().collect();
     let len = chars.len();

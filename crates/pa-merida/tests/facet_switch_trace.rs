@@ -16,7 +16,7 @@ use pa_merida::demos::DemoId;
 use pa_merida::facet_trace::{self, SwitchReport};
 use pa_merida::session_tree_model::SessionTreeModel;
 use serde_json::json;
-use timing::{HeadlessApp, Samples, apply_rows, open_headless, timed_frame, transcript_rows};
+use timing::{apply_rows, open_headless, timed_frame, transcript_rows, HeadlessApp, Samples};
 
 /// Release numbers on mbpro (2000 rows, 600 sessions): every switch, chat
 /// included, takes under 6 ms since the transcript is virtualized (it took

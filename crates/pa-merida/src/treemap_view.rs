@@ -54,7 +54,8 @@ impl TreemapView {
         let tree = cx
             .new(|cx| TreeView::with_provider(title, JsonProvider::with_number_weights(value), cx));
         cx.observe(&tree, |_, _, cx| cx.notify()).detach();
-        let view = Self {
+
+        Self {
             tree,
             zoom: Vec::new(),
             algo: Algo::Squarify,
@@ -62,19 +63,21 @@ impl TreemapView {
             cells: Vec::new(),
             measured: Rc::new(Shared::new((0.0, 0.0))),
             laid_out: (0.0, 0.0),
-        };
-        view
+        }
     }
 
+    #[must_use]
     pub fn tree(&self) -> &Entity<TreeView> {
         &self.tree
     }
 
+    #[must_use]
     pub fn cells(&self) -> &[Cell<NodeId>] {
         &self.cells
     }
 
     /// Plot size the cells were laid out for, and the bottom-right extent of the cells.
+    #[must_use]
     pub fn state(&self) -> ((f32, f32), (f32, f32)) {
         let extent = self.cells.iter().fold((0.0f32, 0.0f32), |(x, y), c| {
             (
@@ -86,10 +89,12 @@ impl TreemapView {
     }
 
     /// Plot size the cells were laid out for (pixels).
+    #[must_use]
     pub fn laid_out(&self) -> (f32, f32) {
         self.laid_out
     }
 
+    #[must_use]
     pub fn algo(&self) -> Algo {
         self.algo
     }
@@ -144,6 +149,7 @@ impl TreemapView {
     }
 
     /// Cell index of the tree selection, if it is a drawn cell.
+    #[must_use]
     pub fn selected(&self, cx: &Context<Self>) -> Option<usize> {
         let id = self.selected_id(cx);
         self.cells.iter().position(|c| c.key == Some(id))
@@ -200,7 +206,7 @@ impl TreemapView {
                 let id = if key == "home" {
                     ids.next()
                 } else {
-                    ids.last()
+                    ids.next_back()
                 };
                 if let Some(id) = id {
                     self.select(id, cx);
@@ -251,7 +257,8 @@ impl TreemapView {
     }
 }
 
-/// 1234 -> "1.2K", 3_500_000 -> "3.5M"; small numbers as they are.
+/// 1234 -> "1.2K", `3_500_000` -> "3.5M"; small numbers as they are.
+#[must_use]
 pub fn short_size(n: u64) -> String {
     match n {
         0..=999 => n.to_string(),
@@ -419,11 +426,11 @@ impl Render for TreemapView {
 
 /// File sizes of the working directory, three levels deep: directories are
 /// objects, files are their byte size. Reads at most `ENTRY_BUDGET` entries. Skips VCS and build dirs and symlinks.
+#[must_use]
 pub fn demo_dir_sizes() -> Value {
     fn walk(dir: &std::path::Path, depth: usize, budget: &mut usize) -> Value {
-        let mut names: Vec<_> = std::fs::read_dir(dir)
-            .map(|rd| rd.filter_map(Result::ok).collect())
-            .unwrap_or_default();
+        let mut names: Vec<_> =
+            std::fs::read_dir(dir).map_or_default(|rd| rd.filter_map(Result::ok).collect());
         names.sort_by_key(std::fs::DirEntry::file_name);
         let mut out = Map::new();
         for entry in names.into_iter().take(200) {

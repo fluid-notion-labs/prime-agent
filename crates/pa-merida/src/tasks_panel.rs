@@ -3,7 +3,7 @@
 //! [`TaskItem`]s; no I/O here.
 
 use gpui::prelude::*;
-use gpui::{Context, Render, Role, SharedString, Styled, Window, div, px, rgb};
+use gpui::{div, px, rgb, Context, Render, Role, SharedString, Styled, Window};
 
 use crate::task_item::{TaskItem, TaskStatus};
 
@@ -19,7 +19,7 @@ const WARN: u32 = 0xb0_5a_5a;
 const MUTED: u32 = 0x6a_6a_75;
 const OK: u32 = 0x3f_bf_6f;
 
-/// Build the flat display order: roots first (no parent_id), then children
+/// Build the flat display order: roots first (no `parent_id`), then children
 /// sorted under their parent, depth-first.  Items whose parent is unknown
 /// are appended at the end.
 fn display_order(items: &[TaskItem]) -> Vec<usize> {
@@ -93,10 +93,10 @@ impl TasksPanel {
     pub fn update_tasks(&mut self, tasks: Vec<TaskItem>) {
         let order = display_order(&tasks);
         // Clamp selection to valid range.
-        if !order.is_empty() {
-            self.selected = self.selected.min(order.len() - 1);
-        } else {
+        if order.is_empty() {
             self.selected = 0;
+        } else {
+            self.selected = self.selected.min(order.len() - 1);
         }
         self.tasks = tasks;
     }

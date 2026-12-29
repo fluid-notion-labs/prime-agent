@@ -49,8 +49,7 @@ impl TaskStatus {
             TaskStatus::Running => "accent",
             TaskStatus::Completed => "dim",
             TaskStatus::Error => "warn",
-            TaskStatus::Cancelled => "muted",
-            TaskStatus::Unknown => "muted",
+            TaskStatus::Cancelled | TaskStatus::Unknown => "muted",
         }
     }
 }
@@ -88,8 +87,7 @@ impl TaskItem {
         let status = v
             .get("status")
             .and_then(Value::as_str)
-            .map(TaskStatus::from_str)
-            .unwrap_or(TaskStatus::Unknown);
+            .map_or(TaskStatus::Unknown, TaskStatus::from_str);
         let duration_ms = v.get("durationMs").and_then(Value::as_u64).unwrap_or(0);
         let answer_preview = v
             .get("answerPreview")
@@ -117,8 +115,7 @@ impl TaskItem {
     pub fn from_children_response(data: &Value) -> Vec<Self> {
         data.get("children")
             .and_then(Value::as_array)
-            .map(|arr| arr.iter().filter_map(TaskItem::from_value).collect())
-            .unwrap_or_default()
+            .map_or_default(|arr| arr.iter().filter_map(TaskItem::from_value).collect())
     }
 }
 
@@ -162,7 +159,10 @@ mod tests {
     #[test]
     fn from_children_response_handles_empty() {
         let data = json!({ "children": [] });
-        assert!(TaskItem::from_children_response(&data).is_empty());
+        assert_eq!(
+            TaskItem::from_children_response(&data),
+            [] as [crate::task_item::TaskItem; 0]
+        );
     }
 
     #[test]

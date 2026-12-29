@@ -2,14 +2,14 @@
 //! To add a demo: add a `DemoId`, a `DEMOS` row and a `build_*` fn; nothing else changes.
 
 use gpui::{App, AppContext, Entity};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
-use crate::chart_view::{ChartView, demo_token_usage};
+use crate::chart_view::{demo_token_usage, ChartView};
 #[cfg(feature = "bevy-3d")]
-use crate::graph_3d_view::{Graph3dView, demo_graph};
+use crate::graph_3d_view::{demo_graph, Graph3dView};
 use crate::spring_view::SpringView;
 use crate::tree_view::TreeView;
-use crate::treemap_view::{TreemapView, demo_dir_sizes};
+use crate::treemap_view::{demo_dir_sizes, TreemapView};
 
 /// A JSON value from `--tree <file>` (title, value), shown in place of the sample data.
 pub type TreeFile = Option<(String, Value)>;
@@ -89,6 +89,7 @@ pub const DEMOS: &[DemoDef] = &[
 ];
 
 impl DemoId {
+    #[must_use]
     pub fn def(self) -> &'static DemoDef {
         DEMOS
             .iter()
@@ -180,6 +181,7 @@ fn build_others(_file: &TreeFile, cx: &mut App) -> DemoView {
 /// Text and tree demos: the sample document at the root, plus the big array as
 /// one more child. The sample's links are pointers from the sample's own root,
 /// so the sample must sit at the tree root for them to resolve.
+#[must_use]
 pub fn demo_2d() -> Value {
     let mut root = demo_sample();
     if let Value::Object(m) = &mut root {
@@ -189,6 +191,7 @@ pub fn demo_2d() -> Value {
 }
 
 /// Others demo: further demos (git branches/worktrees, if in a repo).
+#[must_use]
 pub fn demo_others() -> Value {
     let mut root = serde_json::Map::new();
     match demo_git() {
@@ -197,6 +200,7 @@ pub fn demo_others() -> Value {
     };
     Value::Object(root)
 }
+#[must_use]
 pub fn demo_sample() -> Value {
     serde_json::from_str(include_str!("../fixtures/tree/sample.json")).unwrap_or(Value::Null)
 }

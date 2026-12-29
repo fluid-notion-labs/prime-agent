@@ -4,7 +4,7 @@
 use gpui::prelude::*;
 use std::rc::Rc;
 
-use gpui::{AnyElement, Context, Entity, Render, Role, Window, div, list, px, relative, rgb};
+use gpui::{div, list, px, relative, rgb, AnyElement, Context, Entity, Render, Role, Window};
 
 use crate::app_state::{AppState, TranscriptRow, ViewFilter};
 use crate::facet_trace;
