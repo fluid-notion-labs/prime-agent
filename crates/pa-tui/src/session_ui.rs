@@ -249,6 +249,8 @@ pub(crate) struct SessionUi {
     pending_thinking_suffix: Option<String>,
     pending_queue: Option<crate::queued::QueuedMessages>,
     queue_selection: crate::queued::QueueSelection,
+    /// The input-pause lease held while a queued message is browsed/edited.
+    queue_edit_pause: std::sync::Arc<std::sync::Mutex<queue::QueueEditPause>>,
     context: Option<crate::chrome::ContextUsage>,
     list_rows: Vec<Value>,
     pub(crate) turn_active: bool,
