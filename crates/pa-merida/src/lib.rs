@@ -14,7 +14,7 @@ pub mod daemon_client;
 pub mod demo_bar;
 pub mod demo_screen;
 pub mod demos;
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "dev-relay"))]
 pub mod dev_relay;
 pub mod devforge;
 pub mod devforge_panel;
@@ -24,6 +24,7 @@ pub mod driven_panel;
 pub mod editing;
 pub mod facet_indicator;
 pub mod facet_trace;
+pub mod frame_stats;
 pub mod graph_3d;
 #[cfg(feature = "bevy-3d")]
 pub mod graph_3d_view;

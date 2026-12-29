@@ -77,11 +77,13 @@ impl TranscriptView {
 impl Render for TranscriptView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _trace = facet_trace::phase("transcript_render");
+        let _stats = crate::frame_stats::transcript_render();
         let st = self.state.read(cx);
         let filter = st.view_filter();
         let list_state = st.transcript_list().clone();
         let current = (st.transcript_revision(), filter);
         if self.synced != Some(current) {
+            crate::frame_stats::transcript_rebuilt();
             self.rows = Rc::new(
                 st.transcript()
                     .iter()

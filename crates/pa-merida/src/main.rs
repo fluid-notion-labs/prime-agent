@@ -212,7 +212,7 @@ fn main() {
                 },
             )
             .expect("pa-merida: failed to open window");
-        #[cfg(debug_assertions)]
+        #[cfg(any(debug_assertions, feature = "dev-relay"))]
         pa_merida::dev_relay::spawn_pump(cx, window_handle);
         println!("pa-merida ready");
         cx.activate(true);

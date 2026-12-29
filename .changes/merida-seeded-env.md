@@ -1,0 +1,1 @@
+- Merida can print opt-in frame statistics (`PA_MERIDA_TRACE_FRAMES=1`) and compiles its dev relay into release builds with the `dev-relay` feature.
