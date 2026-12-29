@@ -3,8 +3,8 @@
 
 use gpui::prelude::*;
 use gpui::{
-    ClickEvent, Context, Entity, EventEmitter, Render, Role, SharedString, UniformListScrollHandle,
-    Window, div, px, rgb, uniform_list,
+    div, px, rgb, uniform_list, ClickEvent, Context, Entity, EventEmitter, Render, Role,
+    SharedString, UniformListScrollHandle, Window,
 };
 
 use crate::app_state::{AppMode, AppState};

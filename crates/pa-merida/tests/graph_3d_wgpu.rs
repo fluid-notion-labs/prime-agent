@@ -6,9 +6,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyWindowHandle, AppContext, Focusable, HeadlessAppContext, Keystroke, Modifiers, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, ScrollDelta, ScrollWheelEvent,
-    WindowHandle, point, px, size,
+    point, px, size, AnyWindowHandle, AppContext, Focusable, HeadlessAppContext, Keystroke,
+    Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput,
+    ScrollDelta, ScrollWheelEvent, WindowHandle,
 };
 use pa_merida::demo_screen::DemoScreen;
 use pa_merida::demos::DemoId;

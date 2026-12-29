@@ -2,12 +2,17 @@
 //! through the same window entry points dev-relay uses. No display, relay or
 //! daemon. Debug-only because `dev_relay` is.
 #![cfg(debug_assertions)]
-
+// Test scripts are linear step lists, and the quad-position probe compares exact layout floats.
+#![allow(
+    clippy::too_many_lines,
+    clippy::float_cmp,
+    clippy::cast_possible_truncation
+)]
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::{
-    AppContext, Entity, Keystroke, TestAppContext, VisualTestContext, WindowHandle, accesskit,
+    accesskit, AppContext, Entity, Keystroke, TestAppContext, VisualTestContext, WindowHandle,
 };
 use pa_merida::app_state::{
     AppMode, AppState, ConnectionStatus, MessageSink, TranscriptRow, UiUpdate,
@@ -17,14 +22,14 @@ use pa_merida::composer::Composer;
 use pa_merida::current_model::CurrentModel;
 use pa_merida::demos::DemoId;
 use pa_merida::dev_relay::{
-    KeyAction, RelayAction, RelayActionKind, dispatch_actions, relay_action_to_request,
+    dispatch_actions, relay_action_to_request, KeyAction, RelayAction, RelayActionKind,
 };
-use pa_merida::devforge::{DevforgeCmd, DevforgeEvent, ScenarioStatus, dead_seam};
+use pa_merida::devforge::{dead_seam, DevforgeCmd, DevforgeEvent, ScenarioStatus};
 use pa_merida::devforge_panel::DevforgePanel;
-use pa_merida::keymap::{Action, BINDINGS, Binding, KeyTier, swap_ctrl_alt};
+use pa_merida::keymap::{swap_ctrl_alt, Action, Binding, KeyTier, BINDINGS};
 use pa_merida::merida_app::MeridaApp;
 use pa_merida::sidebar::SidebarView;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 #[derive(Clone, Default)]
@@ -229,7 +234,8 @@ fn status_bar_exposes_the_connection_state(cx: &mut TestAppContext) {
 fn status_bar_shows_a_persistent_alert_while_the_builder_is_down(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     assert!(!has(cx, "Alert", "mbpro DOWN"));
-    app.state.update(cx, |state, _| state.set_builder_down(true));
+    app.state
+        .update(cx, |state, _| state.set_builder_down(true));
     cx.run_until_parked();
     assert!(has(cx, "Alert", "mbpro DOWN"), "tree: {:#?}", nodes(cx));
 }
@@ -588,7 +594,7 @@ fn alt_m_requests_models_and_enter_on_a_found_model_selects_it(cx: &mut TestAppC
 
     let models = serde_json::json!({ "models": [
         { "provider": "anthropic", "id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5",
-          "reasoning": true, "contextWindow": 200000 },
+          "reasoning": true, "contextWindow": 200_000 },
         { "provider": "local", "id": "llama-3-8b", "name": "Llama 3 8B",
           "reasoning": false, "contextWindow": 8192 },
     ] });
@@ -847,7 +853,7 @@ fn tree_path(app: &App, cx: &mut VisualTestContext) -> String {
 fn load_tree(app: &App, cx: &mut VisualTestContext, value: Value) {
     app.window
         .update(cx, |a, window, cx| {
-            a.load_tree("test tree", value, window, cx)
+            a.load_tree("test tree", value, window, cx);
         })
         .expect("load_tree");
     cx.run_until_parked();
@@ -990,7 +996,7 @@ fn spring_graph_follows_the_text_tree_selection_and_keeps_the_draft(cx: &mut Tes
     cx.simulate_input("abc");
     app.window
         .update(cx, |a, window, cx| {
-            a.load_tree("t", serde_json::json!({"a": {"b": 1}, "c": 2}), window, cx)
+            a.load_tree("t", serde_json::json!({"a": {"b": 1}, "c": 2}), window, cx);
         })
         .expect("load_tree");
     click(cx, "Button", "2D");
@@ -1202,7 +1208,7 @@ fn graph_3d_scene_picker_opens_selects_and_closes_without_a_gpu(cx: &mut TestApp
 #[cfg(feature = "bevy-3d")]
 #[gpui::test]
 fn graph_3d_mouse_drag_and_wheel_change_camera_without_changing_nodes(cx: &mut TestAppContext) {
-    use gpui::{Modifiers, MouseButton, ScrollDelta, ScrollWheelEvent, point, px};
+    use gpui::{point, px, Modifiers, MouseButton, ScrollDelta, ScrollWheelEvent};
 
     let (app, cx) = open(cx);
     cx.simulate_keystrokes("ctrl-alt-d");
@@ -1253,7 +1259,7 @@ fn spring_graph_collapses_a_big_array_to_300_nodes(cx: &mut TestAppContext) {
     let big: Vec<u32> = (0..1000).collect();
     app.window
         .update(cx, |a, window, cx| {
-            a.load_tree("t", serde_json::json!({"big": big}), window, cx)
+            a.load_tree("t", serde_json::json!({"big": big}), window, cx);
         })
         .expect("load_tree");
     click(cx, "Button", "2D");
@@ -1369,11 +1375,9 @@ fn clicking_text_closes_the_open_demo_and_hides_the_bar_keeping_the_draft(cx: &m
     type_draft(cx, "abc");
     cx.simulate_keystrokes("ctrl-alt-d");
     assert_eq!(open_demo(&app, cx), Some(DemoId::Text));
-    assert!(
-        nodes(cx)
-            .iter()
-            .any(|n| n.role == "TreeItem" && n.label == "project")
-    );
+    assert!(nodes(cx)
+        .iter()
+        .any(|n| n.role == "TreeItem" && n.label == "project"));
     click(cx, "Button", "Text");
     assert!(!has(cx, "Group", "demo") && !has(cx, "Button", "Text"));
     cx.simulate_keystrokes("enter");
@@ -1574,13 +1578,13 @@ fn the_treemap_lays_out_into_the_real_plot_and_relayouts_on_resize(cx: &mut Test
 fn ctrl_shift_s_opens_the_session_tree_and_escape_closes_it(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     press(&app, cx, "ctrl-shift-s");
-    assert!(has(cx, "Group", "session tree"), "tree: {:#?}", nodes(cx));
+    assert!(has(cx, "Tree", "session tree"), "tree: {:#?}", nodes(cx));
     // The mock tree shows the two top-level sessions and their (expanded) children.
     assert!(has(cx, "TreeItem", "main session (sess-main)"));
     assert!(has(cx, "TreeItem", "scratch session (sess-scratch)"));
     press(&app, cx, "escape");
     assert!(
-        !has(cx, "Group", "session tree"),
+        !has(cx, "Tree", "session tree"),
         "escape closes the session tree"
     );
     // The composer is back and can still send.
@@ -1606,8 +1610,8 @@ fn session_tree_navigates_expands_and_collapses(cx: &mut TestAppContext) {
     // Move down to research worker (row 1).
     press(&app, cx, "down");
     assert_eq!(app.state.read_with(cx, |s, _| s.session_tree_selected()), 1);
-    // Expand it: cargo test appears.
-    press(&app, cx, "enter");
+    // Expand it: cargo test appears (plain enter opens the session instead).
+    press(&app, cx, "right");
     assert_eq!(
         app.state.read_with(cx, |s, _| s.session_tree_rows().len()),
         6

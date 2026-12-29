@@ -1,12 +1,13 @@
 //! Headless a11y coverage for the session-tree facet: enter, ctrl-enter, and
 //! row clicks open the selected session in the main Chat facet.
 #![cfg(debug_assertions)]
-
+// Test scripts are linear step lists; splitting them hides the sequence they pin.
+#![allow(clippy::too_many_lines)]
 use std::time::{Duration, Instant};
 
 use gpui::{AppContext, Entity, TestAppContext, VisualTestContext};
 use pa_merida::app_state::{AppMode, AppState, ConnectionStatus, TranscriptRow, UiUpdate};
-use pa_merida::dev_relay::{RelayAction, RelayActionKind, relay_action_to_request};
+use pa_merida::dev_relay::{relay_action_to_request, RelayAction, RelayActionKind};
 use pa_merida::devforge::dead_seam;
 use pa_merida::devforge_panel::DevforgePanel;
 use pa_merida::merida_app::MeridaApp;
@@ -260,10 +261,9 @@ fn ctrl_enter_opens_sessions_and_rejects_stale_events(cx: &mut TestAppContext) {
 
     cx.simulate_keystrokes("ctrl-shift-s");
     cx.run_until_parked();
-    assert!(
-        app.state
-            .read_with(cx, |state, _| state.mode() == AppMode::SessionTree)
-    );
+    assert!(app
+        .state
+        .read_with(cx, |state, _| state.mode() == AppMode::SessionTree));
     assert!(selected_session_is(&app, cx, "stub-child-1"));
     cx.simulate_keystrokes("up");
     cx.run_until_parked();

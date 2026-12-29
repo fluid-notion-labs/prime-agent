@@ -3,7 +3,7 @@
 //! Injects a large session tree (`list(all = true)` shape) through the same
 //! `UiUpdate` path the wiring pump uses, then times facet switches, tree
 //! frames, selection navigation, and chat streaming events while the tree
-//! facet is open. Requires the session-tree UiUpdate API, so it only runs at
+//! facet is open. Requires the session-tree `UiUpdate` API, so it only runs at
 //! commits that have it (968c195a0 and later).
 
 mod timing;
@@ -15,10 +15,10 @@ use std::time::Duration;
 use gpui::TestAppContext;
 use pa_merida::app_state::{MessageSink, TranscriptRow, UiUpdate};
 use pa_merida::session_tree_model::SessionTreeModel;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use timing::{
-    HeadlessApp, Samples, apply_rows, open_headless, timed_frame, timed_keystroke,
-    timed_rows_event, transcript_rows,
+    apply_rows, open_headless, timed_frame, timed_keystroke, timed_rows_event, transcript_rows,
+    HeadlessApp, Samples,
 };
 
 /// One user action paints within this budget. Calibrated on the virtualized

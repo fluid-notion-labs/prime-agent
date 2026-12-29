@@ -17,11 +17,11 @@ use bevy::{
     camera::RenderTarget,
     prelude::*,
     render::{
-        RenderPlugin,
         pipelined_rendering::PipelinedRenderingPlugin,
         render_resource::{PollType, TextureFormat},
         renderer::RenderDevice,
         view::screenshot::{Screenshot, ScreenshotCaptured},
+        RenderPlugin,
     },
     window::{ExitCondition, WindowPlugin},
 };
@@ -69,7 +69,7 @@ impl PersistentApp {
         }
     }
 
-    /// Runs on the render thread. Callers are ViewSurface workers or tests,
+    /// Runs on the render thread. Callers are `ViewSurface` workers or tests,
     /// never the paint thread.
     fn render_with(
         &self,
@@ -472,27 +472,26 @@ fn spawn_scene(
                 .node_materials
                 .get(&style.color)
                 .cloned();
-            let node_material = match cached_material {
-                Some(material) => material,
-                None => {
-                    let material =
-                        world
-                            .resource_mut::<Assets<StandardMaterial>>()
-                            .add(StandardMaterial {
-                                base_color: Color::srgb_u8(
-                                    style.color[0],
-                                    style.color[1],
-                                    style.color[2],
-                                ),
-                                perceptual_roughness: 0.5,
-                                ..default()
-                            });
+            let node_material = if let Some(material) = cached_material {
+                material
+            } else {
+                let material =
                     world
-                        .resource_mut::<GraphAssets>()
-                        .node_materials
-                        .insert(style.color, material.clone());
-                    material
-                }
+                        .resource_mut::<Assets<StandardMaterial>>()
+                        .add(StandardMaterial {
+                            base_color: Color::srgb_u8(
+                                style.color[0],
+                                style.color[1],
+                                style.color[2],
+                            ),
+                            perceptual_roughness: 0.5,
+                            ..default()
+                        });
+                world
+                    .resource_mut::<GraphAssets>()
+                    .node_materials
+                    .insert(style.color, material.clone());
+                material
             };
             nodes.push(
                 world
@@ -772,7 +771,7 @@ mod tests {
     /// Alpha-over a solid backdrop, as the view surface does when painting.
     fn over_backdrop(bitmap: &Bitmap) -> Bitmap {
         let mut pixels = bitmap.pixels.to_vec();
-        for px in pixels.chunks_exact_mut(4) {
+        for px in pixels.as_chunks_mut::<4>().0 {
             let a = u32::from(px[3]);
             for c in 0..3 {
                 px[c] = ((u32::from(px[c]) * a + u32::from(BACKDROP[c]) * (255 - a)) / 255) as u8;
@@ -1046,7 +1045,7 @@ mod tests {
         for y in 0..bitmap.height {
             let mut xs = (0..bitmap.width).filter(|&x| pixel(bitmap, x as f32, y as f32)[3] >= 128);
             if let Some(left) = xs.next() {
-                let right = xs.last().unwrap_or(left);
+                let right = xs.next_back().unwrap_or(left);
                 rows.push((y, left, right));
             }
         }
@@ -1176,8 +1175,10 @@ mod tests {
         assert!(
             initial
                 .pixels
-                .chunks_exact(4)
-                .any(|pixel| pixel != clear_pixel),
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|pixel| *pixel != clear_pixel),
             "initial render was blank"
         );
 

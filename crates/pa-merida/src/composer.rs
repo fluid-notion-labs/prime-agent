@@ -3,14 +3,14 @@
 
 use gpui::prelude::*;
 use gpui::{
-    App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Font, KeyDownEvent, MouseButton,
-    MouseDownEvent, Render, Role, StyledText, TextRun, Window, div, px, rgb,
+    div, px, rgb, App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Font, KeyDownEvent,
+    MouseButton, MouseDownEvent, Render, Role, StyledText, TextRun, Window,
 };
 
 use crate::app_state::{AppMode, AppState, ConnectionStatus, MessageSink, TranscriptRow, UiUpdate};
-use crate::editing::{Draft, Span, SpanKind, line_spans};
+use crate::editing::{line_spans, Draft, Span, SpanKind};
 use crate::facet_trace;
-use crate::keymap::{Action, lookup};
+use crate::keymap::Action;
 use crate::model_chooser::ChooserCommit;
 use crate::settings_menu::SettingsMenu;
 
@@ -437,7 +437,7 @@ impl Composer {
                 self.write_kill(killed, cx);
                 cx.notify();
             }
-            "y" if ctrl => self.paste(cx),
+            "y" | "v" if ctrl => self.paste(cx),
             "c" if ctrl => {
                 if let Some(selected) = self.draft.selected_text() {
                     cx.write_to_clipboard(ClipboardItem::new_string(selected));
@@ -451,7 +451,6 @@ impl Composer {
                 self.write_kill(killed, cx);
                 cx.notify();
             }
-            "v" if ctrl => self.paste(cx),
             // ── transcript scroll (gap-4: other tier, never clash existing keymap) ──
             // PageUp/PageDown: scroll by ~1 screen height.
             // ctrl-Home/ctrl-End: jump to top/bottom.

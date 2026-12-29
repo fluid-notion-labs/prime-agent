@@ -2,7 +2,7 @@
 //! [`crate::keymap::BINDINGS`].
 
 use gpui::prelude::*;
-use gpui::{Context, Render, Role, Window, div, px, rgb};
+use gpui::{div, px, rgb, Context, Render, Role, Window};
 
 use crate::keymap::help_rows;
 

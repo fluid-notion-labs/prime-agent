@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui::{AppContext, HeadlessAppContext, Keystroke, px, size};
+use gpui::{px, size, AppContext, HeadlessAppContext, Keystroke};
 use pa_merida::app_state::{AppMode, AppState, MessageSink, UiUpdate};
 use pa_merida::devforge::dead_seam;
 use pa_merida::devforge_panel::DevforgePanel;
@@ -61,7 +61,7 @@ fn facet_switches_draw_every_frame_on_the_gpu() {
     let handle = window.into();
     cx.run_until_parked();
 
-    let mut draw_frame = |cx: &mut HeadlessAppContext| {
+    let draw_frame = |cx: &mut HeadlessAppContext| {
         let start = Instant::now();
         cx.update_window(handle, |_, window, _| window.refresh())
             .expect("refresh");
