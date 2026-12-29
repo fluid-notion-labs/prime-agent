@@ -1035,7 +1035,10 @@ mod tests {
                     "usage": { "input": 10, "output": 5, "totalTokens": 15, "cost": { "total": 1.0 } },
                 },
             });
-            assert!(wire_updates(&skipped, &mut state).is_empty());
+            assert_eq!(
+                wire_updates(&skipped, &mut state),
+                [] as [crate::acp::types::AcpSessionUpdate; 0]
+            );
             assert_eq!(assistant_usage(&skipped), None);
         }
     }

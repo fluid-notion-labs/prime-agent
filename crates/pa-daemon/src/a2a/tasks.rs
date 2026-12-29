@@ -486,7 +486,7 @@ mod tests {
         // The first verdict stands; late frames change nothing.
         assert!(tasks.settle("t", TaskState::Canceled, None).is_none());
         tasks.text_delta("t", "late");
-        assert!(drain(&mut rx).is_empty());
+        assert_eq!(drain(&mut rx), [] as [serde_json::Value; 0]);
         assert_eq!(
             tasks.subscribe("t", None).unwrap_err(),
             SubscribeError::Terminal
@@ -506,7 +506,10 @@ mod tests {
         assert_eq!(status.parts[0].text.as_deref(), Some("model error"));
         assert_ne!(status.message_id, failed.history[1].message_id);
         assert_eq!(tasks.snapshot("t", Some(1)).unwrap().history.len(), 1);
-        assert!(tasks.snapshot("t", Some(0)).unwrap().history.is_empty());
+        assert_eq!(
+            tasks.snapshot("t", Some(0)).unwrap().history,
+            [] as [crate::a2a::types::Message; 0]
+        );
     }
 
     #[test]
