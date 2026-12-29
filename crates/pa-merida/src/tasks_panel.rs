@@ -3,7 +3,7 @@
 //! [`TaskItem`]s; no I/O here.
 
 use gpui::prelude::*;
-use gpui::{div, px, rgb, Context, Render, Role, SharedString, Styled, Window};
+use gpui::{Context, Render, Role, SharedString, Styled, Window, div, px, rgb};
 
 use crate::task_item::{TaskItem, TaskStatus};
 
@@ -207,6 +207,7 @@ impl TasksPanel {
             return detail.child(
                 div()
                     .text_color(rgb(MUTED))
+                    .debug_selector(|| "tasks-text-size".to_owned())
                     .child("select a task to see details"),
             );
         };
@@ -284,6 +285,7 @@ impl Render for TasksPanel {
             .id("tasks-panel")
             .role(Role::Group)
             .aria_label("tasklist")
+            .text_size(crate::text_scale::TRANSCRIPT)
             .child(self.render_tree(cx))
             .child(div().w(px(1.0)).h_full().bg(rgb(0x26_26_2e)))
             .child(self.render_detail(cx))
