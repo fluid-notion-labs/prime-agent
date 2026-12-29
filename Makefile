@@ -252,6 +252,6 @@ merida-stories:
 MERIDA_TIMING_HOST ?= $(shell hostname)
 merida-timing:
 	PA_MERIDA_TIMING_HOST=$(MERIDA_TIMING_HOST) PA_MERIDA_TIMING_DIR=$(CURDIR)/tmp/runs/timing-$(MERIDA_TIMING_HOST) \
-	cargo test --release -p pa-merida --test facet_frame_timing --test facet_switch_trace --test session_view_timing --test startup_timing -- --include-ignored --nocapture --test-threads=1
+	cargo test --release -p pa-merida --test facet_frame_timing --test facet_switch_trace --test facet_real_draw --test session_view_timing --test startup_timing -- --include-ignored --nocapture --test-threads=1
 
 .PHONY: merida-timing
