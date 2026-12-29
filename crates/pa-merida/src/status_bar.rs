@@ -58,6 +58,7 @@ impl Render for StatusBar {
         let send_error = state.send_error().map(str::to_owned);
         let build_label = state.build().label();
         let busy = state.is_busy();
+        let builder_down = state.builder_down();
         let model_label = state.model().map(CurrentModel::label);
         let color = status_color(&status);
 
@@ -125,6 +126,18 @@ impl Render for StatusBar {
                 .child(build_label)
                 .into_any_element(),
         );
+
+        if builder_down {
+            left_children.push(
+                div()
+                    .id("builder-down-alert")
+                    .role(Role::Alert)
+                    .aria_label("mbpro DOWN")
+                    .text_color(rgb(RED))
+                    .child("mbpro DOWN")
+                    .into_any_element(),
+            );
+        }
 
         let left_side = div().flex().items_center().gap_2().children(left_children);
 

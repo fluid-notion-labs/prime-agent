@@ -229,7 +229,11 @@ seeded-env:
 	install -m755 scripts/merida/seeded-run.sh $(RUN_DIR)/run.sh
 	$(RUN_DIR)/run.sh up --relay
 
-.PHONY: ftree ftree-check ftree-gates target-slots-test mb-build-watch-test seeded-env-test seeded-env
+# Flag file, rate limit and clear behavior of scripts/merida/mbpro-alert.
+mbpro-alert-test:
+	python3 scripts/merida/test_mbpro_alert.py
+
+.PHONY: ftree ftree-check ftree-gates target-slots-test mb-build-watch-test seeded-env-test seeded-env mbpro-alert-test
 
 .PHONY: check deny windows-cross actionlint glibc-gate release-dry-run continuous-dry-run audit-build package catalog-assets catalog-assets-fixture catalog-assets-gates fold-gates restamp-gates shard-gates perf
 

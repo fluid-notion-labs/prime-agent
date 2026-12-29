@@ -226,6 +226,15 @@ fn status_bar_exposes_the_connection_state(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn status_bar_shows_a_persistent_alert_while_the_builder_is_down(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    assert!(!has(cx, "Alert", "mbpro DOWN"));
+    app.state.update(cx, |state, _| state.set_builder_down(true));
+    cx.run_until_parked();
+    assert!(has(cx, "Alert", "mbpro DOWN"), "tree: {:#?}", nodes(cx));
+}
+
+#[gpui::test]
 fn status_bar_shows_the_build_name(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     app.state.update(cx, |state, _| {
