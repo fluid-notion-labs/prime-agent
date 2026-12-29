@@ -1,7 +1,10 @@
 //! The corpus verification battery: every generated file loads through the
-//! PRODUCT's own readers (pa-daemon SessionFile, pa-core parse, the RLM
+//! PRODUCT's own readers (pa-daemon `SessionFile`, pa-core parse, the RLM
 //! ledger replay), the tree is seed-deterministic, and the marker discipline
 //! holds. Kept small and fast: tiny corpora in temp dirs only.
+
+// Corpus counts are small test-profile sizes.
+#![allow(clippy::cast_possible_truncation)]
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -73,6 +76,22 @@ fn the_ledger_replays_through_the_product_reader() {
 /// Same seed, same tree: every file the generator owns is byte-identical
 /// (the ledger's `at` stamps come from the product writer's wall clock; the
 /// edge content is compared field-by-field instead).
+// The ledger file NAME is the hash of the canonical sessions dir, so two corpus roots name it
+// differently; normalize it for comparison.
+fn normalized(mut files: Vec<String>) -> Vec<String> {
+    for file in &mut files {
+        if let Some(hash) = file
+            .strip_prefix("agent/rlm-ledger/")
+            .and_then(|rest| rest.strip_suffix(".jsonl"))
+        {
+            if !hash.contains('/') {
+                *file = "agent/rlm-ledger/<hash>.jsonl".to_string();
+            }
+        }
+    }
+    files
+}
+
 #[test]
 fn the_same_seed_rebuilds_the_identical_tree() {
     let first = tempfile::tempdir().expect("temp dir");
@@ -81,26 +100,11 @@ fn the_same_seed_rebuilds_the_identical_tree() {
     let second_root = second.path().canonicalize().expect("canonical second");
     generate(&tiny(Profile::Small, &first_root)).expect("first generate");
     generate(&tiny(Profile::Small, &second_root)).expect("second generate");
-    // The ledger file NAME is the hash of the canonical sessions dir, so
-    // two corpus roots name it differently; normalize it for comparison.
-    fn normalized(mut files: Vec<String>) -> Vec<String> {
-        for file in &mut files {
-            if let Some(hash) = file
-                .strip_prefix("agent/rlm-ledger/")
-                .and_then(|rest| rest.strip_suffix(".jsonl"))
-            {
-                if !hash.contains('/') {
-                    *file = "agent/rlm-ledger/<hash>.jsonl".to_string();
-                }
-            }
-        }
-        files
-    }
     let first_files = normalized(relative_files(&first_root));
     let second_files = normalized(relative_files(&second_root));
-    let mut first_sorted = first_files.clone();
+    let mut first_sorted = first_files;
     first_sorted.sort();
-    let mut second_sorted = second_files.clone();
+    let mut second_sorted = second_files;
     second_sorted.sort();
     assert_eq!(first_sorted, second_sorted, "the file sets match");
 
