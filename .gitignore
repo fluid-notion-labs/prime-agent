@@ -22,3 +22,6 @@ crates/pa-merida/tmp/
 # repo-local workspaces and scratch
 /.jj/
 /tmp/
+
+# fnl/local: local-only config (repo worktrees)
+/.workspaces/
