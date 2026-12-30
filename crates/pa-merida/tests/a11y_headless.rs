@@ -1574,13 +1574,13 @@ fn the_treemap_lays_out_into_the_real_plot_and_relayouts_on_resize(cx: &mut Test
 fn ctrl_shift_s_opens_the_session_tree_and_escape_closes_it(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     press(&app, cx, "ctrl-shift-s");
-    assert!(has(cx, "Group", "session tree"), "tree: {:#?}", nodes(cx));
+    assert!(has(cx, "Tree", "session tree"), "tree: {:#?}", nodes(cx));
     // The mock tree shows the two top-level sessions and their (expanded) children.
     assert!(has(cx, "TreeItem", "main session (sess-main)"));
     assert!(has(cx, "TreeItem", "scratch session (sess-scratch)"));
     press(&app, cx, "escape");
     assert!(
-        !has(cx, "Group", "session tree"),
+        !has(cx, "Tree", "session tree"),
         "escape closes the session tree"
     );
     // The composer is back and can still send.
@@ -1606,8 +1606,8 @@ fn session_tree_navigates_expands_and_collapses(cx: &mut TestAppContext) {
     // Move down to research worker (row 1).
     press(&app, cx, "down");
     assert_eq!(app.state.read_with(cx, |s, _| s.session_tree_selected()), 1);
-    // Expand it: cargo test appears.
-    press(&app, cx, "enter");
+    // Expand it: cargo test appears (plain enter opens the session instead).
+    press(&app, cx, "right");
     assert_eq!(
         app.state.read_with(cx, |s, _| s.session_tree_rows().len()),
         6
