@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+"""clippy-sweep: rebase-stack clippy + rustfmt sweep over feature branches.
+
+For each branch (dependency order): rebase its own commits onto the swept
+dependency (or origin/release/next), run rustfmt + clippy --fix on mbpro via
+target-slot, commit fixes to <branch>-clippy-fmt, push to origin. Original
+branches are never touched. Conflicts stop that branch only; errors surface
+in tmp/clippy-sweep-report.md.
+
+Usage:
+  clippy-sweep --pilot            # sweep only the first branch end-to-end
+  clippy-sweep                    # full ordered sweep (skips branches already pushed)
+  clippy-sweep --only <branch>    # one branch
+"""
+import argparse
+import pathlib
+import subprocess
+import sys
+import time
+
+REPO = pathlib.Path(__file__).resolve().parents[2]
+MB = "nick@192.168.1.172"
+MB_REPO = "~/Projects/buildbot/repos/prime-agent"
+MB_WT = "~/Projects/buildbot/repos/prime-agent-clippysweep"
+MB_LOGDIR = "~/Projects/buildbot/clippy-sweep"
+SSH = ["ssh", "-o", "ControlPath=/tmp/ssh-mb-bt", "-o", "ConnectTimeout=8", MB]
+GIT_SSH = "ssh -o ControlPath=/tmp/ssh-mb-bt -o ConnectTimeout=8"
+CLEAN = "origin/release/next"
+REPORT = REPO / "tmp" / "clippy-sweep-report.md"
+
+ORDER = [
+    "feat/merida-demo-reorg",
+    "fix/upstream-security-hang-fixes",
+    "feat/android-client",
+    "feat/amp-gpu-oom",
+    "feat/text-scale",
+    "fix/lock-fd-orphans",
+    "fix/mtest-self-path",
+    "merida/feat/headless-timing",
+    "merida/fix/model-chooser-empty-list",
+    "pa-core/feat/system-user-memories",
+    "pa-tui/fix/queue-edit-holdoff",
+    "pa-tui/fix/session-tree-width",
+    "merida/feat/seeded-env",
+    "merida/chore/mbpro-temp-scripts",
+    "merida/feat/windowed-key-trace",
+    "release-backup-tooling/feat/mb-sync-v2",
+    "merida/feat/mbpro-down-notice-v2",
+    "feat/amp-wire",
+    "pa-core/chore/gate-green-v2",
+    "merida/feat/build-queue",
+    "merida/chore/fmt-once",
+    "pa-core/chore/fmt-once",
+]
+DEPS = {"feat/amp-gpu-oom": "feat/android-client"}
+
+
+def run(cmd, cwd=REPO, env=None):
+    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, env=env)
+
+
+def git(*args, check=True):
+    r = run(["git", *args])
+    if check and r.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args)}: {r.stderr.strip()[:400]}")
+    return r.stdout.strip()
+
+
+def mb_ssh(script, timeout=3600):
+    return subprocess.run(SSH + [script], capture_output=True, text=True, timeout=timeout)
+
+
+def slug(branch):
+    return branch.replace("/", "-")
+
+
+def push_mb(local_ref, remote_ref):
+    env = dict(__import__("os").environ, GIT_SSH_COMMAND=GIT_SSH)
+    r = run(["git", "push", f"{MB}:{MB_REPO}", f"{local_ref}:{remote_ref}"], env=env)
+    if r.returncode != 0:
+        raise RuntimeError(f"push to mbpro failed: {r.stderr.strip()[:400]}")
+
+
+def origin_has(branch):
+    r = run(["git", "ls-remote", "--heads", "origin", branch])
+    return bool(r.stdout.strip())
+
+
+def rebase_own(branch, base):
+    """Create <branch>-clippy-fmt = branch's own commits rebased onto base."""
+    out = branch + "-clippy-fmt"
+    git("checkout", "--quiet", "-B", out, f"origin/{branch}")
+    r = run(["git", "rebase", "--onto", base, CLEAN])
+    if r.returncode != 0:
+        run(["git", "rebase", "--abort"])
+        return None, r.stderr.strip()[-400:] or r.stdout.strip()[-400:]
+    return out, None
+
+
+def own_rs_files(base):
+    files = git("diff", "--name-only", f"{base}...HEAD", "--", "*.rs").splitlines()
+    return [f for f in files if (REPO / f).exists()]
+
+
+def mb_roundtrip(branch, out, files):
+    """fmt + clippy on mbpro; returns (status, notes, changed)."""
+    sl = slug(branch)
+    push_mb(out, f"refs/mb/{sl}")
+    file_list = " ".join(f"'{f}'" for f in files)
+    script = f"""set -e
+mkdir -p {MB_LOGDIR}
+cd {MB_WT}
+git reset --hard --quiet
+git clean -fdq
+git checkout --quiet -B {out} refs/mb/{sl}
+rustfmt +1.98.1 --edition 2021 --config skip_children=true {file_list}
+SLOT=$(~/bin/target-slot acquire | tail -1 | sed 's/.*slot-//')
+echo "slot=$SLOT"
+trap '~/bin/target-slot release "$SLOT" >/dev/null 2>&1 || true' EXIT
+~/bin/target-slot cargo "$SLOT" -- +1.98.1 clippy --fix --allow-dirty --allow-no-vcs --workspace --all-targets > {MB_LOGDIR}/{sl}-fix.log 2>&1 || true
+# revert any file clippy touched outside the branch's own set
+git diff --name-only | while read -r f; do
+  case " {' '.join(files)} " in
+    *" $f "*) ;;
+    *) git checkout -- "$f" ;;
+  esac
+done
+CHECK=0
+~/bin/target-slot cargo "$SLOT" -- +1.98.1 clippy --workspace --all-targets -- -D warnings > {MB_LOGDIR}/{sl}-check.log 2>&1 || CHECK=$?
+if [ -n "$(git status --short)" ]; then
+  git add -A
+  git commit --quiet -m "fix: clippy + rustfmt for {branch}"
+  echo CHANGED
+else
+  echo UNCHANGED
+fi
+echo "check_exit=$CHECK"
+"""
+    # long clippy runs: detach on mbpro, poll the marker
+    marker = f"{MB_LOGDIR}/{sl}.done"
+    detached = (
+        f"mkdir -p {MB_LOGDIR}; "
+        f"nohup bash -c 'bash {MB_LOGDIR}/{sl}.sh > {MB_LOGDIR}/{sl}.log 2>&1; "
+        f"echo exit=$? >> {MB_LOGDIR}/{sl}.log; touch {marker}' >/dev/null 2>&1 &"
+    )
+    # write the script to mbpro, then launch detached
+    write = subprocess.run(SSH + [f"cat > {MB_LOGDIR}/{sl}.sh"], input=script,
+                           capture_output=True, text=True)
+    if write.returncode != 0:
+        raise RuntimeError(f"write mb script: {write.stderr[:300]}")
+    mb_ssh(f"rm -f {marker}; {detached}")
+    while True:
+        time.sleep(30)
+        if mb_ssh(f"test -f {marker}").returncode == 0:
+            break
+    log = mb_ssh(f"cat {MB_LOGDIR}/{sl}.log").stdout
+    changed = "CHANGED" in log
+    check_line = [l for l in log.splitlines() if l.startswith("check_exit=")]
+    check_exit = int(check_line[-1].split("=")[1]) if check_line else -1
+    notes = []
+    if check_exit != 0:
+        tail = mb_ssh(f"grep -E '^error' {MB_LOGDIR}/{sl}-check.log | head -8").stdout.strip()
+        notes.append(f"clippy check exit={check_exit}: {tail[:500]}")
+        return "clippy-error", notes, changed
+    return ("changed" if changed else "clean"), notes, changed
+
+
+def sweep_branch(branch, swept):
+    dep = DEPS.get(branch)
+    base = (dep + "-clippy-fmt") if dep and dep in swept else CLEAN
+    out = branch + "-clippy-fmt"
+    row = {"branch": branch, "base": base, "status": "", "notes": []}
+    if origin_has(out):
+        row["status"] = "already-pushed"
+        return row, True
+    out, err = rebase_own(branch, base)
+    if err:
+        row["status"] = "conflict"
+        row["notes"].append(err)
+        return row, False
+    files = own_rs_files(base)
+    row["rs_files"] = len(files)
+    if not files:
+        row["status"] = "no-rs-changes"
+    else:
+        status, notes, changed = mb_roundtrip(branch, out, files)
+        row["status"] = status
+        row["notes"].extend(notes)
+    # fetch the (possibly fix-committed) branch back from mbpro when it went there
+    if files:
+        env = dict(__import__("os").environ, GIT_SSH_COMMAND=GIT_SSH)
+        r = run(["git", "fetch", f"{MB}:{MB_REPO}", out], env=env)
+        if r.returncode != 0:
+            row["status"] = "fetch-error"
+            row["notes"].append(r.stderr.strip()[:300])
+            return row, False
+        git("checkout", "--quiet", out)
+        git("reset", "--hard", "FETCH_HEAD")
+    r = run(["git", "push", "origin", out])
+    if r.returncode != 0:
+        row["status"] = "push-error"
+        row["notes"].append(r.stderr.strip()[:300])
+        return row, False
+    row["sha"] = git("rev-parse", "--short", "HEAD")
+    return row, True
+
+
+def write_report(rows):
+    REPORT.parent.mkdir(exist_ok=True)
+    with REPORT.open("w") as f:
+        f.write("# clippy-sweep report (rebase-stack, mbpro +1.98.1)\n\n")
+        f.write("branch | base | status | rs files | sha | notes\n")
+        f.write("---|---|---|---|---|---\n")
+        for r in rows:
+            f.write(f"{r['branch']} | {r['base']} | {r['status']} | {r.get('rs_files', '-')} | {r.get('sha', '-')} | {'; '.join(r['notes'])}\n")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--pilot", action="store_true")
+    ap.add_argument("--only")
+    args = ap.parse_args()
+    branches = ORDER[:1] if args.pilot else ORDER
+    if args.only:
+        branches = [args.only]
+    rows = []
+    swept = set()
+    for b in branches:
+        print(f"== {b}", flush=True)
+        try:
+            row, ok = sweep_branch(b, swept)
+        except Exception as e:
+            row, ok = {"branch": b, "base": "?", "status": "error", "notes": [str(e)[:400]]}, False
+        if ok:
+            swept.add(b)
+        rows.append(row)
+        print(f"   {row['status']} {'; '.join(row['notes'])[:200]}", flush=True)
+        write_report(rows)
+    print(f"report: {REPORT}", flush=True)
+
+
+if __name__ == "__main__":
+    main()
