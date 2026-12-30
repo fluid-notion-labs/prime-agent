@@ -2,11 +2,13 @@
 //! list of rows, keyboard driven. Owns its own focus handle; the app gives it
 //! focus while the tree is open (see `MeridaApp`).
 
+use std::fmt::Write as _;
+
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    Context, Keystroke, Render, ScrollStrategy, SharedString, UniformListScrollHandle, Window, div,
-    px, rgb, uniform_list,
+    div, px, rgb, uniform_list, Context, Keystroke, Render, ScrollStrategy, SharedString,
+    UniformListScrollHandle, Window,
 };
 use serde_json::Value;
 
@@ -26,6 +28,7 @@ pub enum ExperimentalAction {
 
 /// PROVISIONAL: ctrl-alt-* is the experimental key area, not decided yet.
 /// All ctrl-alt bindings live here so they are easy to move later.
+#[must_use]
 pub fn experimental_key(ks: &Keystroke) -> Option<ExperimentalAction> {
     let m = &ks.modifiers;
     if m.control && m.alt && !m.shift && !m.platform {
@@ -118,15 +121,21 @@ impl Render for TreeView {
                         } else {
                             "▸ "
                         };
-                        let link: String = row
-                            .links
-                            .iter()
-                            .map(|l| format!("  -> {}", l.label))
-                            .collect();
+                        let link: String = row.links.iter().fold(String::new(), |mut acc, l| {
+                            let _ = write!(acc, "  -> {}", l.label);
+                            acc
+                        });
                         let label: SharedString = row.label.clone().into();
                         let aria = format!("{}{link}", row.label);
                         let flat_id: String =
-                            row.index_path.iter().map(|i| format!("{i}.")).collect();
+                            row.index_path.iter().fold(String::new(), |mut acc, i| {
+                                let _ = write!(acc, "{i}.");
+                                acc
+                            });
+                        // Tree depth is far below f32's precision limit; a checked conversion
+                        // would only add noise.
+                        #[allow(clippy::cast_precision_loss)]
+                        let indent_px = 8.0 + 16.0 * row.depth as f32;
                         div()
                             .id(SharedString::from(format!("tree-row-{flat_id}")))
                             .role(Role::TreeItem)
@@ -138,7 +147,7 @@ impl Render for TreeView {
                             .w_full()
                             .flex()
                             .items_center()
-                            .pl(px(8.0 + 16.0 * row.depth as f32))
+                            .pl(px(indent_px))
                             .border_l_2()
                             .border_color(rgb(if selected { ACCENT } else { BG }))
                             .bg(rgb(if selected { SEL } else { BG }))

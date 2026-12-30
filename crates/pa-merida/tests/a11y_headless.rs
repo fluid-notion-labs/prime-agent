@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::{
-    AppContext, Entity, Keystroke, TestAppContext, VisualTestContext, WindowHandle, accesskit,
+    accesskit, AppContext, Entity, Keystroke, TestAppContext, VisualTestContext, WindowHandle,
 };
 use pa_merida::app_state::{
     AppMode, AppState, ConnectionStatus, MessageSink, TranscriptRow, UiUpdate,
@@ -16,7 +16,7 @@ use pa_merida::build_info::BuildInfo;
 use pa_merida::composer::Composer;
 use pa_merida::demos::DemoId;
 use pa_merida::dev_relay::{
-    KeyAction, RelayAction, RelayActionKind, dispatch_actions, relay_action_to_request,
+    dispatch_actions, relay_action_to_request, KeyAction, RelayAction, RelayActionKind,
 };
 use pa_merida::devforge::dead_seam;
 use pa_merida::devforge_panel::DevforgePanel;
@@ -749,7 +749,7 @@ fn tree_path(app: &App, cx: &mut VisualTestContext) -> String {
 fn load_tree(app: &App, cx: &mut VisualTestContext, value: Value) {
     app.window
         .update(cx, |a, window, cx| {
-            a.load_tree("test tree", value, window, cx)
+            a.load_tree("test tree", value, window, cx);
         })
         .expect("load_tree");
     cx.run_until_parked();
@@ -859,7 +859,7 @@ fn spring_graph_follows_the_text_tree_selection_and_keeps_the_draft(cx: &mut Tes
     cx.simulate_input("abc");
     app.window
         .update(cx, |a, window, cx| {
-            a.load_tree("t", serde_json::json!({"a": {"b": 1}, "c": 2}), window, cx)
+            a.load_tree("t", serde_json::json!({"a": {"b": 1}, "c": 2}), window, cx);
         })
         .expect("load_tree");
     click(cx, "Button", "2D");
@@ -889,7 +889,7 @@ fn spring_graph_collapses_a_big_array_to_300_nodes(cx: &mut TestAppContext) {
     let big: Vec<u32> = (0..1000).collect();
     app.window
         .update(cx, |a, window, cx| {
-            a.load_tree("t", serde_json::json!({"big": big}), window, cx)
+            a.load_tree("t", serde_json::json!({"big": big}), window, cx);
         })
         .expect("load_tree");
     click(cx, "Button", "2D");
@@ -995,11 +995,9 @@ fn clicking_text_closes_the_open_demo_and_hides_the_bar_keeping_the_draft(cx: &m
     type_draft(cx, "abc");
     cx.simulate_keystrokes("ctrl-alt-d");
     assert_eq!(open_demo(&app, cx), Some(DemoId::Text));
-    assert!(
-        nodes(cx)
-            .iter()
-            .any(|n| n.role == "TreeItem" && n.label.starts_with("1 sample.json"))
-    );
+    assert!(nodes(cx)
+        .iter()
+        .any(|n| n.role == "TreeItem" && n.label.starts_with("1 sample.json")));
     click(cx, "Button", "Text");
     assert!(!has(cx, "Group", "demo") && !has(cx, "Button", "Text"));
     cx.simulate_keystrokes("enter");

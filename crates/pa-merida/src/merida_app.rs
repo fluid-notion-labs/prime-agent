@@ -1,7 +1,7 @@
 //! Root view: switches between the chat layout and the full-screen tasklist.
 
 use gpui::prelude::*;
-use gpui::{Entity, Focusable, KeyDownEvent, Render, Window, div, px, rgb};
+use gpui::{div, px, rgb, Entity, Focusable, KeyDownEvent, Render, Window};
 
 use crate::app_state::{AppMode, AppState, MessageSink};
 use crate::composer::Composer;
@@ -15,7 +15,7 @@ use crate::sidebar::SidebarView;
 use crate::status_bar::StatusBar;
 use crate::tasks_panel::TasksPanel;
 use crate::transcript_view::TranscriptView;
-use crate::tree_view::{ExperimentalAction, experimental_key};
+use crate::tree_view::{experimental_key, ExperimentalAction};
 use crate::view_picker::ViewPicker;
 
 /// Palette: the root surface behind all regions.
@@ -45,6 +45,9 @@ pub struct MeridaApp {
 }
 
 impl Render for MeridaApp {
+    // View render body is a flat sequence of element builders; splitting it adds indirection
+    // without changing the flow (same reason as the crate-level allow on release/next).
+    #[allow(clippy::too_many_lines)]
     fn render(&mut self, _window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let open = self.demo.as_ref().map(|d| d.read(cx).open());
         let demo_open = self.demo_open;
@@ -181,14 +184,18 @@ impl MeridaApp {
         self.set_demo_open(true, window, cx);
     }
 
+    #[must_use]
     pub fn demo(&self) -> Option<&Entity<DemoScreen>> {
         self.demo.as_ref()
     }
 
+    #[must_use]
     pub fn demo_open(&self) -> bool {
         self.demo_open
     }
 
+    // gpui-style constructor signature; release/next allows unused_self crate-wide for these.
+    #[allow(clippy::unused_self)]
     fn new_demo(
         &mut self,
         file: TreeFile,
