@@ -9,11 +9,11 @@ use std::sync::Arc;
 use pa_core::kernel::provisioner::{IpythonKernelProvisioner, KernelReadyGate};
 use pa_core::kernel::shared::ExecuteOptions;
 use pa_core::session::manager::SessionManager;
-use pa_core::session_engine::engine::{create_session, SessionEngineConfig};
+use pa_core::session_engine::engine::{SessionEngineConfig, create_session};
 
 use super::{RpcEngineFactory, RpcEngineHandle, RpcEngineRequest, RpcSession};
 use crate::rpc::LineWriter;
-use crate::test_support::{live_kernel_python, KernelEnvOverride};
+use crate::test_support::{KernelEnvOverride, live_kernel_python};
 
 async fn engine_handle(
     cwd: &Path,
