@@ -60,7 +60,7 @@ def run(cmd, cwd=REPO, env=None):
 
 
 def git(*args, check=True):
-    r = run(["git", *args])
+    r = run(["git", "-c", "rerere.enabled=false", *args])
     if check and r.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)}: {r.stderr.strip()[:400]}")
     return r.stdout.strip()
@@ -90,10 +90,11 @@ def rebase_own(branch, base):
     """Create <branch>-clippy-fmt = branch's own commits rebased onto base."""
     out = branch + "-clippy-fmt"
     git("checkout", "--quiet", "-B", out, f"origin/{branch}")
-    r = run(["git", "rebase", "--onto", base, CLEAN])
+    r = run(["git", "-c", "rerere.enabled=false", "rebase", "--onto", base, CLEAN])
     if r.returncode != 0:
+        conflicted = git("diff", "--name-only", "--diff-filter=U", check=False)
         run(["git", "rebase", "--abort"])
-        return None, r.stderr.strip()[-400:] or r.stdout.strip()[-400:]
+        return None, "conflict files: " + (conflicted.replace("\n", ", ") or r.stderr.strip()[-300:])
     return out, None
 
 
