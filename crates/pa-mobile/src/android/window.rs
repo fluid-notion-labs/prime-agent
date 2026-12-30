@@ -1246,7 +1246,6 @@ impl PlatformWindow for AndroidPlatformWindow {
         true
     }
 
-
     fn window_bounds(&self) -> WindowBounds {
         // Android windows are always fullscreen.
         WindowBounds::Fullscreen(self.bounds())
@@ -1550,7 +1549,6 @@ impl PlatformWindow for AndroidPlatformWindow {
             cb(active);
         });
     }
-
 
     fn on_hover_status_change(&self, callback: Box<dyn FnMut(bool)>) {
         let _callback = Mutex::new(callback);
