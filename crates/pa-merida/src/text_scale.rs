@@ -4,7 +4,7 @@
 //! sets no text size of its own inherits gpui's 16px default and reads larger than
 //! the chat; taking the reference size keeps it at the transcript's scale.
 
-use gpui::{Pixels, px};
+use gpui::{px, Pixels};
 
 /// The transcript row size: the reference of the text-size scale.
 pub(crate) const TRANSCRIPT: Pixels = px(13.0);

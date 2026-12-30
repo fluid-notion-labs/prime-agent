@@ -12,8 +12,8 @@ use std::time::{Duration, SystemTime};
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Render, SharedString,
-    Window, div, px, rgb,
+    div, px, rgb, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Render,
+    SharedString, Window,
 };
 use serde_json::Value;
 
@@ -64,37 +64,33 @@ impl DrivenPanel {
             stamp: None,
             focus: cx.focus_handle(),
         };
-        cx.spawn(async move |this, cx| {
-            loop {
-                let read_path = path.clone();
-                let read = cx
-                    .background_executor()
-                    .spawn(async move {
-                        match std::fs::metadata(&read_path) {
-                            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                                FileRead::Missing
-                            }
-                            Err(err) => FileRead::Failed(format!("{}: {err}", read_path.display())),
-                            Ok(meta) => {
-                                let stamp = (
-                                    meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
-                                    meta.len(),
-                                );
-                                match std::fs::read_to_string(&read_path) {
-                                    Ok(text) => FileRead::Contents { stamp, text },
-                                    Err(err) => {
-                                        FileRead::Failed(format!("{}: {err}", read_path.display()))
-                                    }
+        cx.spawn(async move |this, cx| loop {
+            let read_path = path.clone();
+            let read = cx
+                .background_executor()
+                .spawn(async move {
+                    match std::fs::metadata(&read_path) {
+                        Err(err) if err.kind() == std::io::ErrorKind::NotFound => FileRead::Missing,
+                        Err(err) => FileRead::Failed(format!("{}: {err}", read_path.display())),
+                        Ok(meta) => {
+                            let stamp = (
+                                meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                                meta.len(),
+                            );
+                            match std::fs::read_to_string(&read_path) {
+                                Ok(text) => FileRead::Contents { stamp, text },
+                                Err(err) => {
+                                    FileRead::Failed(format!("{}: {err}", read_path.display()))
                                 }
                             }
                         }
-                    })
-                    .await;
-                if this.update(cx, |panel, cx| panel.apply(read, cx)).is_err() {
-                    break;
-                }
-                cx.background_executor().timer(POLL_INTERVAL).await;
+                    }
+                })
+                .await;
+            if this.update(cx, |panel, cx| panel.apply(read, cx)).is_err() {
+                break;
             }
+            cx.background_executor().timer(POLL_INTERVAL).await;
         })
         .detach();
         panel
