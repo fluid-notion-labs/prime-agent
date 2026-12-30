@@ -126,7 +126,7 @@ async fn answer(engine: &Arc<Engine>, stream: UnixStream) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::completion::{HotLoop, complete};
+    use crate::completion::{complete, HotLoop};
 
     fn host(agent_dir: &Path, label: &str) -> Host {
         Host {
