@@ -16,6 +16,7 @@ pub use storage::{
     FileSettingsStorage, InMemorySettingsStorage, SettingsScope, SettingsStorage, CONFIG_DIR_NAME,
 };
 pub use types::{
-    AgentInboxMode, AutoRefineSettings, AutonomousSettings, CompactionSettings, CompletionSettings, QueueModeSetting,
-    Settings, ThinkingLevelSetting, TransportSetting, UpdateChannel, WebSearchProvider,
+    AgentInboxMode, AutoRefineSettings, AutonomousSettings, CompactionSettings, CompletionSettings,
+    QueueModeSetting, Settings, ThinkingLevelSetting, TransportSetting, UpdateChannel,
+    WebSearchProvider,
 };
