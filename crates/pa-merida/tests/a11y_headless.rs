@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::{
-    AppContext, Entity, Keystroke, TestAppContext, VisualTestContext, WindowHandle, accesskit,
+    accesskit, AppContext, Entity, Keystroke, TestAppContext, VisualTestContext, WindowHandle,
 };
 use pa_merida::app_state::{
     AppMode, AppState, ConnectionStatus, MessageSink, TranscriptRow, UiUpdate,
@@ -17,14 +17,14 @@ use pa_merida::composer::Composer;
 use pa_merida::current_model::CurrentModel;
 use pa_merida::demos::DemoId;
 use pa_merida::dev_relay::{
-    KeyAction, RelayAction, RelayActionKind, dispatch_actions, relay_action_to_request,
+    dispatch_actions, relay_action_to_request, KeyAction, RelayAction, RelayActionKind,
 };
-use pa_merida::devforge::{DevforgeCmd, DevforgeEvent, ScenarioStatus, dead_seam};
+use pa_merida::devforge::{dead_seam, DevforgeCmd, DevforgeEvent, ScenarioStatus};
 use pa_merida::devforge_panel::DevforgePanel;
-use pa_merida::keymap::{Action, BINDINGS, Binding, KeyTier, swap_ctrl_alt};
+use pa_merida::keymap::{swap_ctrl_alt, Action, Binding, KeyTier, BINDINGS};
 use pa_merida::merida_app::MeridaApp;
 use pa_merida::sidebar::SidebarView;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 #[derive(Clone, Default)]
@@ -229,7 +229,8 @@ fn status_bar_exposes_the_connection_state(cx: &mut TestAppContext) {
 fn status_bar_shows_a_persistent_alert_while_the_builder_is_down(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     assert!(!has(cx, "Alert", "mbpro DOWN"));
-    app.state.update(cx, |state, _| state.set_builder_down(true));
+    app.state
+        .update(cx, |state, _| state.set_builder_down(true));
     cx.run_until_parked();
     assert!(has(cx, "Alert", "mbpro DOWN"), "tree: {:#?}", nodes(cx));
 }
@@ -1202,7 +1203,7 @@ fn graph_3d_scene_picker_opens_selects_and_closes_without_a_gpu(cx: &mut TestApp
 #[cfg(feature = "bevy-3d")]
 #[gpui::test]
 fn graph_3d_mouse_drag_and_wheel_change_camera_without_changing_nodes(cx: &mut TestAppContext) {
-    use gpui::{Modifiers, MouseButton, ScrollDelta, ScrollWheelEvent, point, px};
+    use gpui::{point, px, Modifiers, MouseButton, ScrollDelta, ScrollWheelEvent};
 
     let (app, cx) = open(cx);
     cx.simulate_keystrokes("ctrl-alt-d");
@@ -1369,11 +1370,9 @@ fn clicking_text_closes_the_open_demo_and_hides_the_bar_keeping_the_draft(cx: &m
     type_draft(cx, "abc");
     cx.simulate_keystrokes("ctrl-alt-d");
     assert_eq!(open_demo(&app, cx), Some(DemoId::Text));
-    assert!(
-        nodes(cx)
-            .iter()
-            .any(|n| n.role == "TreeItem" && n.label == "project")
-    );
+    assert!(nodes(cx)
+        .iter()
+        .any(|n| n.role == "TreeItem" && n.label == "project"));
     click(cx, "Button", "Text");
     assert!(!has(cx, "Group", "demo") && !has(cx, "Button", "Text"));
     cx.simulate_keystrokes("enter");

@@ -52,6 +52,8 @@ impl StatusBar {
 }
 
 impl Render for StatusBar {
+    // Single gpui render pass; splitting would scatter the layout.
+    #[allow(clippy::too_many_lines)]
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.state.read(cx);
         let status = state.status().clone();
