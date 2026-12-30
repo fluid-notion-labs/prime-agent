@@ -20,18 +20,18 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use pa_types::daemon::{DaemonCommand, DaemonResponse, ForkPosition, PromptInput};
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use tokio::sync::broadcast;
 
 use super::jsonrpc::{self, A2aError};
 use super::tasks::{ContextKey, SubscribeError, Tasks};
 use super::types::{
-    prompt_text, ForkSessionParams, GetSessionParams, ListSessionsParams, ListTasksParams,
-    PartsError, Role, SendMessageRequest, StreamResponse, Task, TaskQuery, TaskState,
+    ForkSessionParams, GetSessionParams, ListSessionsParams, ListTasksParams, PartsError, Role,
+    SendMessageRequest, StreamResponse, Task, TaskQuery, TaskState, prompt_text,
 };
 use crate::acp::daemon::{
-    acquire_session_input_pause, attach_daemon_session, create_daemon_session,
-    release_session_input_pause, stop_session_work, summary_str, DaemonLink, LinkFrame,
+    DaemonLink, LinkFrame, acquire_session_input_pause, attach_daemon_session,
+    create_daemon_session, release_session_input_pause, stop_session_work, summary_str,
 };
 
 pub struct A2aOptions {
@@ -473,14 +473,14 @@ impl Server {
         let text = match prompt_text(&message.parts) {
             Ok(text) => text,
             Err(PartsError::Invalid(reason)) => {
-                return Reply::Json(jsonrpc::invalid_params(&id, "message.parts", reason))
+                return Reply::Json(jsonrpc::invalid_params(&id, "message.parts", reason));
             }
             Err(PartsError::NotText) => {
                 return Reply::Json(jsonrpc::a2a_error(
                     &id,
                     A2aError::ContentTypeNotSupported,
                     Some(json!({ "supported": super::http::INPUT_MODE })),
-                ))
+                ));
             }
         };
         // Every reply part is the card's one output mode; a client that takes
@@ -819,7 +819,7 @@ impl Server {
             match state.tasks.state(task_id) {
                 None => return Err(A2aError::TaskNotFound),
                 Some(task_state) if task_state.is_terminal() => {
-                    return Err(A2aError::TaskNotCancelable)
+                    return Err(A2aError::TaskNotCancelable);
                 }
                 Some(_) => {}
             }
@@ -842,7 +842,7 @@ impl Server {
                     return state
                         .tasks
                         .settle(task_id, TaskState::Canceled, None)
-                        .ok_or(A2aError::TaskNotCancelable)
+                        .ok_or(A2aError::TaskNotCancelable);
                 }
             }
         };
@@ -1084,7 +1084,7 @@ pub async fn run_daemon_attached_a2a_mode(options: A2aOptions) -> anyhow::Result
 
 #[cfg(unix)]
 async fn shutdown_signal() {
-    use tokio::signal::unix::{signal, SignalKind};
+    use tokio::signal::unix::{SignalKind, signal};
     match signal(SignalKind::terminate()) {
         Ok(mut terminate) => tokio::select! {
             _ = tokio::signal::ctrl_c() => {}
