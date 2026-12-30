@@ -199,6 +199,8 @@ mod tests {
 
     #[cfg(feature = "bevy-3d")]
     #[test]
+    // Clamp returns the exact boundary constant; equality is intentional.
+    #[allow(clippy::float_cmp)]
     fn camera_orbit_updates_yaw_and_clamps_pitch() {
         let mut camera = CameraState::default();
         let initial = camera;
@@ -215,6 +217,8 @@ mod tests {
 
     #[cfg(feature = "bevy-3d")]
     #[test]
+    // Clamp returns the exact boundary constant; equality is intentional.
+    #[allow(clippy::float_cmp)]
     fn camera_zoom_direction_and_distance_clamps() {
         let mut camera = CameraState::default();
         let initial_distance = camera.distance;

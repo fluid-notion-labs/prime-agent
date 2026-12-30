@@ -106,7 +106,7 @@ fn main() {
             origin: Point::default(),
             size: size(px(900.0), px(640.0)),
         };
-        let window_handle = cx
+        let _window_handle = cx
             .open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),

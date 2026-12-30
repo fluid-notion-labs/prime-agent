@@ -210,6 +210,8 @@ mod tests {
     }
 
     #[test]
+    // The pinned position is set to the exact origin, not computed.
+    #[allow(clippy::float_cmp)]
     fn pinned_node_sits_at_the_origin_and_stays() {
         let g = graph(300);
         let mut layout = Layout::new(&g);

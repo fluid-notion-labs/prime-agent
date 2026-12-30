@@ -326,6 +326,8 @@ pub const BIND_CAPTURE_GAP_ENV: &str = "PA_DAEMON_BIND_CAPTURE_GAP_MS";
 
 /// Sleep the bounded bind-capture fault-injection gap in debug builds only.
 /// Production binaries never pause startup between bind and identity capture.
+// Async is required for the debug-build sleep; release strips the await.
+#[allow(clippy::unused_async)]
 pub async fn bind_capture_gap() {
     #[cfg(debug_assertions)]
     if let Ok(raw) = std::env::var(BIND_CAPTURE_GAP_ENV) {
