@@ -27,7 +27,6 @@ const GLYPH: f32 = 20.0;
 
 pub enum ExperimentalAction {
     ToggleTree,
-    FocusDemoBar,
     ToggleDrivenPanel,
 }
 
@@ -38,7 +37,6 @@ pub fn experimental_key(ks: &Keystroke) -> Option<ExperimentalAction> {
     if m.control && m.alt && !m.shift && !m.platform {
         return match ks.key.as_str() {
             "d" => Some(ExperimentalAction::ToggleTree),
-            "b" => Some(ExperimentalAction::FocusDemoBar),
             "j" => Some(ExperimentalAction::ToggleDrivenPanel),
             _ => None,
         };
