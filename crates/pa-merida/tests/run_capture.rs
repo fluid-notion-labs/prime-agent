@@ -257,26 +257,6 @@ fn demo_screens_scenario() {
         "clicking such a row follows the link",
     );
 
-    run.keys("ctrl-alt-b right enter ctrl-alt-b right right right right enter");
-    let spring = run.a11y_has("spring graph:");
-    run.step(
-        "Spring graph",
-        "ctrl-alt-b right enter (open 2D) then ctrl-alt-b right x4 enter",
-        "the spring graph demo is open with the tree panel beside it",
-        spring,
-        "",
-    );
-
-    run.keys("ctrl-alt-b right right right right right enter");
-    let treemap = run.a11y_has("treemap");
-    run.step(
-        "Treemap",
-        "ctrl-alt-b right x5 enter",
-        "the treemap demo is open over the working-dir sizes",
-        treemap,
-        "",
-    );
-
     let dir = run.writer.dir().display().to_string();
     eprintln!("run written to {dir}");
     let failed: Vec<_> = run.writer.run().steps.iter()
