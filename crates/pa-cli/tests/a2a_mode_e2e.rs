@@ -6,7 +6,7 @@ use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 struct A2a {
     child: Child,
@@ -246,9 +246,9 @@ impl A2a {
     fn wait_detached(&self, active: &str) {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
-            let state = self.daemon(&json!({ "type": "get_state", "activeSessionId": active }))
-                ["data"]
-                .clone();
+            let state =
+                self.daemon(&json!({ "type": "get_state", "activeSessionId": active }))["data"]
+                    .clone();
             if state["attachedClients"] == 0 {
                 return;
             }
@@ -430,9 +430,11 @@ fn the_gates_refuse_bad_credentials_origins_hosts_and_versions() {
     let json_headers = [("A2A-Version", "1.0"), ("Content-Type", "application/json")];
     let (status, headers, _) = server.http("POST", "/", &json_headers, &body);
     assert_eq!(status, 401);
-    assert!(headers
-        .iter()
-        .any(|(name, value)| name == "www-authenticate" && value == "Bearer"));
+    assert!(
+        headers
+            .iter()
+            .any(|(name, value)| name == "www-authenticate" && value == "Bearer")
+    );
     let with = |auth: &str, extra: &[(&str, &str)]| {
         let mut headers = vec![("Authorization", auth)];
         headers.extend_from_slice(&json_headers);
@@ -611,9 +613,9 @@ fn cancel_stops_the_turn_and_the_child_agents() {
         ),
         &[],
     );
-    let task = server.send("delegate", None, &json!({ "returnImmediately": true }))["result"]
-        ["task"]
-        .clone();
+    let task =
+        server.send("delegate", None, &json!({ "returnImmediately": true }))["result"]["task"]
+            .clone();
     let id = task["id"].as_str().unwrap();
     // The parent's answer streams after its spawn call returned: the child
     // exists and the task now waits for it.
@@ -835,9 +837,9 @@ fn a_client_sees_only_its_own_tasks_and_contexts() {
         &["--a2a-clients", clients.to_str().unwrap()],
     );
     server.token = "alice-token".to_string();
-    let task = server.send("go", Some("ctx"), &json!({ "returnImmediately": true }))["result"]
-        ["task"]
-        .clone();
+    let task =
+        server.send("go", Some("ctx"), &json!({ "returnImmediately": true }))["result"]["task"]
+            .clone();
     let id = task["id"].as_str().unwrap();
     server.wait_task(id, |frame| frame_state(frame) == "TASK_STATE_WORKING");
 
@@ -1003,9 +1005,9 @@ fn fork_session_copies_full_history_by_default() {
     );
     // An explicit entry with position "before" drops the user entry: a fork
     // before the first user message lands at the empty root.
-    let tree = server.daemon(&json!({ "type": "get_session_tree", "activeSessionId": active }))
-        ["data"]
-        .clone();
+    let tree =
+        server.daemon(&json!({ "type": "get_session_tree", "activeSessionId": active }))["data"]
+            .clone();
     let user_entry = tree["flatNodes"]
         .as_array()
         .unwrap()
