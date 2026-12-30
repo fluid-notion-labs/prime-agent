@@ -1,6 +1,6 @@
 # Build server (buildbot)
 
-`scripts/buildbot.py` runs releases on the build server (`--host`, default `mbpro.local`; `--root`, default `~/Projects/buildbot`). It is stdlib Python. Each remote step is one `ssh -o BatchMode=yes host bash -s`.
+`scripts/merida/buildbot.py` runs releases on the build server (`--host`, default `mbpro.local`; `--root`, default `~/Projects/buildbot`). It is stdlib Python. Each remote step is one `ssh -o BatchMode=yes host bash -s`.
 
 ## Layout (under root)
 
@@ -20,7 +20,7 @@ Release name = tag name. It is two lowercase words (`johnny-five`) or `v0.x[.y]`
 
 Other commands: `status` (read-only list), `fetch <name>`, `prune-target <name> [--yes]` (deletes `<release>/target` only).
 
-`--dest` default: `$PA_RELEASES_DIR`, then `~/.config/prime-agent/releases-dir`, then `/mnt/data/releases/prime-agent`. `BUILD.txt` follows `scripts/stamp-release.sh` (commit, branch, dirty, version, built_at, sha256 lines) plus `# name:` and `# written_by: buildbot.py`.
+`--dest` default: `$PA_RELEASES_DIR`, then `~/.config/prime-agent/releases-dir`, then `/mnt/data/releases/prime-agent`. `BUILD.txt` follows `scripts/merida/stamp-release.sh` (commit, branch, dirty, version, built_at, sha256 lines) plus `# name:` and `# written_by: buildbot.py`.
 
 ## Migration (old layout)
 
