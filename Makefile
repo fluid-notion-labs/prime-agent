@@ -237,7 +237,13 @@ mb-run-test:
 mbpro-alert-test:
 	python3 scripts/merida/test_mbpro_alert.py
 
-.PHONY: ftree ftree-check ftree-gates target-slots-test mb-build-watch-test seeded-env-test seeded-env mb-run-test mbpro-alert-test
+# Sequential build queue (scripts/merida/build-queue.py) and the release build script;
+# tested with a temp queue dir, plus a syntax check of build-relnext-dist.sh.
+build-queue-test:
+	python3 scripts/merida/test_build_queue.py
+	bash -n scripts/merida/build-relnext-dist.sh
+
+.PHONY: ftree ftree-check ftree-gates target-slots-test mb-build-watch-test seeded-env-test seeded-env mb-run-test mbpro-alert-test build-queue-test
 
 .PHONY: check deny windows-cross actionlint glibc-gate release-dry-run continuous-dry-run audit-build package catalog-assets catalog-assets-fixture catalog-assets-gates fold-gates restamp-gates shard-gates perf
 
