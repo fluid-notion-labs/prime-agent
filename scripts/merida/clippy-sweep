@@ -1,25 +1,35 @@
 #!/usr/bin/env python3
 """clippy-sweep: clippy + rustfmt sweep over feature branches (mbpro round-trip).
 
-Corrected design (merida/release 2026-12-30):
-- <branch>-clippy-fmt is created OFF origin/<branch> (the feature's own tip),
-  never off release/next. It must descend from the feature tip.
-- origin/release/next is ONLY the diff base isolating own files
-  (git diff release/next...origin/<branch>) and the rebase target for the
-  intra-dependency branches when their dependency got a fix branch.
-- Landed branches (all commits patch-equivalent upstream, git cherry): report
-  'clean, no changes', push NOTHING.
-- Push <branch>-clippy-fmt only when an actual fix commit landed on top of the
-  feature tip.
-- rustfmt own files + clippy --fix run on mbpro (+1.98.1, target-slot); files
-  outside the own set are reverted. Conflicts/errors are recorded, never guessed.
+Rule (merida/release 2026-12-30):
+- B-clippy-fmt is forced OFF origin/B's own tip (git branch -f). Never off
+  release/next, never rebased onto release/next. No rebases at all.
+- own_files = git diff --name-only origin/release/next...origin/B -- '*.rs';
+  release/next is only the diff base isolating the feature's own files.
+- clippy runs on mbpro (+1.98.1, ~/bin/target-slot, --release -p <own crates>
+  --all-targets). Own crates = packages owning own_files; --workspace is not
+  used (the old base has broken crates). The check pass runs without
+  -D warnings: cargo clippy also lints workspace path-deps, and foundation
+  lints there would halt the build before own crates are checked. Own-file
+  warnings are the gate; fixes outside own_files are reverted.
+- rustfmt own_files with --edition 2021; lib.rs/mod.rs get skip_children=true.
+- A diff is committed as 'clippy: <B> own files' on B-clippy-fmt and pushed to
+  origin. No diff -> push nothing.
+- Landed branches (git cherry origin/release/next origin/B all '-') are
+  already clean: report 'clean, no changes', no branch, no push.
+- Branches absent from origin or retired there (retired/<branch>) are skipped.
+- mbpro unreachable or under 15 GB free disk -> stop and report.
 
 Usage:
-  clippy-sweep --pilot            # first branch end-to-end
-  clippy-sweep                    # full ordered sweep
-  clippy-sweep --only <branch>    # one branch
+  clippy-sweep --pilot          # first active branch only
+  clippy-sweep                  # full ordered sweep (skips settled rows)
+  clippy-sweep --only <branch>  # one branch, even if settled
+  clippy-sweep --force          # redo settled rows too
+
+State: tmp/clippy-sweep-state.json  Report: tmp/clippy-sweep-report.md
 """
 import argparse
+import json
 import os
 import pathlib
 import re
@@ -34,33 +44,10 @@ MB_LOGDIR = "~/Projects/buildbot/clippy-sweep"
 SSH = ["ssh", "-o", "ControlPath=/tmp/ssh-mb-bt", "-o", "ConnectTimeout=8", MB]
 GIT_SSH = "ssh -o ControlPath=/tmp/ssh-mb-bt -o ConnectTimeout=8"
 CLEAN = "origin/release/next"
+BRANCH_LIST = REPO / "tmp" / "clippy-sweep-branches.txt"
+STATE = REPO / "tmp" / "clippy-sweep-state.json"
 REPORT = REPO / "tmp" / "clippy-sweep-report.md"
-
-ORDER = [
-    "feat/merida-demo-reorg",
-    "fix/upstream-security-hang-fixes",
-    "feat/android-client",
-    "feat/amp-gpu-oom",
-    "feat/text-scale",
-    "fix/lock-fd-orphans",
-    "fix/mtest-self-path",
-    "merida/feat/headless-timing",
-    "merida/fix/model-chooser-empty-list",
-    "pa-core/feat/system-user-memories",
-    "pa-tui/fix/queue-edit-holdoff",
-    "pa-tui/fix/session-tree-width",
-    "merida/feat/seeded-env",
-    "merida/chore/mbpro-temp-scripts",
-    "merida/feat/windowed-key-trace",
-    "release-backup-tooling/feat/mb-sync-v2",
-    "merida/feat/mbpro-down-notice-v2",
-    "feat/amp-wire",
-    "pa-core/chore/gate-green-v2",
-    "merida/feat/build-queue",
-    "merida/chore/fmt-once",
-    "pa-core/chore/fmt-once",
-]
-DEPS = {"feat/amp-gpu-oom": "feat/android-client"}
+SETTLED = {"clean", "changed", "already-pushed", "skipped", "own-clean/foundation-lints"}
 
 
 def run(cmd, cwd=REPO, env=None):
@@ -82,6 +69,16 @@ def slug(branch):
     return branch.replace("/", "-")
 
 
+def preflight():
+    r = mb_ssh("df -BG --output=avail / | tail -1 | tr -dc '0-9'")
+    if r.returncode != 0:
+        raise SystemExit(f"STOP: mbpro unreachable: {r.stderr.strip()[:200]}")
+    free_gb = int(r.stdout.strip() or 0)
+    if free_gb < 15:
+        raise SystemExit(f"STOP: mbpro disk under 15 GB free ({free_gb} GB)")
+    print(f"mbpro ok, {free_gb} GB free", flush=True)
+
+
 def push_mb(local_ref, remote_ref):
     env = dict(os.environ, GIT_SSH_COMMAND=GIT_SSH)
     r = run(["git", "push", f"{MB}:{MB_REPO}", f"{local_ref}:{remote_ref}"], env=env)
@@ -89,64 +86,115 @@ def push_mb(local_ref, remote_ref):
         raise RuntimeError(f"push to mbpro failed: {r.stderr.strip()[:400]}")
 
 
-def origin_has(branch):
-    return bool(run(["git", "ls-remote", "--heads", "origin", branch]).stdout.strip())
+def origin_heads():
+    out = run(["git", "ls-remote", "--heads", "origin"]).stdout
+    return {l.split("\t")[1].removeprefix("refs/heads/") for l in out.splitlines() if l.strip()}
 
 
-def unlanded_commits(branch):
+def is_landed(branch):
     lines = git("cherry", CLEAN, f"origin/{branch}").splitlines()
-    return [l.split()[1] for l in lines if l.startswith("+")]
+    return all(l.startswith("-") for l in lines if l.strip())
 
 
-def own_rs_files():
-    files = git("diff", "--name-only", f"{CLEAN}...HEAD", "--", "*.rs").splitlines()
-    return [f for f in files if (REPO / f).exists()]
+def own_rs_files(branch):
+    diff = git("diff", "--name-only", f"{CLEAN}...origin/{branch}", "--", "*.rs").splitlines()
+    at_tip = set(git("ls-tree", "-r", "--name-only", f"origin/{branch}").splitlines())
+    return [f for f in diff if f in at_tip]
 
 
-def classify_check_errors(sl, own):
-    """Split remaining clippy errors into own-file vs foundation-file."""
-    log = mb_ssh(f"cat {MB_LOGDIR}/{sl}-check.log").stdout
-    own_set = set(own)
-    own_errs, found_errs = [], []
-    current = None
+def diagnostics(log):
+    """(file, header) per located diagnostic, deduped, order kept."""
+    hits, current = [], None
     for line in log.splitlines():
-        if line.startswith("error"):
+        if line.startswith(("error", "warning")):
             current = line
         m = re.match(r"\s*--> ([^:]+):", line)
         if m and current:
-            (own_errs if m.group(1) in own_set else found_errs).append(current)
+            hits.append((m.group(1), current))
             current = None
-    return own_errs, found_errs
+    return list(dict.fromkeys(hits))
+
+
+def own_diagnostics(log, own):
+    own_set = set(own)
+    return [h for f, h in diagnostics(log) if f in own_set]
 
 
 def mb_roundtrip(branch, out, files):
-    """fmt + clippy on mbpro. Returns (status, notes, fix_committed)."""
+    """fmt + clippy on mbpro at the feature tip. Returns row fields."""
     sl = slug(branch)
     push_mb(out, f"refs/mb/{sl}")
-    file_list = " ".join(f"'{f}'" for f in files)
+    mod_files = [f for f in files if pathlib.PurePosixPath(f).name in ("lib.rs", "mod.rs")]
+    other_files = [f for f in files if f not in mod_files]
+    fmt_lines = []
+    if mod_files:
+        fmt_lines.append("rustfmt +1.98.1 --edition 2021 --config skip_children=true "
+                         + " ".join(f"'{f}'" for f in mod_files))
+    if other_files:
+        fmt_lines.append("rustfmt +1.98.1 --edition 2021 " + " ".join(f"'{f}'" for f in other_files))
+    own_list = " ".join(files)
+    crate_dirs = sorted({f.split("/")[1] for f in files if f.startswith("crates/")})
+    pkgs = set()
+    for d in crate_dirs:
+        toml = git("show", f"{branch}:crates/{d}/Cargo.toml")
+        m = re.search(r'^name\s*=\s*"([^"]+)"', toml, re.M)
+        pkgs.add(m.group(1) if m else d)
+    p_flags = " ".join(f"-p {p}" for p in sorted(pkgs)) or "--workspace"
     script = f"""set -e
 mkdir -p {MB_LOGDIR}
+# one sweep job at a time: the buildbot worktree is shared, so serialize the
+# whole reset/fmt/clippy sequence, not just the cargo run
+exec 9>{MB_LOGDIR}/sweep.lock
+flock 9
 cd {MB_WT}
 git reset --hard --quiet
 git clean -fdq
 git checkout --quiet -B {out} refs/mb/{sl}
-rustfmt +1.98.1 --edition 2021 --config skip_children=true {file_list}
-SLOT=$(~/bin/target-slot acquire | tail -1 | sed 's/.*slot-//')
+{chr(10).join(fmt_lines)}
+echo "FMT_CHANGED=$(git diff --name-only | wc -l)"
+SLOT=""
+for i in $(seq 1 120); do
+  SLOT=$(~/bin/target-slot acquire 2>/dev/null | tail -1 | sed 's/.*slot-//') && break
+  sleep 30
+done
+[ -n "$SLOT" ] || {{ echo "ERROR: no slot free after 60 min"; exit 1; }}
 echo "slot=$SLOT"
 trap '~/bin/target-slot release "$SLOT" >/dev/null 2>&1 || true' EXIT
-~/bin/target-slot cargo "$SLOT" -- +1.98.1 clippy --fix --allow-dirty --allow-no-vcs --workspace --all-targets > {MB_LOGDIR}/{sl}-fix.log 2>&1 || true
-# revert any file clippy touched outside the branch's own set
+~/bin/target-slot cargo "$SLOT" -- +1.98.1 clippy --fix --allow-dirty --allow-no-vcs --release {p_flags} --all-targets > {MB_LOGDIR}/{sl}-fix.log 2>&1 || true
+# compile failure? check the pristine tip to tell pre-existing breakage from fix-induced
+BASE=-1
+if grep -q 'error\\[E' {MB_LOGDIR}/{sl}-fix.log; then
+  DIRTY=$(git status --short)
+  [ -z "$DIRTY" ] || git stash --quiet
+  BASE=0
+  # no -D warnings here: lint errors would stop the build before real compile errors surface
+  ~/bin/target-slot cargo "$SLOT" -- +1.98.1 clippy --release {p_flags} --all-targets > {MB_LOGDIR}/{sl}-baseline.log 2>&1 || BASE=$?
+  git checkout -- .
+  [ -z "$DIRTY" ] || git stash pop --quiet
+fi
+echo "baseline_exit=$BASE"
+# keep only fixes in the branch's own files
 git diff --name-only | while read -r f; do
-  case " {' '.join(files)} " in
+  case " {own_list} " in
     *" $f "*) ;;
     *) git checkout -- "$f" ;;
   esac
 done
 CHECK=0
-~/bin/target-slot cargo "$SLOT" -- +1.98.1 clippy --workspace --all-targets -- -D warnings > {MB_LOGDIR}/{sl}-check.log 2>&1 || CHECK=$?
+# no -D warnings: cargo clippy also lints workspace path-deps; foundation lints
+# there would hard-fail and halt the build before own crates are checked.
+# Own-file warnings in the check log are the gate instead.
+~/bin/target-slot cargo "$SLOT" -- +1.98.1 clippy --release {p_flags} --all-targets > {MB_LOGDIR}/{sl}-check.log 2>&1 || CHECK=$?
+# cargo may rewrite Cargo.lock during the check; revert non-own files again
+git diff --name-only | while read -r f; do
+  case " {own_list} " in
+    *" $f "*) ;;
+    *) git checkout -- "$f" ;;
+  esac
+done
 if [ -n "$(git status --short)" ]; then
   git add -A
-  git commit --quiet -m "fix: clippy + rustfmt for {branch}"
+  git commit --quiet -m "clippy: {branch} own files"
   echo CHANGED
 else
   echo UNCHANGED
@@ -154,116 +202,179 @@ fi
 echo "check_exit=$CHECK"
 """
     marker = f"{MB_LOGDIR}/{sl}.done"
-    write = subprocess.run(SSH + [f"mkdir -p {MB_LOGDIR}; cat > {MB_LOGDIR}/{sl}.sh"],
-                           input=script, capture_output=True, text=True)
-    if write.returncode != 0:
-        raise RuntimeError(f"write mb script: {write.stderr[:300]}")
+    w = subprocess.run(SSH + [f"mkdir -p {MB_LOGDIR}; cat > {MB_LOGDIR}/{sl}.sh"],
+                       input=script, capture_output=True, text=True)
+    if w.returncode != 0:
+        raise RuntimeError(f"write mb script: {w.stderr[:300]}")
     mb_ssh(f"rm -f {marker}; nohup bash -c 'bash {MB_LOGDIR}/{sl}.sh > {MB_LOGDIR}/{sl}.log 2>&1; "
            f"echo exit=$? >> {MB_LOGDIR}/{sl}.log; touch {marker}' >/dev/null 2>&1 &")
-    while True:
+    deadline = time.monotonic() + 90 * 60
+    while time.monotonic() < deadline:
         time.sleep(30)
         if mb_ssh(f"test -f {marker}").returncode == 0:
             break
+    else:
+        raise RuntimeError(f"mbpro job for {branch} did not finish in 90 min")
     log = mb_ssh(f"cat {MB_LOGDIR}/{sl}.log").stdout
-    fix_committed = "CHANGED" in log
+    if "exit=0" not in log:
+        raise RuntimeError(f"mbpro job failed: {log[-400:]}")
+    fix_log = mb_ssh(f"cat {MB_LOGDIR}/{sl}-fix.log").stdout
+    check_log = mb_ssh(f"cat {MB_LOGDIR}/{sl}-check.log").stdout
+    before = own_diagnostics(fix_log, files)
     check_line = [l for l in log.splitlines() if l.startswith("check_exit=")]
     check_exit = int(check_line[-1].split("=")[1]) if check_line else -1
-    notes = []
-    if check_exit == 0:
-        return ("changed" if fix_committed else "clean"), notes, fix_committed
-    own_errs, found_errs = classify_check_errors(sl, files)
-    if own_errs:
-        notes.append(f"clippy errors in own files ({len(own_errs)}): " + "; ".join(dict.fromkeys(own_errs))[:400])
-        return "clippy-error", notes, fix_committed
-    notes.append(f"own files clean; {len(found_errs)} foundation lints remain (pre clippy-1.101 base): "
-                 + "; ".join(dict.fromkeys(found_errs))[:300])
-    return "own-clean/foundation-lints", notes, fix_committed
-
-
-def sweep_branch(branch, fixed_deps):
-    out = branch + "-clippy-fmt"
-    row = {"branch": branch, "status": "", "notes": []}
-    plus = unlanded_commits(branch)
-    if not plus:
-        row["status"] = "clean, no changes (landed)"
-        row["notes"].append("git cherry: all commits patch-equivalent in release/next")
-        return row
-    row["unlanded"] = len(plus)
-    # branch OFF the feature tip; rebase only onto a swept dependency's fix branch
-    git("checkout", "--quiet", "-B", out, f"origin/{branch}")
-    dep = DEPS.get(branch)
-    if dep and dep in fixed_deps:
-        r = run(["git", "-c", "rerere.enabled=false", "rebase", "--onto", dep + "-clippy-fmt", f"origin/{dep}"])
-        if r.returncode != 0:
-            conflicted = git("diff", "--name-only", "--diff-filter=U", check=False)
-            run(["git", "rebase", "--abort"])
-            row["status"] = "conflict"
-            row["notes"].append("dep rebase conflict: " + conflicted.replace("\n", ", "))
-            return row
-    files = own_rs_files()
-    row["rs_files"] = len(files)
-    if not files:
-        row["status"] = "clean, no changes (no own .rs)"
-        return row
-    pushed_tip = git("rev-parse", "HEAD")
-    status, notes, fix_committed = mb_roundtrip(branch, out, files)
-    row["status"] = status
-    row["notes"].extend(notes)
-    env = dict(os.environ, GIT_SSH_COMMAND=GIT_SSH)
-    r = run(["git", "fetch", f"{MB}:{MB_REPO}", out], env=env)
-    if r.returncode != 0:
-        row["status"] = "fetch-error"
-        row["notes"].append(r.stderr.strip()[:300])
-        return row
-    git("checkout", "--quiet", out)
-    git("reset", "--hard", "FETCH_HEAD")
-    if not fix_committed:
-        row["status"] += "; no push (no fix commit)" if status == "clean" else ""
-        return row
-    if origin_has(out):
-        row["notes"].append(f"{out} already on origin; NOT pushed (additive-only) — needs review")
-        return row
-    r = run(["git", "push", "origin", out])
-    if r.returncode != 0:
-        row["status"] = "push-error"
-        row["notes"].append(r.stderr.strip()[:300])
-        return row
-    row["sha"] = git("rev-parse", "--short", "HEAD")
-    row["notes"].append(f"fix commit on top of feature tip {pushed_tip[:9]}")
+    own_errs = own_diagnostics(check_log, files)
+    fmt_line = [l for l in log.splitlines() if l.startswith("FMT_CHANGED=")]
+    base_line = [l for l in log.splitlines() if l.startswith("baseline_exit=")]
+    baseline_exit = int(base_line[-1].split("=")[1]) if base_line else -1
+    compile_errs = [h for f, h in diagnostics(check_log) if h.startswith("error[")]
+    compile_preexisting = False
+    if baseline_exit > 0:
+        base_log = mb_ssh(f"cat {MB_LOGDIR}/{sl}-baseline.log").stdout
+        compile_preexisting = any(h.startswith("error[") for f, h in diagnostics(base_log))
+    row = {
+        "fmt_changed": int(fmt_line[-1].split("=")[1]) if fmt_line else 0,
+        "clippy_fixed": max(0, len(before) - len(own_errs)),
+        "fix_committed": "CHANGED" in log,
+        "check_exit": check_exit,
+        "own_errors_left": own_errs,
+        "foundation_errors": len([h for f, h in diagnostics(check_log) if f not in set(files)]),
+        "compile_errors": compile_errs,
+        "compile_preexisting": compile_preexisting,
+    }
     return row
 
 
-def write_report(rows):
+def sweep_branch(branch, heads, force=False):
+    row = {"branch": branch, "landed": "-", "rs_files": "-", "clippy_fixed": "-",
+           "fmt_changed": "-", "pushed": "clean/no push", "conflict": "-", "notes": []}
+    if branch not in heads or f"retired/{branch}" in heads:
+        row["status"] = "skipped"
+        row["pushed"] = "skipped (retired/absent on origin)"
+        return row
+    row["landed"] = "landed" if is_landed(branch) else "pending"
+    row["rs_files"] = len(own_rs_files(branch))
+    if row["landed"] == "landed":
+        row["status"] = "clean"
+        row["pushed"] = "clean/no push"
+        row["notes"].append("git cherry: all commits patch-equivalent in release/next")
+        return row
+    out = branch + "-clippy-fmt"
+    files = own_rs_files(branch)
+    row["rs_files"] = len(files)
+    if not files:
+        row["status"] = "clean"
+        row["notes"].append("no own .rs files")
+        return row
+    if out in heads and not force:
+        row["status"] = "already-pushed"
+        row["pushed"] = f"already on origin ({out})"
+        return row
+    # force the copy OFF the feature's own tip; never reuse a stale branch
+    git("branch", "-f", out, f"origin/{branch}")
+    tip = git("rev-parse", f"origin/{branch}")
+    mb = mb_roundtrip(branch, out, files)
+    row["fmt_changed"] = mb["fmt_changed"]
+    row["clippy_fixed"] = mb["clippy_fixed"]
+    env = dict(os.environ, GIT_SSH_COMMAND=GIT_SSH)
+    f = run(["git", "fetch", f"{MB}:{MB_REPO}", out], env=env)
+    if f.returncode != 0:
+        row["status"] = "error"
+        row["notes"].append("fetch: " + f.stderr.strip()[:300])
+        return row
+    fetched = git("rev-parse", "FETCH_HEAD")
+    if run(["git", "merge-base", "--is-ancestor", tip, fetched]).returncode != 0:
+        row["status"] = "error"
+        row["notes"].append("fetched branch does not descend from the feature tip; NOT pushed")
+        return row
+    changed_files = git("diff", "--name-only", tip, fetched).splitlines()
+    stray = [c for c in changed_files if c not in set(files)]
+    if stray:
+        row["status"] = "error"
+        row["notes"].append("fix touches non-own files, NOT pushed: " + ", ".join(stray)[:300])
+        return row
+    git("checkout", "--quiet", out)
+    git("reset", "--hard", fetched)
+    if mb["compile_errors"]:
+        row["status"] = "compile-error"
+        kind = "pre-existing at the feature tip" if mb["compile_preexisting"] else "introduced by the fixes"
+        row["notes"].append(f"compile errors ({kind}), NOT pushed: " + "; ".join(mb["compile_errors"])[:400])
+        return row
+    if not mb["fix_committed"]:
+        row["status"] = "clean" if not mb["own_errors_left"] else "clippy-error"
+        row["notes"].append("no diff after fmt+clippy; nothing pushed")
+    else:
+        p = run(["git", "push", "origin", out])
+        if p.returncode != 0:
+            row["status"] = "error"
+            row["notes"].append("push: " + p.stderr.strip()[:300])
+            return row
+        row["status"] = "changed"
+        row["pushed"] = git("rev-parse", "--short", "HEAD")
+        row["notes"].append(f"fix commit on feature tip {tip[:9]}")
+    if mb["own_errors_left"]:
+        row["status"] = "clippy-error"
+        row["notes"].append(f"{len(mb['own_errors_left'])} own-file clippy errors left: "
+                            + "; ".join(mb["own_errors_left"])[:400])
+    elif mb["check_exit"] != 0:
+        row["notes"].append(f"own files clean; {mb['foundation_errors']} foundation lints remain outside own set")
+    return row
+
+
+def load_state():
+    if STATE.exists():
+        return json.loads(STATE.read_text())
+    return {}
+
+
+def write_report(state, order):
     REPORT.parent.mkdir(exist_ok=True)
-    with REPORT.open("w") as f:
-        f.write("# clippy-sweep report (corrected: branches off feature tips, mbpro +1.98.1)\n\n")
-        f.write("branch | status | own rs files | sha | notes\n")
-        f.write("---|---|---|---|---\n")
-        for r in rows:
-            f.write(f"{r['branch']} | {r['status']} | {r.get('rs_files', '-')} | {r.get('sha', '-')} | {'; '.join(r['notes'])}\n")
+    lines = ["# clippy-sweep report",
+             "",
+             "Rule: B-clippy-fmt off origin/B tip; own files = diff release/next...B; clippy on mbpro +1.98.1 --release; landed -> no push.",
+             "",
+             "branch | landed/pending | own .rs files | clippy errors fixed | fmt changed | pushed B-clippy-fmt sha | conflict",
+             "---|---|---|---|---|---|---"]
+    for b in order:
+        r = state.get(b)
+        if not r:
+            continue
+        lines.append(f"{b} | {r['landed']} | {r['rs_files']} | {r['clippy_fixed']} | {r['fmt_changed']} | {r['pushed']} | {r['conflict']}")
+    notes = [(b, n) for b in order for n in state.get(b, {}).get("notes", [])]
+    if notes:
+        lines += ["", "## Notes", ""]
+        lines += [f"- {b}: {n}" for b, n in notes]
+    REPORT.write_text("\n".join(lines) + "\n")
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--pilot", action="store_true")
     ap.add_argument("--only")
+    ap.add_argument("--force", action="store_true")
     args = ap.parse_args()
-    branches = ORDER[:1] if args.pilot else ORDER
-    if args.only:
-        branches = [args.only]
-    rows = []
-    fixed_deps = set()
+    order = [l.strip() for l in BRANCH_LIST.read_text().splitlines()
+             if l.strip() and not l.strip().startswith("#")]
+    preflight()
+    heads = origin_heads()
+    active = [b for b in order if b in heads and f"retired/{b}" not in heads]
+    branches = active[:1] if args.pilot else ([args.only] if args.only else active)
+    state = load_state()
     for b in branches:
+        if not args.only and not args.force and state.get(b, {}).get("status") in SETTLED:
+            print(f"== {b}: settled ({state[b]['status']}), skip", flush=True)
+            continue
         print(f"== {b}", flush=True)
         try:
-            row = sweep_branch(b, fixed_deps)
+            row = sweep_branch(b, heads, force=args.force)
         except Exception as e:
-            row = {"branch": b, "status": "error", "notes": [str(e)[:400]]}
-        if row.get("sha"):
-            fixed_deps.add(b)
-        rows.append(row)
-        print(f"   {row['status']} {'; '.join(row['notes'])[:200]}", flush=True)
-        write_report(rows)
+            row = {"branch": b, "status": "error", "landed": "-", "rs_files": "-",
+                   "clippy_fixed": "-", "fmt_changed": "-", "pushed": "clean/no push",
+                   "conflict": "-", "notes": [str(e)[:400]]}
+        state[b] = row
+        STATE.write_text(json.dumps(state, indent=1))
+        write_report(state, order)
+        print(f"   {row['status']} | pushed={row['pushed']} | {'; '.join(row['notes'])[:200]}", flush=True)
     print(f"report: {REPORT}", flush=True)
 
 
