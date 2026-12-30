@@ -8,9 +8,9 @@
 //! `PA_MERIDA_STALL_MS=<n>` adds `pa_merida::stall` at debug, so the older
 //! switches keep working without `RUST_LOG`.
 
-use tracing_subscriber::EnvFilter;
 use tracing_subscriber::filter::LevelFilter;
 use tracing_subscriber::fmt::format::FmtSpan;
+use tracing_subscriber::EnvFilter;
 
 /// Environment variable naming a file to log to instead of stderr.
 pub const LOG_FILE_ENV: &str = "PA_MERIDA_LOG_FILE";

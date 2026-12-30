@@ -65,11 +65,9 @@ pub fn start(cx: &mut App) {
     };
     LAST_TICK_US.store(now_us(), Ordering::Relaxed);
     ACTIVE.store(true, Ordering::Relaxed);
-    cx.spawn(async move |cx| {
-        loop {
-            cx.background_executor().timer(TICK).await;
-            LAST_TICK_US.store(now_us(), Ordering::Relaxed);
-        }
+    cx.spawn(async move |cx| loop {
+        cx.background_executor().timer(TICK).await;
+        LAST_TICK_US.store(now_us(), Ordering::Relaxed);
     })
     .detach();
     let spawned = std::thread::Builder::new()
