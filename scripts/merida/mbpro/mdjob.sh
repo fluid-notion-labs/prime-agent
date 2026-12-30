@@ -1,0 +1,1 @@
+cd ~/Projects/buildbot && date > md.start && (ls tv-target; [ -d md-view-target ] || cp -a tv-target md-view-target; cd md-src && CARGO_TARGET_DIR=~/Projects/buildbot/md-view-target cargo test -j3 -p pa-merida --test md_view -- --include-ignored --nocapture; echo exit=$?) > ../md.log 2>&1; date > md.end
