@@ -1,7 +1,7 @@
 //! RPC drives the agent directly, without the worker's outer turn loop.
 //! Check at each provider boundary, including tool and queued continuations.
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use pa_agent::abort::AbortSignal;
 use pa_agent::types::AgentMessage;
@@ -87,10 +87,13 @@ impl RpcState {
                 ))
             }
             Ok(CompactOutcome::Skipped(skip)) => {
-                suppressed.store(skip != CompactSkip::TooShort, Ordering::Relaxed);
+                suppressed.store(
+                    skip != CompactSkip::TooShort.user_message(),
+                    Ordering::Relaxed,
+                );
                 Err((
                     CompactionOutcomeKind::Skipped,
-                    format!("Auto-compaction skipped: {}", skip.user_message()),
+                    format!("Auto-compaction skipped: {skip}"),
                 ))
             }
             Err(error) if pa_agent::abort::is_abort_error(&error) => Err((

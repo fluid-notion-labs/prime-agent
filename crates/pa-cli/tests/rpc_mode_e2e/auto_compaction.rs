@@ -1,7 +1,7 @@
 //! End-to-end coverage of RPC auto-compaction with a loopback provider.
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
-use super::{write_corpus_fixture, GatedSummarizerMock, Reply, TIMEOUT};
+use super::{GatedSummarizerMock, Reply, TIMEOUT, write_corpus_fixture};
 
 #[test]
 fn rpc_goal_continuation_allows_a_concurrent_thinking_level_change() {
@@ -65,10 +65,12 @@ fn rpc_compacts_between_a_tool_and_the_next_provider_request() {
         .try_iter()
         .map(|body| String::from_utf8(body).unwrap())
         .collect();
-    assert!(requests
-        .first()
-        .unwrap()
-        .contains("please do task number 0"));
+    assert!(
+        requests
+            .first()
+            .unwrap()
+            .contains("please do task number 0")
+    );
     let next = requests.last().unwrap();
     assert!(next.contains("rpc-summary-marker"));
     assert!(next.contains("check the marker"));
@@ -90,9 +92,11 @@ fn rpc_compacts_between_a_tool_and_the_next_provider_request() {
     assert!(!next.contains("please do task number 0"));
     let transcript = std::fs::read_to_string(fixture).unwrap();
     assert!(transcript.contains("please do task number 0"));
-    assert!(transcript
-        .lines()
-        .any(|line| serde_json::from_str::<Value>(line).unwrap()["type"] == "compaction"));
+    assert!(
+        transcript
+            .lines()
+            .any(|line| serde_json::from_str::<Value>(line).unwrap()["type"] == "compaction")
+    );
 }
 
 #[test]
@@ -108,9 +112,11 @@ fn rpc_respects_the_live_auto_compaction_switch() {
     let (id, _) = client.command(&json!({"type":"prompt","message":"keep all the history"}));
     assert_eq!(client.wait_response(&id, TIMEOUT).0["success"], true);
     let (_, frames) = client.wait_event("agent_end", TIMEOUT);
-    assert!(!frames
-        .iter()
-        .any(|frame| frame["type"] == "compaction_start"));
+    assert!(
+        !frames
+            .iter()
+            .any(|frame| frame["type"] == "compaction_start")
+    );
     assert_eq!(mock.entered.try_iter().count(), 2);
 }
 
@@ -159,7 +165,9 @@ fn rpc_can_abort_threshold_compaction_on_resume() {
     }
     mock.release();
     let transcript = std::fs::read_to_string(fixture).unwrap();
-    assert!(!transcript
-        .lines()
-        .any(|line| serde_json::from_str::<Value>(line).unwrap()["type"] == "compaction"));
+    assert!(
+        !transcript
+            .lines()
+            .any(|line| serde_json::from_str::<Value>(line).unwrap()["type"] == "compaction")
+    );
 }

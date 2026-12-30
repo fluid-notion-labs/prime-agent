@@ -1,7 +1,7 @@
 use super::slash_commands::parse_session_command;
 use super::{
-    session_message_to_loop, user_prompt_message, AgentSession, PromptOptions, PromptOutcome,
-    SessionAgentMessage, SessionSlashCommand, StreamingBehavior,
+    AgentSession, PromptOptions, PromptOutcome, SessionAgentMessage, SessionSlashCommand,
+    StreamingBehavior, session_message_to_loop, user_prompt_message,
 };
 
 /// Whether one admission failure is the busy slot refusal: the agent's run
@@ -54,9 +54,11 @@ impl AgentSession {
         let state = self.agent.state().await;
         let busy = state.is_streaming;
         if busy {
-            return Err(anyhow::Error::new(pa_agent::agent::AgentContinueError::busy(
-                "Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.",
-            )));
+            return Err(anyhow::Error::new(
+                pa_agent::agent::AgentContinueError::busy(
+                    "Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.",
+                ),
+            ));
         }
         let mut prompt_messages = Vec::new();
         let digest_row = self.pending_digest_prompt_row().await?;
@@ -261,9 +263,11 @@ impl AgentSession {
             }
         }
         if busy && options.streaming_behavior.is_none() {
-            return Err(anyhow::Error::new(pa_agent::agent::AgentContinueError::busy(
-                "Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.",
-            )));
+            return Err(anyhow::Error::new(
+                pa_agent::agent::AgentContinueError::busy(
+                    "Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.",
+                ),
+            ));
         }
         // User messages persist through the loop's `message_end` event
         // (matching TS `_processAgentEvent`); appending here too would
