@@ -368,7 +368,7 @@ files = ["a.md"]
         write_file(dir.path(), "b.md", "B");
         write_file(dir.path(), "c.md", "C");
         let resolution = resolve_model_prompts(Some("z-ai/glm-5.3"), "", &[], dir.path());
-        assert!(resolution.errors.is_empty());
+        assert_eq!(resolution.errors, [] as [std::string::String; 0]);
         assert_eq!(resolution.extras.as_deref(), Some("A\n\nB\n\nC"));
     }
 
@@ -391,7 +391,7 @@ files = ["shared.md", "user-only.md"]
             &shipped_files,
             dir.path(),
         );
-        assert!(resolution.errors.is_empty());
+        assert_eq!(resolution.errors, [] as [std::string::String; 0]);
         assert_eq!(resolution.extras.as_deref(), Some("USER\n\nUSER-ONLY"));
 
         let clean = tempfile::tempdir().unwrap();
@@ -470,7 +470,7 @@ files = ["shared.md", "user-only.md"]
     fn the_shipped_map_is_valid() {
         let empty = tempfile::tempdir().unwrap();
         let resolution = load_model_prompts(Some("z-ai/glm-5.3"), empty.path());
-        assert!(resolution.errors.is_empty());
+        assert_eq!(resolution.errors, [] as [std::string::String; 0]);
     }
 
     #[test]
@@ -632,7 +632,7 @@ files = ["shared.md", "user-only.md"]
         let dir = tempfile::tempdir().unwrap();
         for selector in ["prime-inference/internal/glm-5.3-fast", "z-ai/glm-5.3:high"] {
             let resolution = load_model_prompts(Some(selector), dir.path());
-            assert!(resolution.errors.is_empty());
+            assert_eq!(resolution.errors, [] as [std::string::String; 0]);
             let extras = resolution
                 .extras
                 .expect("glm-5.3* should get shipped prompts");
@@ -644,7 +644,7 @@ files = ["shared.md", "user-only.md"]
             "prime-inference/anthropic/claude-opus-5.5",
         ] {
             let resolution = load_model_prompts(Some(selector), dir.path());
-            assert!(resolution.errors.is_empty());
+            assert_eq!(resolution.errors, [] as [std::string::String; 0]);
             assert!(
                 resolution.extras.is_none(),
                 "{selector} must not get shipped model prompts"
@@ -655,7 +655,7 @@ files = ["shared.md", "user-only.md"]
             "google/gemini-4-neon:high",
         ] {
             let resolution = load_model_prompts(Some(selector), dir.path());
-            assert!(resolution.errors.is_empty());
+            assert_eq!(resolution.errors, [] as [std::string::String; 0]);
             let extras = resolution
                 .extras
                 .expect("gemini-4-neon* should get neon-async-v2.md");

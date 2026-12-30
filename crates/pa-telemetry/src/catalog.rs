@@ -776,6 +776,61 @@ const AUTOCOMPACT_THRESHOLD_CHANGED: EventRule = EventRule {
     )],
 };
 
+/// Adoption of a per-model compaction percentage override applied to a
+/// session; the percentage only, never the model identity.
+const AUTOCOMPACT_MODEL_THRESHOLD_APPLIED: EventRule = EventRule {
+    name: "autocompact model threshold applied",
+    since: 2,
+    properties: &[(
+        "threshold_percent",
+        required(PropKind::Number {
+            max: 100,
+            integer: false,
+            nullable: false,
+        }),
+    )],
+};
+
+/// Adoption of memory-backed prompt slots: a root session whose SYSTEM or
+/// APPEND slot came from `system/*` / `user/*` memories. Sizes only, never
+/// memory content.
+const MEMORY_PROMPT_RENDERED: EventRule = EventRule {
+    name: "memory prompt rendered",
+    since: 2,
+    properties: &[
+        ("system_entries", required(count())),
+        ("system_bytes", required(count())),
+        ("append_entries", required(count())),
+        ("append_bytes", required(count())),
+    ],
+};
+
+/// Adoption of the merida bevy graph demo; only the sample's node count.
+const MERIDA_GRAPH_3D_DEMO_OPENED: EventRule = EventRule {
+    name: "merida graph 3d demo opened",
+    since: 2,
+    properties: &[("node_count", required(count()))],
+};
+
+const MERIDA_SCENE_KINDS: &[&str] = &["graph", "molecule"];
+
+/// Adoption of the merida 3D scene picker; only the broad scene kind.
+const MERIDA_GRAPH_3D_SCENE_PICKER_USED: EventRule = EventRule {
+    name: "merida graph 3d scene picker used",
+    since: 2,
+    properties: &[(
+        "scene_kind",
+        required(enum_rule(MERIDA_SCENE_KINDS, "unknown")),
+    )],
+};
+
+/// Adoption of the merida file-driven tree panel; only the row count at open.
+const MERIDA_DRIVEN_PANEL_OPENED: EventRule = EventRule {
+    name: "merida driven panel opened",
+    since: 2,
+    properties: &[("row_count", required(count()))],
+};
+
 /// The onboarding journey's real stages only.
 const ONBOARDING_STAGE: EventRule = EventRule {
     name: "onboarding stage",
@@ -1241,6 +1296,13 @@ const UPDATE_EVENTS: &[EventRule] = &[
     },
 ];
 
+/// Adoption of shell completion: one event each time the resident completion loop starts. No properties.
+const COMPLETION_LOOP_STARTED: EventRule = EventRule {
+    name: "completion loop started",
+    since: 2,
+    properties: &[],
+};
+
 const HARNESS_REFINEMENTS_CHANGED: EventRule = EventRule {
     name: "harness refinements changed",
     since: 2,
@@ -1262,12 +1324,18 @@ const WEB_SEARCH_PROVIDER_CHANGED: EventRule = EventRule {
 pub fn catalog() -> Vec<&'static EventRule> {
     let mut all: Vec<&'static EventRule> = vec![
         &HARNESS_REFINEMENTS_CHANGED,
+        &COMPLETION_LOOP_STARTED,
         &WEB_SEARCH_PROVIDER_CHANGED,
         &AGENT_STARTED,
         &AGENT_RUN_COMPLETED,
         &AGENT_SESSION_ENDED,
         &AGENT_COMMAND_USED,
         &AUTOCOMPACT_THRESHOLD_CHANGED,
+        &AUTOCOMPACT_MODEL_THRESHOLD_APPLIED,
+        &MEMORY_PROMPT_RENDERED,
+        &MERIDA_GRAPH_3D_DEMO_OPENED,
+        &MERIDA_GRAPH_3D_SCENE_PICKER_USED,
+        &MERIDA_DRIVEN_PANEL_OPENED,
         &ONBOARDING_STAGE,
         &ONBOARDING_COMPLETED,
         &AGENT_STARTUP_STAGE,
@@ -1417,7 +1485,7 @@ mod tests {
             assert!(
                 rule.name
                     .chars()
-                    .all(|c| c.is_ascii_lowercase() || c == ' ' || c == '_'),
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == ' ' || c == '_'),
                 "{}",
                 rule.name
             );

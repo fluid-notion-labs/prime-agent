@@ -156,8 +156,12 @@ def print_table(drops: list):
     header = f" {'name':<20} {'version':<10} {'commit':<13} {'built_at':<17} tags"
     print(header)
     print("-" * len(header))
-    for row in table_rows(drops):
-        print(row)
+    use_ansi_green = sys.stdout.isatty() and "NO_COLOR" not in os.environ
+    for drop, row in zip(drops, table_rows(drops)):
+        if use_ansi_green and drop["tags"]:
+            print(f"\x1b[32m{row}\x1b[0m")
+        else:
+            print(row)
 
 
 # ---------------------------------------------------------------------------
@@ -246,11 +250,16 @@ def run_curses_ui(drops: list, state_dir: Optional[str], bin_name: str = DEFAULT
             curses.set_escdelay(25)
         except AttributeError:
             pass
-        curses.start_color()
-        curses.use_default_colors()
-        curses.init_pair(1, curses.COLOR_BLACK, curses.COLOR_CYAN)
-        curses.init_pair(2, curses.COLOR_CYAN,  -1)
-        curses.init_pair(3, curses.COLOR_WHITE, -1)
+        has_colors = curses.has_colors()
+        if has_colors:
+            curses.start_color()
+            curses.use_default_colors()
+            curses.init_pair(1, curses.COLOR_BLACK, curses.COLOR_CYAN)
+            curses.init_pair(2, curses.COLOR_CYAN,  -1)
+            curses.init_pair(3, curses.COLOR_WHITE, -1)
+            curses.init_pair(4, curses.COLOR_GREEN, -1)
+        header_attr = curses.color_pair(2) | curses.A_BOLD if has_colors else curses.A_BOLD
+        hint_attr = curses.color_pair(3) if has_colors else 0
 
         sel = 0
 
@@ -258,14 +267,19 @@ def run_curses_ui(drops: list, state_dir: Optional[str], bin_name: str = DEFAULT
             stdscr.erase()
             h, w = stdscr.getmaxyx()
             header = f" {'name':<20} {'version':<10} {'commit':<13} {'built_at':<17} tags"
-            stdscr.addnstr(0, 0, header[:w], w, curses.color_pair(2) | curses.A_BOLD)
+            stdscr.addnstr(0, 0, header[:w], w, header_attr)
             for i, row in enumerate(rows):
                 y = i + 1
                 if y >= h - 1:
                     break
-                attr = curses.color_pair(1) if i == sel else 0
+                if i == sel:
+                    attr = curses.color_pair(1) if has_colors else curses.A_REVERSE
+                elif drops[i]["tags"] and has_colors:
+                    attr = curses.color_pair(4)
+                else:
+                    attr = 0
                 stdscr.addnstr(y, 0, row[:w], w, attr)
-            stdscr.addnstr(h - 1, 0, HINT_LIST[:w], w, curses.color_pair(3))
+            stdscr.addnstr(h - 1, 0, HINT_LIST[:w], w, hint_attr)
             stdscr.refresh()
 
         def show_info(drop: dict):
@@ -280,12 +294,12 @@ def run_curses_ui(drops: list, state_dir: Optional[str], bin_name: str = DEFAULT
                 max_scroll = max(0, len(lines) - body_h)
                 stdscr.erase()
                 title = f" BUILD.txt — {drop['name']} "
-                stdscr.addnstr(0, 0, title[:w], w, curses.color_pair(2) | curses.A_BOLD)
+                stdscr.addnstr(0, 0, title[:w], w, header_attr)
                 for i in range(body_h):
                     li = scroll + i
                     if li < len(lines):
                         stdscr.addnstr(i + 1, 0, lines[li][:w], w)
-                stdscr.addnstr(h - 1, 0, HINT_INFO[:w], w, curses.color_pair(3))
+                stdscr.addnstr(h - 1, 0, HINT_INFO[:w], w, hint_attr)
                 stdscr.refresh()
 
                 ch = stdscr.getch()
@@ -363,6 +377,7 @@ def run_selftest():
                 fake.chmod(fake.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
         (rdir / "next").symlink_to("bob-builder")
+        (rdir / "current").symlink_to("alice-wonder")
 
         env    = {**os.environ, "PA_RELEASES_DIR": str(rdir)}
         script = Path(__file__).resolve()
@@ -381,6 +396,14 @@ def run_selftest():
         assert names[0] == "bob-builder",  f"order wrong: {names}"
         assert names[1] == "alice-wonder", f"order wrong: {names}"
         print("  PASS: --list order (bob newer first)")
+
+        # 1a. next/current markers, with no ANSI on non-TTY
+        bob_row = next(l for l in data_lines if "bob-builder" in l)
+        alice_row = next(l for l in data_lines if "alice-wonder" in l)
+        assert bob_row.endswith("[next]"), bob_row
+        assert alice_row.endswith("[current]"), alice_row
+        assert "\x1b" not in r.stdout, f"unexpected ANSI: {r.stdout!r}"
+        print("  PASS: --list marks next/current, no ANSI on non-TTY")
 
         # 1b. date order across word and timestamp drops, free text, missing BUILD.txt
         with tempfile.TemporaryDirectory() as tmp2:

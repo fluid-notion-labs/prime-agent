@@ -5,27 +5,36 @@
 //!
 //! Protocol:
 //!   - Binds to <socket>, accepts one client connection.
-//!   - Sends daemon_hello.
+//!   - Sends `daemon_hello`.
 //!   - Answers `list` with the sessions from the script.
-//!   - Answers `get_rlm_children` with the script's get_rlm_children data.
+//!   - Answers `get_rlm_children` with the script's `get_rlm_children` data.
+//!   - Answers `get_session_messages` from the script's per-session rows.
 //!   - Answers `get_available_models` with the script's `available_models`,
 //!     `get_state` with its `state`, and `set_model` with success (updating
 //!     the state's model) or the script's `set_model_error`.
-//!   - Answers `prompt` commands using prompt_replies in order (cycles on last).
-//!   - After `attach`, plays events whose trigger == "after_attach".
-//!   - After each successful `prompt`, plays events whose trigger == "after_prompt".
+//!   - Answers `prompt` commands using `prompt_replies` in order (cycles on last).
+//!   - After `attach`, plays events whose trigger == `after_attach`.
+//!   - After each successful `prompt`, plays events whose trigger == `after_prompt`.
 //!   - Every received command and sent event is logged to <log> as JSONL.
 //!
 //! Script format (see fixtures/stubd/*.json):
+//! ```text
 //! {
 //!   "sessions": [{"activeSessionId":"stub-sess-1", ...}],
 //!   "get_rlm_children": {"children":[], "eventSequence":0},
+//!   "session_messages": {"stub-sess-1": [{"index":0, "id":"row-1", "message":{...}}]},
+//!   "attach_frames": {"stub-sess-1": [{"type":"session_snapshot_chunk", ...}]},
+//!   "attach_ids": {"saved-alias": "canonical-active-id"},
 //!   "prompt_replies": [{"success":true|false, "error":"..."}],
 //!   "events": [
 //!     {"trigger":"after_attach"|"after_prompt", "delay_ms":100,
 //!      "frame":{"type":"session_event","activeSessionId":"stub-sess-1","event":{...}}}
 //!   ]
 //! }
+//! ```
+
+// `main` is one flat command loop; splitting it would hide the protocol order.
+#![allow(clippy::too_many_lines)]
 
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -40,6 +49,12 @@ struct Script {
     sessions: Vec<Value>,
     #[serde(default)]
     get_rlm_children: Value,
+    #[serde(default)]
+    session_messages: std::collections::HashMap<String, Vec<Value>>,
+    #[serde(default)]
+    attach_frames: std::collections::HashMap<String, Vec<Value>>,
+    #[serde(default)]
+    attach_ids: std::collections::HashMap<String, String>,
     #[serde(default)]
     prompt_replies: Vec<PromptReply>,
     /// Answer to `get_available_models`: the `models` array.
@@ -103,25 +118,24 @@ async fn main() -> anyhow::Result<()> {
             .map(|w| std::path::PathBuf::from(&w[1]))
     };
 
-    let script_path = get_arg("--script")
-        .ok_or_else(|| anyhow::anyhow!("--script <file> is required"))?;
-    let socket_path = get_arg("--socket")
-        .ok_or_else(|| anyhow::anyhow!("--socket <path> is required"))?;
-    let log_path = get_arg("--log")
-        .ok_or_else(|| anyhow::anyhow!("--log <path> is required"))?;
+    let script_path =
+        get_arg("--script").ok_or_else(|| anyhow::anyhow!("--script <file> is required"))?;
+    let socket_path =
+        get_arg("--socket").ok_or_else(|| anyhow::anyhow!("--socket <path> is required"))?;
+    let log_path = get_arg("--log").ok_or_else(|| anyhow::anyhow!("--log <path> is required"))?;
 
     let script_text = std::fs::read_to_string(&script_path)
-        .map_err(|e| anyhow::anyhow!("Cannot read script {:?}: {e}", script_path))?;
+        .map_err(|e| anyhow::anyhow!("Cannot read script {}: {e}", script_path.display()))?;
     let script: Script = serde_json::from_str(&script_text)
-        .map_err(|e| anyhow::anyhow!("Cannot parse script {:?}: {e}", script_path))?;
+        .map_err(|e| anyhow::anyhow!("Cannot parse script {}: {e}", script_path.display()))?;
 
     // Remove stale socket.
     let _ = std::fs::remove_file(&socket_path);
 
     let listener = UnixListener::bind(&socket_path)
-        .map_err(|e| anyhow::anyhow!("bind {:?}: {e}", socket_path))?;
+        .map_err(|e| anyhow::anyhow!("bind {}: {e}", socket_path.display()))?;
 
-    eprintln!("pa-merida-stubd: listening on {:?}", socket_path);
+    eprintln!("pa-merida-stubd: listening on {}", socket_path.display());
     // Print "ready\n" to stdout so the runner knows it is up.
     println!("ready");
 
@@ -138,7 +152,9 @@ async fn main() -> anyhow::Result<()> {
         "protocol": { "name": DAEMON_PROTOCOL_NAME, "version": DAEMON_PROTOCOL_VERSION }
     });
     send_frame(&mut writer, &hello).await?;
-    logger.write(json!({"direction":"sent","frame":hello})).await;
+    logger
+        .write(json!({"direction":"sent","frame":hello}))
+        .await;
 
     let attach_events: Vec<ScriptEvent> = script
         .events
@@ -156,7 +172,10 @@ async fn main() -> anyhow::Result<()> {
     let list_data = json!({ "sessions": script.sessions });
     let mut state = script.state.clone();
     let mut prompt_reply_idx: usize = 0;
-    let fallback_reply = PromptReply { success: true, error: None };
+    let fallback_reply = PromptReply {
+        success: true,
+        error: None,
+    };
     let prompt_replies = &script.prompt_replies;
 
     let mut line = String::new();
@@ -182,7 +201,9 @@ async fn main() -> anyhow::Result<()> {
             }
         };
 
-        logger.write(json!({"direction":"received","frame":envelope})).await;
+        logger
+            .write(json!({"direction":"received","frame":envelope}))
+            .await;
 
         let id = envelope.get("id").cloned().unwrap_or(Value::Null);
         let command_type = envelope
@@ -199,13 +220,54 @@ async fn main() -> anyhow::Result<()> {
                 "success": true,
                 "data": list_data
             }),
-            "attach" => json!({
-                "type": "response",
-                "id": id,
-                "command": "attach",
-                "success": true,
-                "data": {}
-            }),
+            "attach" => {
+                let requested_id = envelope
+                    .pointer("/command/activeSessionId")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let active_id = script
+                    .attach_ids
+                    .get(requested_id)
+                    .map_or(requested_id, String::as_str);
+                json!({
+                    "type": "response",
+                    "id": id,
+                    "command": "attach",
+                    "success": true,
+                    "data": { "activeSessionId": active_id }
+                })
+            }
+            "get_session_messages" => {
+                let session_id = envelope
+                    .pointer("/command/activeSessionId")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let rows = script
+                    .session_messages
+                    .get(session_id)
+                    .cloned()
+                    .unwrap_or_default();
+                let total = rows.len();
+                let start = envelope
+                    .pointer("/command/start")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0)
+                    .max(0);
+                let start = usize::try_from(start).unwrap_or(usize::MAX);
+                let limit = envelope
+                    .pointer("/command/limit")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(500);
+                let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+                let messages: Vec<Value> = rows.into_iter().skip(start).take(limit).collect();
+                json!({
+                    "type": "response",
+                    "id": id,
+                    "command": "get_session_messages",
+                    "success": true,
+                    "data": { "messages": messages, "total": total }
+                })
+            }
             "get_rlm_children" => json!({
                 "type": "response",
                 "id": id,
@@ -227,15 +289,16 @@ async fn main() -> anyhow::Result<()> {
                 "success": true,
                 "data": state
             }),
-            "set_model" => match &script.set_model_error {
-                Some(error) => json!({
-                    "type": "response",
-                    "id": id,
-                    "command": "set_model",
-                    "success": false,
-                    "error": error
-                }),
-                None => {
+            "set_model" => {
+                if let Some(error) = &script.set_model_error {
+                    json!({
+                        "type": "response",
+                        "id": id,
+                        "command": "set_model",
+                        "success": false,
+                        "error": error
+                    })
+                } else {
                     state["model"] = json!({
                         "provider": envelope.pointer("/command/provider"),
                         "id": envelope.pointer("/command/modelId"),
@@ -248,7 +311,7 @@ async fn main() -> anyhow::Result<()> {
                         "data": state["model"]
                     })
                 }
-            },
+            }
             "prompt" => {
                 let reply_def = if prompt_replies.is_empty() {
                     &fallback_reply
@@ -287,7 +350,24 @@ async fn main() -> anyhow::Result<()> {
         };
 
         send_frame(&mut writer, &reply).await?;
-        logger.write(json!({"direction":"sent","frame":reply})).await;
+        logger
+            .write(json!({"direction":"sent","frame":reply}))
+            .await;
+
+        if command_type == "attach" {
+            let session_id = envelope
+                .pointer("/command/activeSessionId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if let Some(frames) = script.attach_frames.get(session_id) {
+                for frame in frames {
+                    send_frame(&mut writer, frame).await?;
+                    logger
+                        .write(json!({"direction":"sent","frame":frame}))
+                        .await;
+                }
+            }
+        }
 
         // After attach: play attach-triggered events.
         if command_type == "attach" && !attach_events.is_empty() {

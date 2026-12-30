@@ -1,0 +1,1 @@
+- Set `PA_MERIDA_TRACE_FACET=1` to print how long each facet switch takes, with the time spent in each view.

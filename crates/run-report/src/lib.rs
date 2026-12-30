@@ -4,6 +4,15 @@
 //! `run.json` is rewritten (atomically) after every step so a viewer can follow a run live.
 //! File names inside `run.json` are relative to the run directory.
 
+// A dev-tooling crate: its `io::Result` helpers need no per-function error docs, and the one
+// hash-to-index cast is bounded by the key table length.
+#![allow(
+    clippy::missing_errors_doc,
+    clippy::missing_panics_doc,
+    clippy::needless_pass_by_value,
+    clippy::cast_possible_truncation
+)]
+
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -65,6 +74,7 @@ pub struct StepInput<'a> {
 const HOME_ROW: [char; 7] = ['a', 's', 'd', 'f', 'j', 'k', 'l'];
 
 /// Human-ish run id: four home-row letters from a hash of `seed`, then the date (`asdf-2026-12-23`).
+#[must_use]
 pub fn run_id(seed: &str, date: &str) -> String {
     // FNV-1a, so the id is stable across Rust versions.
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -107,10 +117,12 @@ impl RunWriter {
         Ok(writer)
     }
 
+    #[must_use]
     pub fn dir(&self) -> &Path {
         &self.dir
     }
 
+    #[must_use]
     pub fn run(&self) -> &Run {
         &self.run
     }

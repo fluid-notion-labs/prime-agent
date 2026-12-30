@@ -1445,7 +1445,9 @@ fn low_custom_percentage_compacts_real_history_once_and_then_makes_progress() {
     let mirror = engine.live_handles().unwrap().autonomous_boundary.clone();
     let session = mirror.session.upgrade().unwrap();
     assert_eq!(
-        session.session.compaction_settings(),
+        session
+            .session
+            .compaction_settings(&engine.session_model().expect("the session model resolves")),
         pa_core::session_engine::compaction::CompactionSettings {
             threshold_percent: 75.0,
             reserve_tokens: 20_000,

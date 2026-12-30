@@ -129,6 +129,15 @@ impl ChooserState {
         self.models.is_some()
     }
 
+    /// Whether the daemon reported any model at all (none means no provider
+    /// has a credential).
+    #[must_use]
+    pub fn has_models(&self) -> bool {
+        self.models
+            .as_ref()
+            .is_some_and(|models| !models.is_empty())
+    }
+
     #[must_use]
     pub fn step(&self) -> ChooserStep {
         self.step
@@ -245,9 +254,9 @@ mod tests {
     fn reply() -> Value {
         json!({ "models": [
             { "provider": "anthropic", "id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5",
-              "reasoning": true, "contextWindow": 200000 },
+              "reasoning": true, "contextWindow": 200_000 },
             { "provider": "anthropic", "id": "claude-opus-4-7", "name": "Claude Opus 4.7",
-              "reasoning": true, "contextWindow": 1000000 },
+              "reasoning": true, "contextWindow": 1_000_000 },
             { "provider": "local", "id": "llama-3-8b", "reasoning": false, "contextWindow": 8192 },
             { "provider": "", "id": "orphan" },
         ] })
@@ -361,7 +370,7 @@ mod tests {
         chooser.push_text("local 8b");
         assert_eq!(chooser.rows().len(), 1);
         chooser.push_text(" opus");
-        assert!(chooser.rows().is_empty());
+        assert_eq!(chooser.rows(), [] as [crate::model_chooser::ChooserRow; 0]);
         assert_eq!(chooser.commit(), ChooserCommit::None);
     }
 

@@ -1,0 +1,34 @@
+[package]
+name = "pa-mobile"
+version.workspace = true
+edition.workspace = true
+license = "Apache-2.0"
+description = "Android platform layer for Prime Agent's gpui (adapted from itsbalamurali/gpui-mobile, Apache-2.0)"
+
+[features]
+deeplink = []
+media_session = []
+
+[dependencies]
+anyhow = "1"
+log = "0.4"
+parking_lot = "0.12"
+futures = "0.3"
+raw-window-handle = "0.6"
+gpui = { package = "gpui-unofficial", git = "https://github.com/fluid-notion-labs/gpui-unofficial", rev = "ab1ed4dd35a1e980372e3eccd9df4a011062b959", features = ["wgpu"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22"
+libc = "0.2"
+ndk = { version = "0.9", features = ["nativewindow"] }
+ndk-context = "0.1"
+ndk-sys = "0.6"
+android-activity = { version = "0.6", features = ["native-activity"] }
+android_logger = "0.15"
+gpui_wgpu = { package = "gpui-wgpu-gpui-unofficial", git = "https://github.com/fluid-notion-labs/gpui-unofficial", rev = "ab1ed4dd35a1e980372e3eccd9df4a011062b959" }
+rustc-hash = "2"
+uuid = { version = "1", features = ["v5"] }
+
+[[example]]
+name = "hello"
+crate-type = ["cdylib"]

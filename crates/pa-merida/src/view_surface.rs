@@ -2,9 +2,10 @@
 //!
 //! A view produces a bitmap off the paint path (a [`Renderer`] runs on a
 //! worker thread). Paint only ever reads [`ViewSurface::slot`], which never
-//! blocks: it returns `Loading`, `Ready(bitmap)` or `Failed(message)`.
+//! blocks: it returns `Loading`, `Ready(bitmap)`, `Stale(bitmap)` or
+//! `Failed(message)`.
 //! Finished bitmaps live in a byte-budgeted LRU [`TextureCache`] keyed by
-//! content hash + pixel size + dpi, so a bitmap is rendered once and the
+//! content hash + logical size + dpi, so a bitmap is rendered once and the
 //! window layer uploads it once and reuses the handle across frames.
 //! A static view redraws only when [`ViewSurface::poll`] reports a change.
 //! Full contract: `explorations/research/merida-views/contract.md`.
@@ -42,6 +43,8 @@ pub(crate) struct ViewKey {
 pub(crate) enum Slot {
     Loading,
     Ready(Arc<Bitmap>),
+    /// Last good bitmap while the requested key renders.
+    Stale(Arc<Bitmap>),
     /// Render error, shown in place of the bitmap. Never a blank panel.
     Failed(String),
 }
@@ -49,8 +52,9 @@ pub(crate) enum Slot {
 /// Produces the bitmap for a key. Implementations may be slow or hang: they
 /// are only ever called on a worker thread, never from paint.
 pub(crate) trait Renderer: Send + Sync + 'static {
-    /// Render `key` to a bitmap of exactly `key.width` x `key.height`, or
-    /// return a short human-readable error.
+    /// Render `key` to a bitmap, or return a short human-readable error.
+    /// `width` and `height` are logical pixels. Renderers with `HiDPI` support
+    /// scale the bitmap by `dpi_milli`.
     fn render(&self, key: ViewKey) -> Result<Bitmap, String>;
 }
 
@@ -123,7 +127,11 @@ impl Viewport {
     pub(crate) const MAX_ZOOM: f32 = 8.0;
 
     pub(crate) fn identity() -> Self {
-        Self { pan_x: 0.0, pan_y: 0.0, zoom: 1.0 }
+        Self {
+            pan_x: 0.0,
+            pan_y: 0.0,
+            zoom: 1.0,
+        }
     }
 
     pub(crate) fn screen_to_content(self, x: f32, y: f32) -> (f32, f32) {
@@ -134,7 +142,11 @@ impl Viewport {
     pub(crate) fn zoom_at(self, x: f32, y: f32, factor: f32) -> Self {
         let zoom = (self.zoom * factor).clamp(Self::MIN_ZOOM, Self::MAX_ZOOM);
         let (cx, cy) = self.screen_to_content(x, y);
-        Self { pan_x: x - cx * zoom, pan_y: y - cy * zoom, zoom }
+        Self {
+            pan_x: x - cx * zoom,
+            pan_y: y - cy * zoom,
+            zoom,
+        }
     }
 }
 
@@ -150,12 +162,7 @@ pub(crate) struct HitTarget {
 }
 
 /// Id of the topmost (last listed) target under the screen point, if any.
-pub(crate) fn hit_test<'a>(
-    viewport: Viewport,
-    targets: &'a [HitTarget],
-    x: f32,
-    y: f32,
-) -> Option<&'a str> {
+pub(crate) fn hit_test(viewport: Viewport, targets: &[HitTarget], x: f32, y: f32) -> Option<&str> {
     let (cx, cy) = viewport.screen_to_content(x, y);
     targets
         .iter()
@@ -170,6 +177,7 @@ type Finished = (ViewKey, Result<Bitmap, String>);
 pub(crate) struct ViewSurface {
     renderer: Arc<dyn Renderer>,
     cache: TextureCache,
+    last_ready: Option<Arc<Bitmap>>,
     pending: HashSet<ViewKey>,
     failed: HashMap<ViewKey, String>,
     tx: Sender<Finished>,
@@ -189,6 +197,7 @@ impl ViewSurface {
         Self {
             renderer,
             cache: TextureCache::new(budget_bytes),
+            last_ready: None,
             pending: HashSet::new(),
             failed: HashMap::new(),
             tx,
@@ -201,6 +210,7 @@ impl ViewSurface {
     /// job when the key is neither cached, pending nor failed.
     pub(crate) fn slot(&mut self, key: ViewKey) -> Slot {
         if let Some(bitmap) = self.cache.get(key) {
+            self.last_ready = Some(bitmap.clone());
             return Slot::Ready(bitmap);
         }
         if let Some(message) = self.failed.get(&key) {
@@ -218,7 +228,7 @@ impl ViewSurface {
                 }
             });
         }
-        Slot::Loading
+        self.last_ready.clone().map_or(Slot::Loading, Slot::Stale)
     }
 
     /// Move finished jobs into the cache. Returns true when something changed
@@ -228,7 +238,11 @@ impl ViewSurface {
         while let Ok((key, result)) = self.rx.try_recv() {
             self.pending.remove(&key);
             match result {
-                Ok(bitmap) => self.cache.insert(key, Arc::new(bitmap)),
+                Ok(bitmap) => {
+                    let bitmap = Arc::new(bitmap);
+                    self.last_ready = Some(bitmap.clone());
+                    self.cache.insert(key, bitmap);
+                }
                 Err(message) => {
                     self.failed.insert(key, message);
                 }
@@ -247,11 +261,20 @@ mod tests {
     use std::time::{Duration, Instant};
 
     fn key(hash: u64) -> ViewKey {
-        ViewKey { content_hash: hash, width: 2, height: 2, dpi_milli: 1000 }
+        ViewKey {
+            content_hash: hash,
+            width: 2,
+            height: 2,
+            dpi_milli: 1000,
+        }
     }
 
     fn bitmap(fill: u8) -> Bitmap {
-        Bitmap { width: 2, height: 2, pixels: vec![fill; 16].into() }
+        Bitmap {
+            width: 2,
+            height: 2,
+            pixels: vec![fill; 16].into(),
+        }
     }
 
     struct CountingRenderer(AtomicUsize);
@@ -294,7 +317,10 @@ mod tests {
         let first = surface.slot(key(1));
         let second = surface.slot(key(1));
         let polled = surface.poll();
-        assert_eq!((first, second, polled), (Slot::Loading, Slot::Loading, false));
+        assert_eq!(
+            (first, second, polled),
+            (Slot::Loading, Slot::Loading, false)
+        );
         assert!(started.elapsed() < Duration::from_millis(500));
 
         drop(release);
@@ -308,12 +334,48 @@ mod tests {
         let mut surface = ViewSurface::new(renderer.clone(), 1024, Arc::new(|| {}));
         assert_eq!(surface.slot(key(3)), Slot::Loading);
         assert_eq!(surface.slot(key(0)), Slot::Loading);
-        while surface.pending.len() > 0 {
+        while !surface.pending.is_empty() {
             wait_for_change(&mut surface);
         }
         assert_eq!(surface.slot(key(3)), Slot::Ready(Arc::new(bitmap(3))));
-        assert_eq!(surface.slot(key(0)), Slot::Failed("bad diagram".to_string()));
+        assert_eq!(
+            surface.slot(key(0)),
+            Slot::Failed("bad diagram".to_string())
+        );
         assert_eq!(renderer.0.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn a_pending_key_keeps_the_last_ready_bitmap() {
+        struct GatedRenderer(Mutex<Receiver<()>>);
+        impl Renderer for GatedRenderer {
+            fn render(&self, key: ViewKey) -> Result<Bitmap, String> {
+                if key.content_hash == 2 {
+                    let _ = self.0.lock().unwrap().recv();
+                }
+                Ok(bitmap(key.content_hash as u8))
+            }
+        }
+
+        let (release, gate) = mpsc::channel();
+        let mut surface = ViewSurface::new(
+            Arc::new(GatedRenderer(Mutex::new(gate))),
+            1024,
+            Arc::new(|| {}),
+        );
+        assert_eq!(surface.slot(key(1)), Slot::Loading);
+        wait_for_change(&mut surface);
+        assert_eq!(surface.slot(key(1)), Slot::Ready(Arc::new(bitmap(1))));
+
+        let stale = Slot::Stale(Arc::new(bitmap(1)));
+        assert_eq!(
+            (surface.slot(key(2)), surface.slot(key(2))),
+            (stale.clone(), stale)
+        );
+
+        drop(release);
+        wait_for_change(&mut surface);
+        assert_eq!(surface.slot(key(2)), Slot::Ready(Arc::new(bitmap(2))));
     }
 
     #[test]
@@ -326,17 +388,39 @@ mod tests {
         let held = (cache.get(key(1)), cache.get(key(2)), cache.get(key(3)));
         assert_eq!(
             (held, cache.used_bytes()),
-            ((Some(Arc::new(bitmap(1))), None, Some(Arc::new(bitmap(3)))), 32)
+            (
+                (Some(Arc::new(bitmap(1))), None, Some(Arc::new(bitmap(3)))),
+                32
+            )
         );
     }
 
     #[test]
     fn zoom_keeps_the_point_under_the_cursor_and_hits_the_top_target() {
         let zoomed = Viewport::identity().zoom_at(100.0, 50.0, 2.0);
-        assert_eq!(zoomed, Viewport { pan_x: -100.0, pan_y: -50.0, zoom: 2.0 });
+        assert_eq!(
+            zoomed,
+            Viewport {
+                pan_x: -100.0,
+                pan_y: -50.0,
+                zoom: 2.0
+            }
+        );
         let targets = vec![
-            HitTarget { id: "a".into(), x: 0.0, y: 0.0, w: 200.0, h: 200.0 },
-            HitTarget { id: "b".into(), x: 90.0, y: 40.0, w: 20.0, h: 20.0 },
+            HitTarget {
+                id: "a".into(),
+                x: 0.0,
+                y: 0.0,
+                w: 200.0,
+                h: 200.0,
+            },
+            HitTarget {
+                id: "b".into(),
+                x: 90.0,
+                y: 40.0,
+                w: 20.0,
+                h: 20.0,
+            },
         ];
         assert_eq!(hit_test(zoomed, &targets, 100.0, 50.0), Some("b"));
         assert_eq!(hit_test(zoomed, &targets, 0.0, 0.0), Some("a"));

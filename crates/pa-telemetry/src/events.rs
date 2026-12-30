@@ -212,6 +212,52 @@ impl AgentInstallationStage {
     }
 }
 
+/// `merida graph 3d demo opened`: adoption of the bevy graph demo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MeridaGraph3dDemoOpened {
+    pub node_count: u64,
+}
+
+impl MeridaGraph3dDemoOpened {
+    /// Record the opening on the shared lifecycle telemetry client.
+    pub fn track(&self, client: &TelemetryClient) {
+        let mut properties = Properties::new();
+        properties.set("node_count", Value::from(self.node_count));
+        client.track("merida graph 3d demo opened", properties);
+    }
+}
+
+/// `merida graph 3d scene picker used`: adoption of the 3D scene picker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MeridaGraph3dScenePickerUsed {
+    pub scene_kind: &'static str,
+}
+
+impl MeridaGraph3dScenePickerUsed {
+    /// Record the pick on the shared lifecycle telemetry client.
+    pub fn track(&self, client: &TelemetryClient) {
+        let mut properties = Properties::new();
+        properties.set("scene_kind", Value::from(self.scene_kind));
+        client.track("merida graph 3d scene picker used", properties);
+    }
+}
+
+/// `merida driven panel opened`: adoption of the file-driven tree panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MeridaDrivenPanelOpened {
+    /// Tree rows shown at open time (0 while the file has not loaded).
+    pub row_count: u64,
+}
+
+impl MeridaDrivenPanelOpened {
+    /// Record the opening on the shared lifecycle telemetry client.
+    pub fn track(&self, client: &TelemetryClient) {
+        let mut properties = Properties::new();
+        properties.set("row_count", Value::from(self.row_count));
+        client.track("merida driven panel opened", properties);
+    }
+}
+
 /// `update_homebrew_refusal`: an installer update rejected because Homebrew
 /// owns the executable. Only the fixed formula/cask layout kind is recorded.
 #[derive(Debug, Clone, Copy)]

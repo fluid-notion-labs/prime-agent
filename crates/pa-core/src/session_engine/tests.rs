@@ -974,7 +974,10 @@ async fn blocked_images_refuse_primary_and_batched_image_prompts_at_admission() 
         batched.to_string(),
         super::image_gate::IMAGES_BLOCKED_MESSAGE
     );
-    assert!(session.agent().state().await.messages.is_empty());
+    assert_eq!(
+        session.agent().state().await.messages,
+        [] as [pa_agent::types::AgentMessage; 0]
+    );
 }
 
 /// The comparison covers the whole request - system prompt, tools, and

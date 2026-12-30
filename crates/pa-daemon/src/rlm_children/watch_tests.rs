@@ -2074,6 +2074,44 @@ async fn a_child_whose_final_turn_failed_settles_as_an_error() {
     assert!(extra.is_err(), "no second notice may arrive");
 }
 
+/// A child that settled `error` and whose worker is then restarted from
+/// outside (it reads busy again) reports `running`, not the stale error.
+#[tokio::test]
+async fn a_child_restarted_after_an_error_settle_reports_running() {
+    let (follow_up_tx, mut follow_up_rx) = mpsc::unbounded_channel();
+    let child_subagents = Arc::new(FakeChildSubagents::default());
+    let (sessions, _kill_rx) = sessions_with_fake_child_subagents(
+        follow_up_tx,
+        0,
+        FakeKill::Success,
+        FakeChild::FinalTurnFails,
+        Arc::clone(&child_subagents),
+    )
+    .await;
+    let handle = spawn_child(&sessions).await;
+    sessions.notify_turn_done();
+    tokio::time::timeout(Duration::from_secs(10), follow_up_rx.recv())
+        .await
+        .expect("the failed child delivers its failure notice")
+        .expect("the follow_up channel stays open");
+    let entries = sessions.list_subagents().await.expect("child roster");
+    assert_eq!(entries[0].status, "error");
+
+    child_subagents.live_state.lock().unwrap().replace(json!({
+        "isStreaming": true,
+        "hasRunningSubagents": false,
+        "sessionActions": { "queuedCount": 0 },
+    }));
+    let results = sessions
+        .collect(vec![handle.rlm_child_id.clone()], 0, false)
+        .await
+        .expect("collect the restarted child");
+    assert_eq!(
+        (results[0].status, results[0].error.as_deref()),
+        ("running", None)
+    );
+}
+
 /// A child that replied before its final model call failed (the cleanup
 /// call after the reply, #3366) sends the parent no failure row on top of
 /// its answer; the roster still reports the error.
@@ -3110,7 +3148,7 @@ async fn a_replied_child_gets_no_terminal_notice() {
         sessions_with_fake_supervisor(follow_up_tx, 250, FakeKill::Success, FakeChild::Healthy)
             .await;
     let handle = spawn_child(&sessions).await;
-    assert!(!handle.rlm_child_id.is_empty());
+    assert_ne!(handle.rlm_child_id, "");
     sessions.mark_replied("child-live").await;
     sessions.notify_turn_done();
 

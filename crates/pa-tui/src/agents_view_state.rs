@@ -135,10 +135,11 @@ fn saved_aliases(saved: &Value) -> Vec<String> {
     aliases
 }
 
-/// The SESSION column's width cap (TS `Math.min(28, ...)` originally; widened for the agents
-/// view's machine rows, whose chip-prefixed names — `⚙` machine children — cut off at 28
-/// cells): the widest the name column ever renders.
-const SESSION_NAME_COLUMN_MAX_CELLS: usize = 40;
+/// The SESSION column's width cap (TS `Math.min(28, ...)` originally; widened to 40 for the
+/// agents view's machine rows, whose chip-prefixed names cut off at 28 cells, then doubled so
+/// long session names stop cutting off): the widest the name column ever renders. Narrow
+/// terminals still clamp to the available width.
+const SESSION_NAME_COLUMN_MAX_CELLS: usize = 80;
 
 /// The widest title the SESSION column renders: the column cap minus the two cells every agent
 /// row spends on its icon and gap.
@@ -855,7 +856,10 @@ mod tests {
         assert_eq!(filtered.len(), 1);
         let empty = vec![json!({ "id": "s3", "path": "/x/s3.jsonl", "messageCount": 0 })];
         let records = reconcile_unified_sessions(&[], &empty, None);
-        assert!(filter_empty_sessions(&records, &[]).is_empty());
+        assert_eq!(
+            filter_empty_sessions(&records, &[]),
+            [] as [crate::agents_view_state::UnifiedRecord; 0]
+        );
         assert_eq!(filter_empty_sessions(&records, &["s3"]).len(), 1);
     }
 
@@ -999,7 +1003,10 @@ mod tests {
             })
             .collect();
         assert_eq!(titles, vec!["root agent", "child agent"]);
-        assert!(filter_unified_sessions(&records, &parse_search_query("zebra")).is_empty());
+        assert_eq!(
+            filter_unified_sessions(&records, &parse_search_query("zebra")),
+            [] as [crate::agents_view_state::UnifiedRecord; 0]
+        );
         let parent_only = filter_unified_sessions(&records, &parse_search_query("root"));
         assert_eq!(parent_only.len(), 1);
         assert_eq!(
@@ -1179,7 +1186,8 @@ mod tests {
         // Only the visible HEAD of the first prompt is searchable: text past the column's clip
         // never matches (the TS corpus joined the whole prompt and transcript).
         let prompt = format!(
-            "fix the agents view search{}",
+            "fix the agents view search{}{}",
+            " filler".repeat(12),
             " and then also check the queue lane backoff ceiling because CI is red".repeat(3)
         );
         let roster = vec![roster_entry(

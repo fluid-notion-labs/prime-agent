@@ -93,8 +93,8 @@ impl DevforgePanel {
         self.connected = true;
         self.message = None;
         self.scenario = status.name.clone().into();
-        self.profiles = status.profiles.clone();
-        self.jobs = status.jobs.clone();
+        self.profiles.clone_from(&status.profiles);
+        self.jobs.clone_from(&status.jobs);
         self.services = status
             .services
             .iter()
@@ -147,6 +147,7 @@ fn tail_of(line: &str) -> SharedString {
 
 impl Render for DevforgePanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _timed = crate::timing::timed("devforge_render");
         div()
             .id("devforge-panel")
             .flex()
@@ -184,7 +185,7 @@ impl Render for DevforgePanel {
                     .gap_2()
                     .children(self.profiles.iter().map(|p| {
                         self.button(
-                            &format!("profile-{p}"),
+                            format!("profile-{p}"),
                             p,
                             DevforgeCmd::StartProfile(Some(p.clone())),
                             cx,
@@ -204,7 +205,7 @@ impl Render for DevforgePanel {
                         .gap_2()
                         .children(self.jobs.iter().map(|j| {
                             self.button(
-                                &format!("job-{}", j.name),
+                                format!("job-{}", j.name),
                                 if j.stale {
                                     format!("{} (stale)", j.name)
                                 } else {

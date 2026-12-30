@@ -19,7 +19,7 @@ const WARN: u32 = 0xb0_5a_5a;
 const MUTED: u32 = 0x6a_6a_75;
 const OK: u32 = 0x3f_bf_6f;
 
-/// Build the flat display order: roots first (no parent_id), then children
+/// Build the flat display order: roots first (no `parent_id`), then children
 /// sorted under their parent, depth-first.  Items whose parent is unknown
 /// are appended at the end.
 fn display_order(items: &[TaskItem]) -> Vec<usize> {
@@ -93,10 +93,10 @@ impl TasksPanel {
     pub fn update_tasks(&mut self, tasks: Vec<TaskItem>) {
         let order = display_order(&tasks);
         // Clamp selection to valid range.
-        if !order.is_empty() {
-            self.selected = self.selected.min(order.len() - 1);
-        } else {
+        if order.is_empty() {
             self.selected = 0;
+        } else {
+            self.selected = self.selected.min(order.len() - 1);
         }
         self.tasks = tasks;
     }
@@ -207,6 +207,7 @@ impl TasksPanel {
             return detail.child(
                 div()
                     .text_color(rgb(MUTED))
+                    .debug_selector(|| "tasks-text-size".to_owned())
                     .child("select a task to see details"),
             );
         };
@@ -276,6 +277,7 @@ impl Default for TasksPanel {
 
 impl Render for TasksPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _timed = crate::timing::timed("tasks_panel_render");
         let _ = window;
         div()
             .size_full()
@@ -284,6 +286,7 @@ impl Render for TasksPanel {
             .id("tasks-panel")
             .role(Role::Group)
             .aria_label("tasklist")
+            .text_size(crate::text_scale::TRANSCRIPT)
             .child(self.render_tree(cx))
             .child(div().w(px(1.0)).h_full().bg(rgb(0x26_26_2e)))
             .child(self.render_detail(cx))

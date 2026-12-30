@@ -2,7 +2,7 @@
 //! [`crate::keymap::BINDINGS`].
 
 use gpui::prelude::*;
-use gpui::{Context, Render, Role, Window, div, px, rgb};
+use gpui::{div, px, rgb, Context, Render, Role, Window};
 
 use crate::keymap::help_rows;
 
@@ -22,6 +22,7 @@ pub struct HelpView;
 
 impl Render for HelpView {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let _timed = crate::timing::timed("help_render");
         let mut list = div()
             .id("help-keys")
             .role(Role::List)
@@ -36,7 +37,12 @@ impl Render for HelpView {
                     .px(px(12.0))
                     .py(px(5.0))
                     .text_color(rgb(TEXT_DIM))
-                    .child(div().w(px(180.0)).child("pressed"))
+                    .child(
+                        div()
+                            .w(px(180.0))
+                            .debug_selector(|| "help-text-size".to_owned())
+                            .child("pressed"),
+                    )
                     .child(div().w(px(180.0)).child("app sees"))
                     .child(div().child("action")),
             );
@@ -68,6 +74,7 @@ impl Render for HelpView {
             .id("help-view")
             .role(Role::Group)
             .aria_label("help")
+            .text_size(crate::text_scale::TRANSCRIPT)
             .size_full()
             .flex()
             .flex_col()

@@ -8,10 +8,10 @@
 use crate::build_info::BuildInfo;
 use crate::current_model::CurrentModel;
 use crate::model_chooser::{ChooserState, ModelEntry};
-use crate::session_tree::{flatten_sessions, FlatRow, DEFAULT_EXPANDED, MOCK_SESSIONS};
+use crate::session_tree_model::{FlatRow, SessionListRequest, SessionRef, SessionTreeModel};
 use crate::synopsis_view::MOCK_TRANSCRIPT;
 use crate::task_item::TaskItem;
-use gpui::ScrollHandle;
+use gpui::{px, ListAlignment, ListOffset, ListState};
 
 /// Wire status of the daemon connection.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,9 +74,10 @@ impl AppMode {
 }
 
 /// One entry in the view-filter picker.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ViewFilter {
     // --- Conversation ---
+    #[default]
     All,
     Chat,
     UserOnly,
@@ -98,14 +99,9 @@ pub enum ViewFilter {
     UsageCost,
 }
 
-impl Default for ViewFilter {
-    fn default() -> Self {
-        Self::All
-    }
-}
-
 impl ViewFilter {
     /// Human-readable label shown in the picker.
+    #[must_use]
     pub fn label(self) -> &'static str {
         match self {
             Self::All => "All messages",
@@ -127,6 +123,7 @@ impl ViewFilter {
     }
 
     /// Group label for the picker's visual grouping.
+    #[must_use]
     pub fn group(self) -> &'static str {
         match self {
             Self::All => "",
@@ -141,6 +138,7 @@ impl ViewFilter {
     }
 
     /// Whether `row` should be shown under this filter.
+    #[must_use]
     pub fn matches(self, row: &TranscriptRow) -> bool {
         match self {
             Self::All | Self::Protocol => true,
@@ -150,7 +148,11 @@ impl ViewFilter {
             ),
             Self::UserOnly => matches!(row, TranscriptRow::User { .. }),
             Self::AssistantOnly => matches!(row, TranscriptRow::Assistant { .. }),
-            Self::Thinking => false, // thinking stripped in wiring; no rows today
+            Self::Thinking
+            | Self::Compaction
+            | Self::AgentMessages
+            | Self::SubagentProgress
+            | Self::UsageCost => false, // thinking stripped in wiring; no rows today
             Self::Tools => matches!(row, TranscriptRow::Tool { .. }),
             Self::Bash => {
                 matches!(row, TranscriptRow::Tool { name, .. } if name == "bash")
@@ -163,11 +165,7 @@ impl ViewFilter {
             }
             Self::ToolErrors => {
                 matches!(row, TranscriptRow::Tool { text, .. } if text.starts_with("error:"))
-            }
-            // Future entries: 0 rows today.
-            Self::Compaction | Self::AgentMessages | Self::SubagentProgress | Self::UsageCost => {
-                false
-            }
+            } // Future entries: 0 rows today.
         }
     }
 
@@ -210,11 +208,13 @@ impl EarlyQueue {
     }
 
     /// Whether a mode is waiting.
+    #[must_use]
     pub fn has_queued(&self) -> bool {
         self.queued.is_some()
     }
 
     /// Label for the loading hint.
+    #[must_use]
     pub fn hint(&self) -> Option<&'static str> {
         match self.queued {
             Some(AppMode::Tasklist) => Some("loading, tasklist queued"),
@@ -236,6 +236,12 @@ pub trait MessageSink {
     /// [`UiUpdate::Models`]. Sinks with no daemon behind them ignore it.
     fn request_models(&mut self) {}
 
+    /// Refresh the read-only session tree.
+    fn request_sessions(&mut self, _request: SessionListRequest) {}
+
+    /// Attach to a session and open it in the main Chat facet.
+    fn open_session(&mut self, _active_session_id: &str) {}
+
     /// Switch the session to `provider`/`model_id`; success arrives as
     /// [`UiUpdate::Model`], a refusal as [`UiUpdate::Error`]. Sinks with no
     /// daemon behind them ignore it.
@@ -254,6 +260,7 @@ impl MessageSink for NoopSink {
 #[derive(Debug)]
 pub struct AppState {
     status: ConnectionStatus,
+    session_generation: u64,
     socket_path: String,
     build: BuildInfo,
     transcript: Vec<TranscriptRow>,
@@ -271,14 +278,17 @@ pub struct AppState {
     chooser: ChooserState,
     /// Last send error from the wiring task; shown in the status bar.
     send_error: Option<String>,
+    builder_down: bool,
     /// Whether the agent is currently processing a turn (waiting for response).
     busy: bool,
-    /// Scroll position for the transcript — shared between [`TranscriptView`] and [`Composer`].
-    transcript_scroll: ScrollHandle,
-    /// Session tree facet: index into the flattened visible rows.
-    session_tree_selected: usize,
-    /// Session tree facet: ids of expanded nodes.
-    session_tree_expanded: Vec<String>,
+    /// Virtualized transcript list and scroll position, shared between [`TranscriptView`] and [`Composer`].
+    transcript_list: ListState,
+    /// Bumped on every transcript mutation so the view knows when to resync the list.
+    transcript_revision: u64,
+    /// Session tree facet: owned daemon rows and navigation state.
+    session_tree: SessionTreeModel,
+    /// Generation rejects late list replies.
+    session_list_generation: u64,
     /// Synopsis facet: number of transcript rows scrolled past (from top).
     synopsis_scroll: usize,
 }
@@ -289,6 +299,7 @@ impl AppState {
     pub fn new(socket_path: impl Into<String>) -> Self {
         Self {
             status: ConnectionStatus::Disconnected,
+            session_generation: 0,
             socket_path: socket_path.into(),
             build: BuildInfo::dev(),
             transcript: Vec::new(),
@@ -302,19 +313,27 @@ impl AppState {
             model: None,
             chooser: ChooserState::default(),
             send_error: None,
+            builder_down: false,
             busy: false,
-            transcript_scroll: ScrollHandle::default(),
-            session_tree_selected: 0,
-            session_tree_expanded: DEFAULT_EXPANDED.iter().map(|s| (*s).to_string()).collect(),
+            transcript_list: ListState::new(0, ListAlignment::Top, px(400.0)),
+            transcript_revision: 0,
+            session_tree: SessionTreeModel::mock(),
+            session_list_generation: 0,
             synopsis_scroll: 0,
         }
     }
 
-    /// Scroll handle for the transcript — clone and pass to [`gpui::Div::track_scroll`]
-    /// (TranscriptView) and to key handlers (Composer) that scroll by offset.
+    /// List state for the transcript — rendered by `TranscriptView` and scrolled by
+    /// key handlers in the Composer.
     #[must_use]
-    pub fn transcript_scroll(&self) -> &ScrollHandle {
-        &self.transcript_scroll
+    pub fn transcript_list(&self) -> &ListState {
+        &self.transcript_list
+    }
+
+    /// Counter that changes whenever the transcript rows change.
+    #[must_use]
+    pub fn transcript_revision(&self) -> u64 {
+        self.transcript_revision
     }
 
     // ── connection ────────────────────────────────────────────────────────
@@ -326,6 +345,27 @@ impl AppState {
 
     pub fn set_status(&mut self, status: ConnectionStatus) {
         self.status = status;
+    }
+
+    fn set_open_session(&mut self, session: String, generation: u64) {
+        let session_changed = match &self.status {
+            ConnectionStatus::Connected {
+                session: current_session,
+            } => current_session != &session || self.session_generation != generation,
+            ConnectionStatus::Disconnected | ConnectionStatus::Connecting => true,
+        };
+        self.session_generation = generation;
+        self.set_status(ConnectionStatus::Connected { session });
+        self.mode = AppMode::Chat;
+        if session_changed {
+            self.transcript.clear();
+            self.tasks.clear();
+            self.model = None;
+            self.busy = false;
+            self.send_error = None;
+            self.transcript_revision += 1;
+            self.transcript_list.scroll_to(ListOffset::default());
+        }
     }
 
     /// Build identity shown in the status bar.
@@ -360,10 +400,13 @@ impl AppState {
 
     pub fn push_row(&mut self, row: TranscriptRow) {
         self.transcript.push(row);
+        self.transcript_revision += 1;
     }
 
     pub fn replace_rows(&mut self, rows: Vec<TranscriptRow>) {
+        crate::frame_stats::rows_pushed(rows.len());
         self.transcript = rows;
+        self.transcript_revision += 1;
     }
 
     // ── mode ──────────────────────────────────────────────────────────────
@@ -444,7 +487,7 @@ impl AppState {
     }
 
     /// Toggle the synopsis facet (ctrl-shift-Y). Opens from Chat or
-    /// SessionTree; closes (back to Chat) when already open. Does not
+    /// `SessionTree`; closes (back to Chat) when already open. Does not
     /// interrupt overlays or the tasklist. Before the UI is ready the press
     /// is queued. Returns `true` when the key was handled.
     pub fn toggle_synopsis(&mut self) -> bool {
@@ -511,7 +554,7 @@ impl AppState {
         true
     }
 
-    /// Return to Chat mode from any overlay (Tasklist or ViewPicker).
+    /// Return to Chat mode from any overlay (Tasklist or `ViewPicker`).
     pub fn exit_mode(&mut self) -> bool {
         if self.mode == AppMode::Chat {
             return false;
@@ -539,7 +582,7 @@ impl AppState {
         self.view_filter
     }
 
-    /// Set the active view filter directly (called by picker_commit).
+    /// Set the active view filter directly (called by `picker_commit`).
     pub fn set_view_filter(&mut self, filter: ViewFilter) {
         self.view_filter = filter;
     }
@@ -590,6 +633,7 @@ impl AppState {
 
     /// Filtered variant list matching the current query (case-insensitive
     /// substring on label or group).
+    #[must_use]
     pub fn picker_filtered(&self) -> Vec<ViewFilter> {
         let q = self.picker_query.to_lowercase();
         ViewFilter::ALL
@@ -670,58 +714,61 @@ impl AppState {
 
     // ── session tree facet ────────────────────────────────────────────────
 
-    /// The flattened visible session-tree rows (mock data, S0).
+    /// The flattened visible session-tree rows.
     #[must_use]
-    pub fn session_tree_rows(&self) -> Vec<FlatRow> {
-        flatten_sessions(MOCK_SESSIONS, &self.session_tree_expanded)
+    pub fn session_tree_rows(&self) -> Vec<FlatRow<'_>> {
+        self.session_tree.rows()
     }
 
     /// The currently selected session-tree row index.
     #[must_use]
     pub fn session_tree_selected(&self) -> usize {
-        self.session_tree_selected
+        self.session_tree.selected()
     }
 
     /// The node id at the current selection, if any.
     #[must_use]
-    pub fn session_tree_selected_id(&self) -> Option<&'static str> {
-        self.session_tree_rows()
-            .get(self.session_tree_selected)
-            .map(|row| row.node.id)
+    pub fn session_tree_selected_id(&self) -> Option<&str> {
+        self.session_tree.selected_id()
+    }
+
+    /// The session that owns the selected row.
+    #[must_use]
+    pub fn session_tree_selected_session(&self) -> Option<&SessionRef> {
+        self.session_tree.selected_session()
+    }
+
+    /// Start a tree refresh.
+    pub fn session_tree_refresh_request(&mut self) -> SessionListRequest {
+        self.session_list_generation += 1;
+        SessionListRequest {
+            generation: self.session_list_generation,
+        }
     }
 
     /// Move the session-tree selection down (clamped).
     pub fn session_tree_move_down(&mut self) {
-        let len = self.session_tree_rows().len();
-        if len > 0 {
-            self.session_tree_selected = (self.session_tree_selected + 1).min(len - 1);
-        }
+        self.session_tree.move_down();
     }
 
     /// Move the session-tree selection up (clamped).
     pub fn session_tree_move_up(&mut self) {
-        self.session_tree_selected = self.session_tree_selected.saturating_sub(1);
+        self.session_tree.move_up();
+    }
+
+    /// Select a session-tree row by index (clamped), as a mouse click does.
+    pub fn session_tree_select(&mut self, index: usize) {
+        self.session_tree.select(index);
     }
 
     /// Expand the selected node if it has children and is collapsed.
     pub fn session_tree_expand(&mut self) {
-        let Some(id) = self.session_tree_selected_id() else {
-            return;
-        };
-        let has_children = node_has_children(MOCK_SESSIONS, id);
-        if has_children && !self.session_tree_expanded.iter().any(|e| e == id) {
-            self.session_tree_expanded.push(id.to_string());
-        }
+        self.session_tree.expand();
     }
 
     /// Collapse the selected node if it is expanded.
     pub fn session_tree_collapse(&mut self) {
-        let Some(id) = self.session_tree_selected_id() else {
-            return;
-        };
-        if let Some(pos) = self.session_tree_expanded.iter().position(|e| e == id) {
-            self.session_tree_expanded.remove(pos);
-        }
+        self.session_tree.collapse();
     }
 
     // ── synopsis facet ────────────────────────────────────────────────────
@@ -753,8 +800,40 @@ impl AppState {
 
     pub fn apply_update(&mut self, update: UiUpdate, notify: &mut dyn FnMut()) {
         match update {
+            UiUpdate::Scoped {
+                session,
+                generation,
+                update,
+            } => {
+                let is_current = matches!(
+                    &self.status,
+                    ConnectionStatus::Connected {
+                        session: current_session,
+                    } if current_session == &session
+                ) && self.session_generation == generation;
+                if is_current {
+                    self.apply_update(*update, notify);
+                }
+            }
             UiUpdate::Status(status) => {
-                self.set_status(status);
+                match status {
+                    ConnectionStatus::Connected { session } => {
+                        self.set_open_session(session, 0);
+                    }
+                    ConnectionStatus::Disconnected => {
+                        self.set_status(ConnectionStatus::Disconnected);
+                    }
+                    ConnectionStatus::Connecting => {
+                        self.set_status(ConnectionStatus::Connecting);
+                    }
+                }
+                notify();
+            }
+            UiUpdate::SessionOpened {
+                session,
+                generation,
+            } => {
+                self.set_open_session(session, generation);
                 notify();
             }
             UiUpdate::Rows(rows) => {
@@ -764,6 +843,26 @@ impl AppState {
             UiUpdate::Tasks(tasks) => {
                 self.replace_tasks(tasks);
                 notify();
+            }
+            UiUpdate::Sessions { request, tree } => {
+                if request.generation == self.session_list_generation {
+                    let previous_session = self
+                        .session_tree
+                        .selected_session()
+                        .map(|session| session.active_session_id.clone());
+                    self.session_tree = tree;
+                    self.session_tree
+                        .restore_selection(previous_session.as_deref());
+                    crate::facet_trace::mark("tree_applied");
+                    notify();
+                }
+            }
+            UiUpdate::SessionTreeError { request, error } => {
+                if request.generation == self.session_list_generation {
+                    self.session_tree = SessionTreeModel::default();
+                    self.send_error = Some(error);
+                    notify();
+                }
             }
             UiUpdate::Ready => {
                 let changed = self.set_ready();
@@ -790,6 +889,17 @@ impl AppState {
                 }
             }
         }
+    }
+
+    /// Record whether the build server is flagged down (see `scripts/merida/mbpro-alert`).
+    pub fn set_builder_down(&mut self, down: bool) {
+        self.builder_down = down;
+    }
+
+    /// Whether the build server is flagged down.
+    #[must_use]
+    pub fn builder_down(&self) -> bool {
+        self.builder_down
     }
 
     /// Clear the last send error (dismiss action).
@@ -820,10 +930,31 @@ impl AppState {
 /// One update from the wiring task into app state.
 #[derive(Debug, Clone)]
 pub enum UiUpdate {
+    /// A session-scoped update, accepted only for the current open generation.
+    Scoped {
+        session: String,
+        generation: u64,
+        update: Box<UiUpdate>,
+    },
     Status(ConnectionStatus),
+    /// A different session attached, or the current session was chosen again.
+    SessionOpened {
+        session: String,
+        generation: u64,
+    },
     Rows(Vec<TranscriptRow>),
     /// Fresh task snapshot from `get_rlm_children`.
     Tasks(Vec<TaskItem>),
+    /// Fresh read-only session tree from `list(all = true)`.
+    Sessions {
+        request: SessionListRequest,
+        tree: SessionTreeModel,
+    },
+    /// The read-only session list failed; clear stale rows and show the error.
+    SessionTreeError {
+        request: SessionListRequest,
+        error: String,
+    },
     /// The wiring has attached to a session; initial data is loaded.
     Ready,
     /// A send attempt failed; show without disconnecting.
@@ -836,22 +967,40 @@ pub enum UiUpdate {
     Models(Vec<ModelEntry>),
 }
 
-/// Whether the node with `id` (searched depth-first in `nodes`) has children.
-fn node_has_children(nodes: &'static [crate::session_tree::SessionNode], id: &str) -> bool {
-    for node in nodes {
-        if node.id == id {
-            return !node.children.is_empty();
-        }
-        if node_has_children(node.children, id) {
-            return true;
+impl UiUpdate {
+    /// Variant name for logs; a scoped update reports the update it wraps.
+    #[must_use]
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Scoped { update, .. } => update.kind(),
+            Self::Status(_) => "status",
+            Self::SessionOpened { .. } => "session_opened",
+            Self::Rows(_) => "rows",
+            Self::Tasks(_) => "tasks",
+            Self::Sessions { .. } => "sessions",
+            Self::SessionTreeError { .. } => "session_tree_error",
+            Self::Ready => "ready",
+            Self::Error(_) => "error",
+            Self::Busy(_) => "busy",
+            Self::Model(_) => "model",
+            Self::Models(_) => "models",
         }
     }
-    false
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn scoped_rows(session: &str, generation: u64, text: &str) -> UiUpdate {
+        UiUpdate::Scoped {
+            session: session.to_owned(),
+            generation,
+            update: Box::new(UiUpdate::Rows(vec![TranscriptRow::User {
+                text: text.to_owned(),
+            }])),
+        }
+    }
 
     #[test]
     fn status_transitions() {
@@ -865,9 +1014,55 @@ mod tests {
         assert_eq!(
             state.status(),
             &ConnectionStatus::Connected {
-                session: "sess-1".to_owned()
+                session: "sess-1".to_owned(),
             }
         );
+    }
+
+    #[test]
+    fn scoped_rows_follow_the_current_session_and_generation() {
+        let mut state = AppState::new("sock");
+        state.apply_update(
+            UiUpdate::Status(ConnectionStatus::Connected {
+                session: "a".to_owned(),
+            }),
+            &mut || {},
+        );
+        state.apply_update(UiUpdate::Ready, &mut || {});
+        state.toggle_session_tree();
+        state.apply_update(scoped_rows("a", 0, "old a"), &mut || {});
+        state.set_busy(true);
+
+        state.apply_update(
+            UiUpdate::SessionOpened {
+                session: "b".to_owned(),
+                generation: 1,
+            },
+            &mut || {},
+        );
+
+        assert_eq!(state.mode(), AppMode::Chat);
+        assert_eq!(state.transcript(), []);
+        assert!(!state.is_busy());
+        state.apply_update(scoped_rows("a", 0, "stale a"), &mut || {});
+        assert_eq!(state.transcript(), []);
+        state.apply_update(scoped_rows("b", 1, "current b"), &mut || {});
+        assert_eq!(
+            state.transcript(),
+            vec![TranscriptRow::User {
+                text: "current b".to_owned(),
+            }]
+        );
+
+        state.apply_update(
+            UiUpdate::SessionOpened {
+                session: "a".to_owned(),
+                generation: 2,
+            },
+            &mut || {},
+        );
+        state.apply_update(scoped_rows("a", 0, "ancient a"), &mut || {});
+        assert_eq!(state.transcript(), []);
     }
 
     #[test]
@@ -986,6 +1181,23 @@ mod tests {
                                  // Actually toggles queue each time since it's always enqueue(Tasklist).
                                  // Verify the queue holds exactly Tasklist.
         assert_eq!(state.early_queue.queued, Some(AppMode::Tasklist));
+    }
+
+    #[test]
+    fn session_tree_error_clears_rows_and_shows_the_error() {
+        let mut state = AppState::new("s");
+        let request = state.session_tree_refresh_request();
+
+        state.apply_update(
+            UiUpdate::SessionTreeError {
+                request,
+                error: "daemon offline".to_owned(),
+            },
+            &mut || {},
+        );
+
+        assert!(state.session_tree_rows().is_empty());
+        assert_eq!(state.send_error(), Some("daemon offline"));
     }
 
     #[test]

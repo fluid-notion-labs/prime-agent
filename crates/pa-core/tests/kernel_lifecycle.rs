@@ -73,6 +73,13 @@ fn test_options(snapshot_dir: Option<&std::path::Path>) -> Option<KernelManagerO
             max_variable_bytes: None,
             debounce_ms: None,
         }),
+        snapshot_mac_key: snapshot_dir.map(|dir| {
+            dir.with_file_name(format!(
+                "{}.snapshot-mac.key",
+                dir.file_name().unwrap_or_default().to_string_lossy()
+            ))
+        }),
+
         // The TS provisioner always runs the RLM bootstrap after start; tests match that contract.
         bootstrap_code: Some(build_rlm_bootstrap_code(&[], false)),
         stderr_log_path: None,
@@ -155,7 +162,7 @@ async fn kernel_state_persists_across_cells_and_turns() {
     assert_eq!(error.status, ExecuteStatus::Error);
     let kernel_error = error.error.expect("error cell carries the kernel error");
     assert_eq!(kernel_error.ename, "ZeroDivisionError");
-    assert!(!kernel_error.traceback.is_empty());
+    assert_ne!(kernel_error.traceback, [] as [std::string::String; 0]);
     let after = execute(&manager, "x").await;
     assert_eq!(after.result.as_deref(), Some("21"));
 
@@ -274,8 +281,7 @@ async fn host_requests_round_trip_to_registered_handlers() {
     let message = error
         .error
         .as_ref()
-        .map(|kernel_error| kernel_error.evalue.as_str())
-        .unwrap_or_default();
+        .map_or_default(|kernel_error| kernel_error.evalue.as_str());
     assert!(
         message.contains("not available in this session"),
         "expected the TS unavailable-handler error, got stderr {:?} error {:?}",

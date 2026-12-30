@@ -517,6 +517,11 @@ impl SupervisorChildSessionsInner {
             state
         };
         let busy = matches!(&state, Ok(state) if child_busy_flags(state));
+        if busy {
+            // A run that settled `error` (a provider failure) and was then
+            // restarted from outside is running again.
+            record.lock().await.run.apply(RunEvent::Resume);
+        }
         if busy || state.is_err() {
             return busy;
         }

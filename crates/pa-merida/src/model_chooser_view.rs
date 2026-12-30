@@ -40,6 +40,7 @@ fn window_start(selected: usize, max: usize) -> usize {
 
 impl Render for ModelChooserView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _timed = crate::timing::timed("model_chooser_render");
         let state = self.state.read(cx);
         let chooser = state.chooser();
         let current = state.model().cloned();
@@ -142,6 +143,8 @@ impl Render for ModelChooserView {
 
         let note = if !chooser.is_loaded() {
             Some("loading models…")
+        } else if !chooser.has_models() {
+            Some("No models available: no provider is logged in")
         } else if rows.is_empty() {
             Some("No matching models")
         } else {
@@ -159,9 +162,10 @@ impl Render for ModelChooserView {
                 .child(note)
         });
 
-        let current_text = current
-            .as_ref()
-            .map_or_else(|| "no model reported yet".to_owned(), |model| model.label());
+        let current_text = current.as_ref().map_or_else(
+            || "no model reported yet".to_owned(),
+            super::current_model::CurrentModel::label,
+        );
         let query_text = if query.is_empty() {
             "type to search all models…".to_owned()
         } else {

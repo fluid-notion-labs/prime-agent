@@ -1,0 +1,1 @@
+- Rendered the F1 help, synopsis, session tree, and tasks panel at the transcript text size instead of gpui's larger default, so full-screen views read at the same scale as the chat.

@@ -67,9 +67,11 @@ pub fn load_project_context_files(cwd: &Path, agent_dir: &Path) -> Vec<ContextFi
 }
 
 // Session resource resolution (package-manager `resolve()`) feeds the loader below.
+mod memory_prompts;
 pub(crate) mod resolution;
 mod skill_status;
 
+pub use memory_prompts::{MemoryPromptSources, MemorySlot};
 pub use skill_status::{SkillState, SkillStatus};
 
 use anyhow::Result;
@@ -87,6 +89,8 @@ pub struct LoadedResources {
     pub agents_files: Vec<ContextFile>,
     pub system_prompt: Option<String>,
     pub append_system_prompt: Vec<String>,
+    /// Which slots came from `system/*` / `user/*` memories.
+    pub memory_prompt: MemoryPromptSources,
 }
 
 /// Resource loading options (the TS `DefaultResourceLoaderOptions` surface, minus the theme
@@ -265,7 +269,9 @@ pub fn load_resources(mut options: ResourceLoaderOptions) -> Result<LoadedResour
         discover_system_prompt_file(&options.cwd, &options.agent_dir)
             .map(|p| p.to_string_lossy().to_string())
     });
-    resources.system_prompt = system_source.and_then(|source| resolve_prompt_input(&source));
+    resources.system_prompt = system_source
+        .as_ref()
+        .and_then(|source| resolve_prompt_input(source));
 
     // Append system prompt: explicit sources or discovered file.
     let append_sources: Vec<String> = if options.append_system_prompt.is_empty() {
@@ -280,6 +286,41 @@ pub fn load_resources(mut options: ResourceLoaderOptions) -> Result<LoadedResour
         .iter()
         .filter_map(|source| resolve_prompt_input(source))
         .collect();
+
+    // A slot with no file or explicit source falls back to memories.
+    if system_source.is_none() || append_sources.is_empty() {
+        let state = crate::refinement::load_harness_state(
+            &crate::refinement::get_global_harness_state_dir(&options.agent_dir),
+            crate::refinement::HarnessScope::Global,
+        );
+        let rendered = memory_prompts::render_memory_prompts(&state);
+        if system_source.is_none() {
+            if let Some(text) = rendered.system {
+                resources.memory_prompt.system = Some(MemorySlot {
+                    entries: rendered.system_entries,
+                    bytes: text.len(),
+                });
+                resources.system_prompt = Some(text);
+            }
+            if let Some(message) = rendered.system_warning {
+                resources
+                    .skill_diagnostics
+                    .push(ResourceDiagnostic::Warning {
+                        message,
+                        path: None,
+                    });
+            }
+        }
+        if append_sources.is_empty() {
+            if let Some(text) = rendered.append {
+                resources.memory_prompt.append = Some(MemorySlot {
+                    entries: rendered.append_entries,
+                    bytes: text.len(),
+                });
+                resources.append_system_prompt = vec![text];
+            }
+        }
+    }
 
     Ok(resources)
 }
@@ -473,7 +514,108 @@ mod tests {
         assert_eq!(resources.agents_files.len(), 1);
         assert_eq!(resources.agents_files[0].content, "Project rules");
         assert_eq!(resources.system_prompt.as_deref(), Some("custom system"));
-        assert!(resources.append_system_prompt.is_empty());
+        assert_eq!(
+            resources.append_system_prompt,
+            [] as [std::string::String; 0]
+        );
+    }
+
+    fn write_memories(agent_dir: &Path, entries: &[(&str, &str, serde_json::Value)]) {
+        let memories: serde_json::Map<String, serde_json::Value> = entries
+            .iter()
+            .map(|(id, content, metadata)| {
+                (
+                    (*id).to_string(),
+                    serde_json::json!({
+                        "id": id, "kind": "memory", "title": id, "content": content,
+                        "path": "general", "reference": {}, "arguments": {},
+                        "metadata": metadata, "source": "agent",
+                        "created_at": "", "updated_at": "", "version": 1
+                    }),
+                )
+            })
+            .collect();
+        let dir = crate::refinement::get_global_harness_state_dir(agent_dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            crate::refinement::get_harness_state_path(&dir),
+            serde_json::json!({"schema": 1, "entries": {"memory": memories}, "refinements": []})
+                .to_string(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn memories_fill_each_prompt_slot_only_when_its_file_is_absent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let _home = IsolatedHome::enter(&tmp.path().join("home"));
+        let agent_dir = tmp.path().join("agent");
+        let cwd = tmp.path().join("proj");
+        fs::create_dir_all(&cwd).unwrap();
+        write_memories(
+            &agent_dir,
+            &[
+                ("system/rlm", "seed", serde_json::json!({"seeded": true})),
+                ("system/rlm/api-core", "api", serde_json::json!({})),
+                ("user/prefs", "prefs", serde_json::json!({})),
+            ],
+        );
+        let load = || {
+            load_resources(ResourceLoaderOptions {
+                cwd: cwd.clone(),
+                agent_dir: agent_dir.clone(),
+                ..Default::default()
+            })
+            .unwrap()
+        };
+
+        let from_memories = load();
+        assert_eq!(
+            (
+                from_memories.system_prompt.as_deref(),
+                from_memories.append_system_prompt.as_slice(),
+                from_memories.memory_prompt,
+            ),
+            (
+                Some("seed\n\napi"),
+                ["prefs".to_string()].as_slice(),
+                MemoryPromptSources {
+                    system: Some(MemorySlot {
+                        entries: 2,
+                        bytes: 9
+                    }),
+                    append: Some(MemorySlot {
+                        entries: 1,
+                        bytes: 5
+                    }),
+                },
+            )
+        );
+
+        fs::create_dir_all(cwd.join(".prime").join("agent")).unwrap();
+        fs::write(
+            cwd.join(".prime").join("agent").join("SYSTEM.md"),
+            "file system",
+        )
+        .unwrap();
+        fs::write(
+            cwd.join(".prime").join("agent").join("APPEND_SYSTEM.md"),
+            "file append",
+        )
+        .unwrap();
+        let from_files = load();
+        assert_eq!(
+            (
+                from_files.system_prompt.as_deref(),
+                from_files.append_system_prompt.as_slice(),
+                from_files.memory_prompt,
+            ),
+            (
+                Some("file system"),
+                ["file append".to_string()].as_slice(),
+                MemoryPromptSources::default(),
+            )
+        );
     }
 
     #[test]

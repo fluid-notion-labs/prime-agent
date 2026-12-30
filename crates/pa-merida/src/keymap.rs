@@ -79,6 +79,8 @@ pub enum Action {
     NextFacet,
     /// Open or close the help view (F1).
     ToggleHelp,
+    /// Step the 3D graph demo's yaw by one cached orbit position.
+    StepGraph3dYaw,
 }
 
 impl Action {
@@ -100,6 +102,7 @@ impl Action {
             Action::PrevFacet => "previous facet",
             Action::NextFacet => "next facet",
             Action::ToggleHelp => "this help",
+            Action::StepGraph3dYaw => "step 3d graph yaw",
         }
     }
 }
@@ -279,6 +282,17 @@ pub const BINDINGS: &[Binding] = &[
         shift: false,
         key: ",",
         action: Action::ToggleSettings,
+        tier: KeyTier::Other,
+    },
+    // Provisional 3D yaw. Pressed: Ctrl+Alt+R. App sees: Alt+Ctrl+R;
+    // the OS swaps both modifiers, so the chord itself is unchanged.
+    #[cfg(feature = "bevy-3d")]
+    Binding {
+        ctrl: true,
+        alt: true,
+        shift: false,
+        key: "r",
+        action: Action::StepGraph3dYaw,
         tier: KeyTier::Other,
     },
 ];

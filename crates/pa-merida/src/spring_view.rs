@@ -44,24 +44,33 @@ impl SpringView {
             cx.notify();
         })
         .detach();
-        let mut view = Self { tree, graph, layout, selected: None };
+        let mut view = Self {
+            tree,
+            graph,
+            layout,
+            selected: None,
+        };
         view.follow_selection(cx);
         view
     }
 
+    #[must_use]
     pub fn tree(&self) -> &Entity<TreeView> {
         &self.tree
     }
 
+    #[must_use]
     pub fn graph(&self) -> &Graph {
         &self.graph
     }
 
+    #[must_use]
     pub fn layout(&self) -> &Layout {
         &self.layout
     }
 
     /// Graph node of the tree selection; `None` when it is not drawn.
+    #[must_use]
     pub fn selected(&self) -> Option<usize> {
         self.selected
     }
@@ -78,7 +87,9 @@ impl SpringView {
 
 impl Render for SpringView {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        let selected_label = self.selected.map_or("none", |i| self.graph.nodes[i].label.as_str());
+        let selected_label = self
+            .selected
+            .map_or("none", |i| self.graph.nodes[i].label.as_str());
         let aria: SharedString = format!(
             "spring graph: {} nodes, {} edges, selected {selected_label}",
             self.graph.nodes.len(),
@@ -86,15 +97,23 @@ impl Render for SpringView {
         )
         .into();
         let positions = self.layout.positions().to_vec();
-        let edges: Vec<(usize, usize, EdgeKind)> =
-            self.graph.edges.iter().map(|e| (e.from, e.to, e.kind)).collect();
+        let edges: Vec<(usize, usize, EdgeKind)> = self
+            .graph
+            .edges
+            .iter()
+            .map(|e| (e.from, e.to, e.kind))
+            .collect();
         let cluster = self.graph.cluster();
         let selected = self.selected;
         let plot = canvas(
             |_, _, _| (),
             move |bounds, (), window, _| {
-                let extent = positions.iter().map(|p| p[0].hypot(p[1])).fold(1.0, f64::max);
-                let half = f32::from(bounds.size.width.min(bounds.size.height)) as f64 / 2.0 - 14.0;
+                let extent = positions
+                    .iter()
+                    .map(|p| p[0].hypot(p[1]))
+                    .fold(1.0, f64::max);
+                let half =
+                    f64::from(f32::from(bounds.size.width.min(bounds.size.height))) / 2.0 - 14.0;
                 let scale = (half / extent).clamp(0.05, 1.5);
                 let centre = bounds.center();
                 let at = |i: usize| {
@@ -103,7 +122,9 @@ impl Render for SpringView {
                         centre.y + px((positions[i][1] * scale) as f32),
                     )
                 };
-                for (kind, color, width) in [(EdgeKind::Child, EDGE, 1.0), (EdgeKind::Link, LINK, 1.5)] {
+                for (kind, color, width) in
+                    [(EdgeKind::Child, EDGE, 1.0), (EdgeKind::Link, LINK, 1.5)]
+                {
                     let mut path = PathBuilder::stroke(px(width));
                     for &(from, to, _) in edges.iter().filter(|e| e.2 == kind) {
                         path.move_to(at(from));
@@ -123,7 +144,8 @@ impl Render for SpringView {
                         NODE
                     };
                     let c = at(i);
-                    let rect = Bounds::new(c - point(radius, radius), size(radius * 2.0, radius * 2.0));
+                    let rect =
+                        Bounds::new(c - point(radius, radius), size(radius * 2.0, radius * 2.0));
                     window.paint_quad(fill(rect, Hsla::from(rgb(color))).corner_radii(radius));
                 }
             },

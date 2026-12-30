@@ -12,8 +12,7 @@ pub const IPYTHON_STATE_RESTORED_CUSTOM_TYPE: &str = "ipython_state_restored";
 fn now_millis() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as u64)
-        .unwrap_or_default()
+        .map_or_default(|duration| duration.as_millis() as u64)
 }
 
 fn pluralized_count(count: usize, singular: &str, plural: &str) -> String {
@@ -45,6 +44,9 @@ pub fn notice_content(result: &RestoreResult) -> String {
             "Your previous Python kernel state could not be revived; the kernel is starting fresh."
                 .to_string(),
         );
+        if let Some(error) = &result.load_error {
+            lines.push(format!("Reason: {error}."));
+        }
     } else {
         lines.push(format!(
             "Your Python kernel state was revived from your previous session. These names are available again: {}.",
@@ -118,6 +120,7 @@ mod tests {
                     reason: reason.to_string(),
                 })
                 .collect(),
+            load_error: None,
             path: std::path::PathBuf::from("/tmp/art/kernel-state.dill"),
         }
     }

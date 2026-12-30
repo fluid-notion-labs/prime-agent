@@ -24,7 +24,7 @@ fn renders_a_non_blank_frame() {
     );
     let window = cx
         .open_window(size(px(480.0), px(360.0)), |_, cx| {
-            cx.new(|_| MdView::new("shot", SAMPLE))
+            cx.new(|cx| MdView::new("shot", SAMPLE, cx))
         })
         .expect("open window");
     cx.run_until_parked();

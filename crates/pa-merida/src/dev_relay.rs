@@ -1,6 +1,6 @@
-//! Debug-only bridge from pa-merida to dev-relay.
+//! Debug-or-`dev-relay`-feature bridge from pa-merida to dev-relay.
 //!
-//! Active only in debug builds when `PA_RELAY_URL` (for example
+//! Active only in debug builds or with the `dev-relay` feature, when `PA_RELAY_URL` (for example
 //! `http://127.0.0.1:8642`) is set. Posts the window's accessibility tree to
 //! `/data/a11y` and long-polls `/control` for semantic a11y actions.
 

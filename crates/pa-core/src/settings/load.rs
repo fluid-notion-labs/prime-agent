@@ -26,6 +26,7 @@ const KNOWN_FIELDS: &[&str] = &[
     "theme",
     "compaction",
     "autoRefine",
+    "completion",
     "harnessRefinements",
     "agentTraces",
     "factory",

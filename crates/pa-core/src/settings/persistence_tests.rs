@@ -390,6 +390,39 @@ fn invalid_loaded_percentage_keeps_other_compaction_settings() {
 }
 
 #[test]
+fn invalid_model_thresholds_behave_as_unset_without_losing_siblings() {
+    for invalid in [
+        json!(null),
+        json!("80"),
+        json!(false),
+        json!([]),
+        json!({"anthropic/claude-test": "80"}),
+        json!({"anthropic/claude-test": 0}),
+        json!({"anthropic/claude-test": 101}),
+    ] {
+        let settings = super::load::from_value_lenient(&json!({"compaction":{
+            "enabled":false,"reserveTokens":1234,"modelThresholdPercent":invalid
+        }}));
+        let manager = SettingsManager::in_memory(&settings);
+        assert_eq!(
+            manager.get_compaction_threshold_percent_for_model("anthropic", "claude-test"),
+            95.0,
+            "invalid {invalid}"
+        );
+        assert!(!manager.get_compaction_enabled());
+        assert_eq!(
+            manager
+                .settings()
+                .compaction
+                .as_ref()
+                .unwrap()
+                .reserve_tokens,
+            Some(1234)
+        );
+    }
+}
+
+#[test]
 fn project_percentage_overrides_global_and_stale_writes_preserve_external_settings() {
     let (storage, mut first) = fixture(r#"{"compaction":{"thresholdPercent":80.0}}"#);
     let mut second = SettingsManager::from_storage(storage.clone());
@@ -409,4 +442,13 @@ fn project_percentage_overrides_global_and_stale_writes_preserve_external_settin
     first.set_compaction_threshold_percent(90.0).unwrap();
     first.reload().unwrap();
     assert_eq!(first.get_compaction_threshold_percent(), 60.5);
+}
+
+#[test]
+fn completion_cli_hot_defaults_on_and_follows_the_setting() {
+    let read = |content: &str| fixture(content).1.get_completion_cli_hot();
+    assert_eq!(
+        [read("{}"), read(r#"{"completion":{"cliHot":false}}"#)],
+        [true, false]
+    );
 }

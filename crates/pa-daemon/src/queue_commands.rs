@@ -714,4 +714,130 @@ mod tests {
             );
         }
     }
+
+    /// Wait for the next session event matching `pred` (observable readiness,
+    /// bounded; no fixed sleep).
+    async fn wait_for_session_event(
+        rx: &mut tokio::sync::broadcast::Receiver<std::sync::Arc<crate::worker::OutboundFrame>>,
+        pred: impl Fn(&Value) -> bool,
+    ) -> Value {
+        loop {
+            let frame = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+                .await
+                .expect("a session event within five seconds")
+                .expect("the event channel stays open");
+            if frame.outbound_type == "session_event" {
+                if let Ok(value) = serde_json::from_slice::<Value>(&frame.payload) {
+                    let event = value["event"].clone();
+                    if pred(&event) {
+                        return event;
+                    }
+                }
+            }
+        }
+    }
+
+    /// The settled user rows' texts, in wire order (`message_end` frames).
+    fn user_message_texts(events: &[Value]) -> Vec<String> {
+        events
+            .iter()
+            .filter_map(|event| {
+                if event["type"].as_str() != Some("message_end") {
+                    return None;
+                }
+                let message = event.get("message")?;
+                if message["role"].as_str() != Some("user") {
+                    return None;
+                }
+                let content = message.get("content")?;
+                content.as_str().map(str::to_string).or_else(|| {
+                    content
+                        .as_array()
+                        .and_then(|parts| parts.first())
+                        .and_then(|part| part.get("text"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                })
+            })
+            .collect()
+    }
+
+    /// A parked message edited while input is paused delivers the EDITED text:
+    /// the pause holds the item at the turn boundary, the replace lands, and
+    /// only the release lets the (now edited) item run. The old text never runs.
+    #[tokio::test]
+    async fn a_paused_queue_edit_delivers_the_new_text_after_release() {
+        let worker = created_worker().await;
+        let mut events = worker.events.subscribe();
+        let (done_tx, mut done_rx) = tokio::sync::oneshot::channel();
+        {
+            let mut core = worker.core.lock().unwrap();
+            core.follow_up.push_back(crate::worker::QueuedItem {
+                priority: crate::worker::QueuePriority::Human,
+                preview: None,
+                message: "old".to_string(),
+                custom_message: None,
+                agent_message: None,
+                queue_key: None,
+                admission_id: None,
+                images: Vec::new(),
+                done: Some(done_tx),
+                queue_visible: true,
+                policy: crate::worker::TurnPolicy::Queued,
+                forced_batch: false,
+            });
+        }
+        // The edit window: hold queued input, then wake the runner at the turn
+        // boundary. The pause must park the item, not deliver it.
+        let pause = worker
+            .dispatch(
+                "acquire_session_input_pause",
+                &json!({ "activeSessionId": "queue-session", "leaseKey": "tui-queue-edit", "clientId": "tui" }),
+            )
+            .await;
+        assert!(pause.success, "pause failed: {pause:?}");
+        let pause_id = pause.data.unwrap()["pauseId"].as_str().unwrap().to_string();
+        worker.work_notify.notify_one();
+        // Observable park: the runner re-emits its action update when it holds input.
+        let _ = wait_for_session_event(&mut events, |event| {
+            event["type"] == "session_action_update"
+        })
+        .await;
+        assert_eq!(lane_texts(&worker, Lane::FollowUp), ["old"]);
+        assert!(
+            done_rx.try_recv().is_err(),
+            "the parked item ran while paused"
+        );
+        // Apply the edit, then release.
+        let mutate = worker
+            .dispatch(
+                "mutate_queued_message",
+                &json!({ "lane": "followUp", "index": 0, "expectedText": "old", "mutation": { "type": "replace", "text": "new" } }),
+            )
+            .await;
+        assert!(mutate.success, "mutate failed: {mutate:?}");
+        assert_eq!(mutate.data.unwrap()["status"], "applied");
+        let release = worker
+            .dispatch(
+                "release_session_input_pause",
+                &json!({ "activeSessionId": "queue-session", "pauseId": pause_id, "clientId": "tui" }),
+            )
+            .await;
+        assert!(release.success, "release failed: {release:?}");
+        // The edited item now runs and settles.
+        tokio::time::timeout(std::time::Duration::from_secs(5), &mut done_rx)
+            .await
+            .expect("the edited item never ran after release")
+            .expect("the settle sender stays alive");
+        // Drain the delivery events; the delivered user text is the edit, never "old".
+        let mut delivered = Vec::new();
+        while let Ok(frame) = events.try_recv() {
+            if frame.outbound_type == "session_event" {
+                if let Ok(value) = serde_json::from_slice::<Value>(&frame.payload) {
+                    delivered.push(value["event"].clone());
+                }
+            }
+        }
+        assert_eq!(user_message_texts(&delivered), ["new"]);
+    }
 }

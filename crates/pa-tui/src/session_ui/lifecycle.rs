@@ -111,6 +111,7 @@ impl SessionUi {
             pending_thinking_suffix: None,
             pending_queue: None,
             queue_selection: crate::queued::QueueSelection::default(),
+            queue_edit_pause: std::sync::Arc::default(),
             context: None,
             list_rows: Vec::new(),
             turn_active: false,
@@ -568,8 +569,7 @@ impl SessionUi {
     pub(super) fn loader_anchor_instant(prompt_ms: u64) -> Option<std::time::Instant> {
         let now_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map(|since| since.as_millis() as u64)
-            .unwrap_or_default();
+            .map_or_default(|since| since.as_millis() as u64);
         let age = now_ms.checked_sub(prompt_ms)?;
         std::time::Instant::now().checked_sub(std::time::Duration::from_millis(age))
     }
@@ -724,9 +724,10 @@ impl SessionUi {
         // wins when the state reports neither.
         view.chrome.thinking_suffix = self.pending_thinking_suffix.take();
         view.queued = self.pending_queue.take().unwrap_or_default();
-        // Any browse selection belonged to the previous queue and drops.
+        // Any browse selection belonged to the previous queue and drops; the sync
+        // also releases the queue-edit input pause held for the old session.
         let _ = self.queue_selection.reset();
-        view.queue_selected = None;
+        self.sync_queue_selection(view);
         view.chrome.chat_name = self.session_display();
         view.chrome.context = self.context;
         // The rebuilt transcript invalidates the announcement row tracking;
@@ -833,6 +834,7 @@ impl SessionUi {
     /// Detach on the agents-view handoff without blocking it: a background task owns the connection
     /// until the daemon answers; the supervisor also detaches this client when the socket closes.
     pub(crate) fn detach_for_handoff(&self) {
+        self.release_queue_edit_pause();
         let client = self.client.clone();
         let active_session_id = self.active_session_id.clone();
         tokio::spawn(async move {
@@ -853,6 +855,7 @@ impl SessionUi {
     /// open (the exit contract is exit-within-1s even then, so this must stay well under the
     /// bound).
     pub(crate) async fn detach_for_exit(&self) {
+        self.release_queue_edit_pause();
         let _ = tokio::time::timeout(
             Duration::from_millis(EXIT_DETACH_TIMEOUT_MS),
             self.client.request_ok(DaemonCommand::Detach {

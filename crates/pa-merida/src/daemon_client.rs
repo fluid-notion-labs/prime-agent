@@ -68,9 +68,53 @@ impl Shared {
     async fn fail_all(&self, error: &str) {
         let mut pending = self.pending.lock().await;
         for (_, reply) in pending.drain() {
-            let _ = reply.send(Err(anyhow!("{}", error)));
+            let _ = reply.send(Err(anyhow!("{error}")));
         }
     }
+}
+
+/// Per-second tally of incoming frames, logged at debug: shows event rate and size.
+#[derive(Default)]
+struct FrameWindow {
+    started: Option<std::time::Instant>,
+    frames: u64,
+    bytes: usize,
+    max_bytes: usize,
+    parse_us: u64,
+}
+
+impl FrameWindow {
+    fn record(&mut self, bytes: usize, parse_us: u64) {
+        let started = *self.started.get_or_insert_with(std::time::Instant::now);
+        self.frames += 1;
+        self.bytes += bytes;
+        self.max_bytes = self.max_bytes.max(bytes);
+        self.parse_us += parse_us;
+        if started.elapsed() >= Duration::from_secs(1) {
+            tracing::debug!(
+                target: "pa_merida::daemon",
+                frames = self.frames,
+                bytes = self.bytes,
+                max_frame_bytes = self.max_bytes,
+                parse_us = self.parse_us,
+                "frames_per_second"
+            );
+            *self = Self::default();
+        }
+    }
+}
+
+/// The `"type"` tag of a serialized command envelope, for logs.
+fn envelope_kind(line: &str) -> String {
+    serde_json::from_str::<Value>(line)
+        .ok()
+        .and_then(|frame| {
+            frame
+                .pointer("/command/type")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| "unknown".to_owned())
 }
 
 /// Pull typed fields out of one JSONL frame.
@@ -90,6 +134,7 @@ impl DaemonClient {
     /// # Errors
     ///
     /// Connect or hello timeout, transport failure, or unknown protocol.
+    #[tracing::instrument(level = "debug", target = "pa_merida::span", skip_all)]
     pub async fn connect(
         socket_path: &Path,
     ) -> Result<(Self, mpsc::UnboundedReceiver<DaemonEvent>)> {
@@ -122,6 +167,7 @@ impl DaemonClient {
             let mut reader = BufReader::new(reader_half);
             let mut line = String::new();
             let mut hello_reply = Some(hello_tx);
+            let mut window = FrameWindow::default();
             loop {
                 line.clear();
                 match reader.read_line(&mut line).await {
@@ -137,10 +183,19 @@ impl DaemonClient {
                         break;
                     }
                 }
+                let parse_started = std::time::Instant::now();
                 let frame: Value = match serde_json::from_str(line.trim()) {
                     Ok(frame) => frame,
                     Err(_) => continue,
                 };
+                let parse_us = parse_started.elapsed().as_micros() as u64;
+                tracing::trace!(
+                    target: "pa_merida::daemon",
+                    bytes = line.len(),
+                    parse_us,
+                    "frame"
+                );
+                window.record(line.len(), parse_us);
                 match frame
                     .get("type")
                     .and_then(Value::as_str)
@@ -228,8 +283,8 @@ impl DaemonClient {
             ));
         }
         if protocol.version != DAEMON_PROTOCOL_VERSION {
-            eprintln!(
-                "pa-merida: daemon protocol version mismatch: got {} expected {DAEMON_PROTOCOL_VERSION}; sends may fail silently",
+            tracing::warn!(
+                "daemon protocol version mismatch: got {} expected {DAEMON_PROTOCOL_VERSION}; sends may fail silently",
                 protocol.version
             );
         }
@@ -246,10 +301,12 @@ impl DaemonClient {
         ))
     }
 
+    #[must_use]
     pub fn protocol(&self) -> &DaemonProtocolInfo {
         &self.protocol
     }
 
+    #[must_use]
     pub fn socket_path(&self) -> &Path {
         &self.socket_path
     }
@@ -282,6 +339,9 @@ impl DaemonClient {
             command,
         };
         let line = serde_json::to_string(&envelope).context("Serialize command envelope")?;
+        let kind = envelope_kind(&line);
+        let request_bytes = line.len();
+        let started = std::time::Instant::now();
         let (reply_tx, reply_rx) = oneshot::channel();
         self.shared
             .pending
@@ -292,37 +352,89 @@ impl DaemonClient {
             .send(line)
             .map_err(|_| anyhow!("The daemon connection is closed."))?;
 
-        match tokio::time::timeout(timeout, reply_rx).await {
-            Ok(Ok(result)) => result,
-            Ok(Err(_)) => Err(anyhow!("The daemon connection closed before replying.")),
+        let (outcome, result) = match tokio::time::timeout(timeout, reply_rx).await {
+            Ok(Ok(result)) => (if result.is_ok() { "reply" } else { "failed" }, result),
+            Ok(Err(_)) => (
+                "closed",
+                Err(anyhow!("The daemon connection closed before replying.")),
+            ),
             Err(_) => {
                 self.shared.pending.lock().await.remove(&envelope.id);
-                Err(anyhow!(
-                    "Timed out after {}ms waiting for a daemon response.",
-                    timeout.as_millis()
-                ))
+                (
+                    "timeout",
+                    Err(anyhow!(
+                        "Timed out after {}ms waiting for a daemon response.",
+                        timeout.as_millis()
+                    )),
+                )
             }
-        }
+        };
+        tracing::debug!(
+            target: "pa_merida::daemon",
+            id = %envelope.id,
+            kind,
+            request_bytes,
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            outcome,
+            "request"
+        );
+        result
     }
 
-    /// Attach to a session by id.
-    pub async fn attach(&self, active_session_id: &str) -> Result<DaemonResponse> {
-        self.request(DaemonCommand::Attach {
-            id: None,
-            active_session_id: active_session_id.to_owned(),
-            client_id: None,
-            capabilities: None,
-            resume_cursor: None,
-            telemetry_disabled: None,
-            recovery_config: None,
-            env: None,
-            launch_env: None,
-            rest: Map::new(),
-        })
+    /// Attach to a session by id. Returns the worker's canonical active id,
+    /// which can differ from a saved-session alias.
+    ///
+    /// # Errors
+    ///
+    /// Transport failure, timeout, or a daemon refusal.
+    #[tracing::instrument(level = "debug", target = "pa_merida::span", skip_all)]
+    pub async fn attach(&self, active_session_id: &str) -> Result<String> {
+        let data = self
+            .session_command_data(
+                DaemonCommand::Attach {
+                    id: None,
+                    active_session_id: active_session_id.to_owned(),
+                    client_id: None,
+                    capabilities: None,
+                    resume_cursor: None,
+                    telemetry_disabled: None,
+                    recovery_config: None,
+                    env: None,
+                    launch_env: None,
+                    rest: Map::new(),
+                },
+                "attach",
+            )
+            .await?;
+        Ok(data
+            .get("activeSessionId")
+            .and_then(Value::as_str)
+            .filter(|session| !session.is_empty())
+            .unwrap_or(active_session_id)
+            .to_owned())
+    }
+
+    /// Detach from a session without closing the daemon connection.
+    ///
+    /// # Errors
+    ///
+    /// Transport failure, timeout, or a daemon refusal.
+    #[tracing::instrument(level = "debug", target = "pa_merida::span", skip_all)]
+    pub async fn detach(&self, active_session_id: &str) -> Result<()> {
+        self.session_command_data(
+            DaemonCommand::Detach {
+                id: None,
+                active_session_id: Some(active_session_id.to_owned()),
+                rest: Map::new(),
+            },
+            "detach",
+        )
         .await
+        .map(|_| ())
     }
 
     /// List live sessions.
+    #[tracing::instrument(level = "debug", target = "pa_merida::span", skip_all)]
     pub async fn list(&self) -> Result<Value> {
         let response = self
             .request(DaemonCommand::List {
@@ -339,11 +451,30 @@ impl DaemonClient {
             .ok_or_else(|| anyhow!("Daemon list response carried no data."))
     }
 
+    /// List live and saved sessions for the read-only session tree.
+    #[tracing::instrument(level = "debug", target = "pa_merida::span", skip_all)]
+    pub async fn list_all(&self) -> Result<Value> {
+        let response = self
+            .request(DaemonCommand::List {
+                id: None,
+                all: Some(true),
+                cwd: None,
+                session_dir: None,
+                include_client_owned: None,
+                rest: Map::new(),
+            })
+            .await?;
+        response
+            .data
+            .ok_or_else(|| anyhow!("Daemon list response carried no data."))
+    }
+
     /// Create a fresh session in `cwd`; returns its active session id.
     ///
     /// # Errors
     ///
     /// Transport failure, a daemon refusal, or a reply without an id.
+    #[tracing::instrument(level = "debug", target = "pa_merida::span", skip_all)]
     pub async fn create(&self, cwd: &str) -> Result<String> {
         let response = self
             .request(DaemonCommand::Create {
@@ -432,7 +563,7 @@ impl DaemonClient {
             .request(DaemonCommand::GetRlmChildren {
                 id: None,
                 active_session_id: active_session_id.to_owned(),
-                rest: Default::default(),
+                rest: Map::default(),
             })
             .await?;
         if response.success {
@@ -503,6 +634,34 @@ impl DaemonClient {
         .map(|_| ())
     }
 
+    /// One read-only page of a session's display transcript. `session_file`
+    /// lets the supervisor read a saved session without waking its worker.
+    ///
+    /// # Errors
+    ///
+    /// Transport failure, timeout, or a daemon refusal.
+    pub async fn get_session_messages(
+        &self,
+        active_session_id: &str,
+        session_file: Option<&str>,
+        start: i64,
+        limit: u64,
+    ) -> Result<Value> {
+        self.session_command_data(
+            DaemonCommand::GetSessionMessages {
+                id: None,
+                active_session_id: active_session_id.to_owned(),
+                start,
+                limit,
+                roles: vec!["*".to_owned()],
+                session_file: session_file.map(str::to_owned),
+                rest: Map::new(),
+            },
+            "get_session_messages",
+        )
+        .await
+    }
+
     /// Session state (`model`, `thinkingLevel`, ...) as raw reply data.
     ///
     /// # Errors
@@ -542,13 +701,9 @@ pub(crate) mod fake_daemon {
                 "type": "daemon_hello",
                 "protocol": { "name": DAEMON_PROTOCOL_NAME, "version": DAEMON_PROTOCOL_VERSION }
             });
-            let _ = write_half
-                .write_all(format!("{}\n", hello).as_bytes())
-                .await;
+            let _ = write_half.write_all(format!("{hello}\n").as_bytes()).await;
             for frame in extra_frames {
-                let _ = write_half
-                    .write_all(format!("{}\n", frame).as_bytes())
-                    .await;
+                let _ = write_half.write_all(format!("{frame}\n").as_bytes()).await;
             }
             let mut reader = BufReader::new(read_half);
             let mut line = String::new();
@@ -579,9 +734,7 @@ pub(crate) mod fake_daemon {
                     "error": rejected.then_some("Agent is already processing."),
                     "data": { "echoed": command }
                 });
-                let _ = write_half
-                    .write_all(format!("{}\n", reply).as_bytes())
-                    .await;
+                let _ = write_half.write_all(format!("{reply}\n").as_bytes()).await;
             }
         });
         socket_path
@@ -695,9 +848,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let socket_path = dir.path().join("nothing-here.sock");
         let result = DaemonClient::connect(&socket_path).await;
-        let error = match result {
-            Err(error) => error,
-            Ok(_) => panic!("connect should fail on a missing socket"),
+        let Err(error) = result else {
+            panic!("connect should fail on a missing socket")
         };
         assert!(error.to_string().contains("Failed to connect"));
     }
@@ -715,14 +867,11 @@ mod tests {
                 "type": "daemon_hello",
                 "protocol": { "name": "wrong-daemon", "version": 1 }
             });
-            let _ = write_half
-                .write_all(format!("{}\n", hello).as_bytes())
-                .await;
+            let _ = write_half.write_all(format!("{hello}\n").as_bytes()).await;
             drop(read_half);
         });
-        let error = match DaemonClient::connect(&socket_path).await {
-            Err(error) => error,
-            Ok(_) => panic!("connect should reject an unknown protocol"),
+        let Err(error) = DaemonClient::connect(&socket_path).await else {
+            panic!("connect should reject an unknown protocol")
         };
         assert!(error.to_string().contains("Unknown daemon protocol"));
     }

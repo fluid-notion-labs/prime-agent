@@ -40,18 +40,20 @@ impl SettingsMenu {
     }
 
     /// Set the focus handle to restore when the menu is dismissed by keyboard.
-    /// Call once after both Composer and SettingsMenu are created.
+    /// Call once after both Composer and `SettingsMenu` are created.
     pub fn set_return_focus(&mut self, handle: FocusHandle) {
         self.return_focus = Some(handle);
     }
 
     /// Whether the menu is currently open.
+    #[must_use]
     pub fn is_open(&self) -> bool {
         self.open
     }
 
     /// Return a clone of this menu's focus handle (used by the composer
     /// to transfer keyboard focus into the menu on open).
+    #[must_use]
     pub fn menu_focus(&self) -> FocusHandle {
         self.focus_handle.clone()
     }
@@ -76,8 +78,7 @@ impl SettingsMenu {
         }
         let key = event.keystroke.key.as_str();
         match key {
-            "escape" => self.close_keyboard(window, cx),
-            "enter" => self.close_keyboard(window, cx),
+            "escape" | "enter" => self.close_keyboard(window, cx),
             "up" => {
                 self.selected = self.selected.saturating_sub(1);
                 cx.notify();

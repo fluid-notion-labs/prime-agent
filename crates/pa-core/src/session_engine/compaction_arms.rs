@@ -49,7 +49,7 @@ impl AgentSession {
                 model,
                 provider_adapter::model_thinking_level(state.thinking_level),
             ),
-            &self.compaction_settings(),
+            &self.compaction_settings(model),
         )
     }
 
@@ -204,7 +204,7 @@ impl AgentSession {
             model: model.clone(),
             api_key,
             custom_instructions,
-            settings: self.compaction_settings(),
+            settings: self.compaction_settings(model),
             abort,
             // Captured per attempt inside `compaction_attempts`: a
             // conflict retry summarizes a new branch, and inputs captured

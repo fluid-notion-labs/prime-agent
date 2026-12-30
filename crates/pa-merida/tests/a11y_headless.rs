@@ -2,7 +2,12 @@
 //! through the same window entry points dev-relay uses. No display, relay or
 //! daemon. Debug-only because `dev_relay` is.
 #![cfg(debug_assertions)]
-
+// Test scripts are linear step lists, and the quad-position probe compares exact layout floats.
+#![allow(
+    clippy::too_many_lines,
+    clippy::float_cmp,
+    clippy::cast_possible_truncation
+)]
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -16,12 +21,12 @@ use pa_merida::build_info::BuildInfo;
 use pa_merida::composer::Composer;
 use pa_merida::current_model::CurrentModel;
 use pa_merida::demos::DemoId;
-use pa_merida::keymap::{swap_ctrl_alt, Action, Binding, KeyTier, BINDINGS};
 use pa_merida::dev_relay::{
     dispatch_actions, relay_action_to_request, KeyAction, RelayAction, RelayActionKind,
 };
 use pa_merida::devforge::{dead_seam, DevforgeCmd, DevforgeEvent, ScenarioStatus};
 use pa_merida::devforge_panel::DevforgePanel;
+use pa_merida::keymap::{swap_ctrl_alt, Action, Binding, KeyTier, BINDINGS};
 use pa_merida::merida_app::MeridaApp;
 use pa_merida::sidebar::SidebarView;
 use serde_json::{json, Value};
@@ -223,6 +228,16 @@ fn status_bar_exposes_the_connection_state(cx: &mut TestAppContext) {
             .any(|n| n.role == "Status" && n.label.contains("socket")),
         "socket path leaked into status label: {nodes:#?}"
     );
+}
+
+#[gpui::test]
+fn status_bar_shows_a_persistent_alert_while_the_builder_is_down(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    assert!(!has(cx, "Alert", "mbpro DOWN"));
+    app.state
+        .update(cx, |state, _| state.set_builder_down(true));
+    cx.run_until_parked();
+    assert!(has(cx, "Alert", "mbpro DOWN"), "tree: {:#?}", nodes(cx));
 }
 
 #[gpui::test]
@@ -579,7 +594,7 @@ fn alt_m_requests_models_and_enter_on_a_found_model_selects_it(cx: &mut TestAppC
 
     let models = serde_json::json!({ "models": [
         { "provider": "anthropic", "id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5",
-          "reasoning": true, "contextWindow": 200000 },
+          "reasoning": true, "contextWindow": 200_000 },
         { "provider": "local", "id": "llama-3-8b", "name": "Llama 3 8B",
           "reasoning": false, "contextWindow": 8192 },
     ] });
@@ -604,6 +619,25 @@ fn alt_m_requests_models_and_enter_on_a_found_model_selects_it(cx: &mut TestAppC
         ["request_models", "select_model local/llama-3-8b"]
     );
     assert!(!has(cx, "Group", "model-chooser"));
+}
+
+#[gpui::test]
+fn an_empty_model_list_says_no_models_available_not_no_matching(cx: &mut TestAppContext) {
+    let (app, cx) = open_with_sink(cx, Box::new(ModelSink::default()));
+    cx.simulate_keystrokes("alt-m");
+    app.state.update(cx, |state, _| {
+        state.apply_update(UiUpdate::Models(Vec::new()), &mut || {});
+    });
+    cx.run_until_parked();
+    assert!(
+        has(
+            cx,
+            "ListItem",
+            "No models available: no provider is logged in"
+        ),
+        "tree: {:#?}",
+        nodes(cx)
+    );
 }
 
 fn click_model_title(cx: &mut VisualTestContext) {
@@ -819,7 +853,7 @@ fn tree_path(app: &App, cx: &mut VisualTestContext) -> String {
 fn load_tree(app: &App, cx: &mut VisualTestContext, value: Value) {
     app.window
         .update(cx, |a, window, cx| {
-            a.load_tree("test tree", value, window, cx)
+            a.load_tree("test tree", value, window, cx);
         })
         .expect("load_tree");
     cx.run_until_parked();
@@ -962,7 +996,7 @@ fn spring_graph_follows_the_text_tree_selection_and_keeps_the_draft(cx: &mut Tes
     cx.simulate_input("abc");
     app.window
         .update(cx, |a, window, cx| {
-            a.load_tree("t", serde_json::json!({"a": {"b": 1}, "c": 2}), window, cx)
+            a.load_tree("t", serde_json::json!({"a": {"b": 1}, "c": 2}), window, cx);
         })
         .expect("load_tree");
     click(cx, "Button", "2D");
@@ -987,12 +1021,245 @@ fn spring_graph_follows_the_text_tree_selection_and_keeps_the_draft(cx: &mut Tes
 }
 
 #[gpui::test]
+fn chart_demo_lists_the_title_and_all_twelve_points(cx: &mut TestAppContext) {
+    let (_app, cx) = open(cx);
+    cx.simulate_keystrokes("ctrl-alt-d");
+    click(cx, "Button", "2D");
+    click(cx, "Button", "chart");
+    let all = nodes(cx);
+    assert!(
+        find(&all, "Image", "chart: token usage per turn, 12 points").is_some(),
+        "chart node"
+    );
+    for (i, value) in [
+        1200, 1850, 2400, 2100, 3300, 2900, 4100, 3800, 5200, 4700, 6100, 5600,
+    ]
+    .iter()
+    .enumerate()
+    {
+        let label = format!("t{}: {value}", i + 1);
+        assert!(
+            find(&all, "TreeItem", &label).is_some(),
+            "missing point {label}"
+        );
+    }
+}
+
+#[cfg(feature = "bevy-3d")]
+fn graph_3d_camera_node(cx: &mut VisualTestContext) -> Node {
+    nodes(cx)
+        .into_iter()
+        .find(|node| node.role == "Image" && node.label.starts_with("graph 3d:"))
+        .expect("graph 3d camera node")
+}
+
+#[cfg(feature = "bevy-3d")]
+#[gpui::test]
+fn graph_3d_demo_steps_yaw_and_cycles_scenes_without_a_gpu(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    cx.simulate_keystrokes("ctrl-alt-d");
+    click(cx, "Button", "3D");
+    click(cx, "Button", "graph 3d");
+    assert_eq!(open_demo(&app, cx), Some(DemoId::Graph3d));
+    let node_count = app
+        .window
+        .read_with(cx, |app, cx| {
+            app.demo()
+                .and_then(|demo| demo.read(cx).graph_3d_node_count(cx))
+        })
+        .expect("read mounted 3D view");
+    assert_eq!(node_count, Some(6));
+    let all = nodes(cx);
+    assert!(
+        find(&all, "Image", "graph 3d: 6 nodes, 7 edges, yaw 0").is_some(),
+        "graph node: {all:#?}"
+    );
+    cx.simulate_keystrokes("ctrl-alt-r");
+    assert!(has(cx, "Image", "graph 3d: 6 nodes, 7 edges, yaw 1"));
+    for (name, atom_count, bond_count) in [("water", 3, 2), ("ammonia", 4, 3), ("ethanol", 9, 8)] {
+        cx.simulate_keystrokes("m");
+        let node_count = app
+            .window
+            .read_with(cx, |app, cx| {
+                app.demo()
+                    .and_then(|demo| demo.read(cx).graph_3d_node_count(cx))
+            })
+            .expect("read mounted molecule view");
+        assert_eq!(node_count, Some(atom_count), "{name}");
+        assert!(
+            has(
+                cx,
+                "Image",
+                &format!("molecule 3d: {name}: {atom_count} nodes, {bond_count} edges, yaw 0")
+            ),
+            "{name} accessibility label"
+        );
+    }
+    cx.simulate_keystrokes("ctrl-alt-r");
+    assert!(has(
+        cx,
+        "Image",
+        "molecule 3d: ethanol: 9 nodes, 8 edges, yaw 1"
+    ));
+    cx.simulate_keystrokes("m");
+    let node_count = app
+        .window
+        .read_with(cx, |app, cx| {
+            app.demo()
+                .and_then(|demo| demo.read(cx).graph_3d_node_count(cx))
+        })
+        .expect("read restored graph view");
+    assert_eq!(node_count, Some(6));
+    assert!(has(cx, "Image", "graph 3d: 6 nodes, 7 edges, yaw 0"));
+}
+
+#[cfg(feature = "bevy-3d")]
+#[gpui::test]
+fn graph_3d_scene_picker_opens_selects_and_closes_without_a_gpu(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    cx.simulate_keystrokes("ctrl-alt-d");
+    click(cx, "Button", "3D");
+    click(cx, "Button", "graph 3d");
+    cx.simulate_keystrokes("m");
+
+    let initial = nodes(cx);
+    assert_eq!(
+        (
+            find(&initial, "Button", "molecule 3d: water scene picker").is_some(),
+            find(&initial, "Tree", "scenes").is_some(),
+            initial.iter().any(|node| node.role == "TreeItem"),
+            cx.debug_bounds("demo-header").is_none(),
+        ),
+        (true, false, false, true),
+        "default is only the render and its scene-name button: {initial:#?}"
+    );
+    let screen_bounds = cx.debug_bounds("demo-screen").expect("demo screen bounds");
+    let plot_bounds = cx.debug_bounds("graph-3d-plot").expect("3D plot bounds");
+    assert_eq!(
+        (plot_bounds.origin, plot_bounds.size),
+        (screen_bounds.origin, screen_bounds.size),
+        "the render fills the content area"
+    );
+
+    click(cx, "Button", "molecule 3d: water scene picker");
+    let opened = nodes(cx);
+    assert_eq!(
+        (
+            find(&opened, "Tree", "scenes").is_some(),
+            find(&opened, "TreeItem", "graph").is_some(),
+            find(&opened, "TreeItem", "molecules").is_some(),
+        ),
+        (true, true, true),
+        "scene picker tree: {opened:#?}"
+    );
+
+    for key in ["down", "down", "right", "right", "down", "enter"] {
+        cx.simulate_keystrokes(key);
+    }
+    let selected_count = app
+        .window
+        .read_with(cx, |app, cx| {
+            app.demo()
+                .and_then(|demo| demo.read(cx).graph_3d_node_count(cx))
+        })
+        .expect("read selected molecule");
+    let selected = nodes(cx);
+    assert_eq!(
+        (
+            open_demo(&app, cx),
+            selected_count,
+            find(&selected, "Button", "molecule 3d: ammonia scene picker").is_some(),
+            find(&selected, "Tree", "scenes").is_some(),
+        ),
+        (Some(DemoId::Graph3d), Some(4), true, false)
+    );
+
+    click(cx, "Button", "molecule 3d: ammonia scene picker");
+    cx.simulate_keystrokes("escape");
+    let escaped = nodes(cx);
+    assert_eq!(
+        (
+            open_demo(&app, cx),
+            find(&escaped, "Tree", "scenes").is_some(),
+            find(&escaped, "Button", "molecule 3d: ammonia scene picker").is_some(),
+        ),
+        (Some(DemoId::Graph3d), false, true)
+    );
+
+    click(cx, "Button", "molecule 3d: ammonia scene picker");
+    let bounds = cx.debug_bounds("graph-3d-plot").expect("3D plot bounds");
+    let outside = gpui::point(
+        bounds.origin.x + bounds.size.width - gpui::px(10.0),
+        bounds.origin.y + bounds.size.height - gpui::px(10.0),
+    );
+    cx.simulate_mouse_down(outside, gpui::MouseButton::Left, gpui::Modifiers::default());
+    cx.simulate_mouse_up(outside, gpui::MouseButton::Left, gpui::Modifiers::default());
+    let clicked_away = nodes(cx);
+    assert_eq!(
+        (
+            open_demo(&app, cx),
+            find(&clicked_away, "Tree", "scenes").is_some(),
+            find(&clicked_away, "Button", "molecule 3d: ammonia scene picker").is_some(),
+        ),
+        (Some(DemoId::Graph3d), false, true)
+    );
+}
+
+#[cfg(feature = "bevy-3d")]
+#[gpui::test]
+fn graph_3d_mouse_drag_and_wheel_change_camera_without_changing_nodes(cx: &mut TestAppContext) {
+    use gpui::{point, px, Modifiers, MouseButton, ScrollDelta, ScrollWheelEvent};
+
+    let (app, cx) = open(cx);
+    cx.simulate_keystrokes("ctrl-alt-d");
+    click(cx, "Button", "3D");
+    click(cx, "Button", "graph 3d");
+    let node_count_before = app
+        .window
+        .read_with(cx, |app, cx| {
+            app.demo()
+                .and_then(|demo| demo.read(cx).graph_3d_node_count(cx))
+        })
+        .expect("read mounted 3D view");
+    let initial = graph_3d_camera_node(cx);
+    assert!(initial.description.contains("pitch 0.24"), "{initial:?}");
+    assert!(initial.description.contains("distance 3.30"), "{initial:?}");
+
+    let bounds = cx.debug_bounds("graph-3d-plot").expect("3D plot bounds");
+    let start = bounds.center();
+    let drag_end = point(start.x + px(30.0), start.y + px(40.0));
+    cx.simulate_mouse_move(start, None, Modifiers::default());
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(drag_end, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_up(drag_end, MouseButton::Left, Modifiers::default());
+    let dragged = graph_3d_camera_node(cx);
+    assert!(dragged.description.contains("pitch 0.36"), "{dragged:?}");
+    assert!(dragged.description.contains("distance 3.30"), "{dragged:?}");
+
+    cx.simulate_event(ScrollWheelEvent {
+        position: drag_end,
+        delta: ScrollDelta::Pixels(point(px(0.0), px(100.0))),
+        ..Default::default()
+    });
+    let zoomed = graph_3d_camera_node(cx);
+    assert!(zoomed.description.contains("distance 1.21"), "{zoomed:?}");
+    let node_count_after = app
+        .window
+        .read_with(cx, |app, cx| {
+            app.demo()
+                .and_then(|demo| demo.read(cx).graph_3d_node_count(cx))
+        })
+        .expect("read mounted 3D view after camera input");
+    assert_eq!((node_count_before, node_count_after), (Some(6), Some(6)));
+}
+
+#[gpui::test]
 fn spring_graph_collapses_a_big_array_to_300_nodes(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     let big: Vec<u32> = (0..1000).collect();
     app.window
         .update(cx, |a, window, cx| {
-            a.load_tree("t", serde_json::json!({"big": big}), window, cx)
+            a.load_tree("t", serde_json::json!({"big": big}), window, cx);
         })
         .expect("load_tree");
     click(cx, "Button", "2D");
@@ -1029,7 +1296,12 @@ fn type_draft(cx: &mut VisualTestContext, text: &str) {
 fn the_bar_shows_text_2d_and_a_named_3d_when_ctrl_alt_d_opens_the_demo(cx: &mut TestAppContext) {
     let (_app, cx) = open(cx);
     cx.simulate_keystrokes("ctrl-alt-d");
-    for label in ["Text", "2D", "3D (soon)"] {
+    let three_d_label = if cfg!(feature = "bevy-3d") {
+        "3D"
+    } else {
+        "3D (soon)"
+    };
+    for label in ["Text", "2D", three_d_label] {
         assert!(has(cx, "Button", label), "{label}: {:#?}", nodes(cx));
     }
     assert!(
@@ -1112,6 +1384,7 @@ fn clicking_text_closes_the_open_demo_and_hides_the_bar_keeping_the_draft(cx: &m
     assert_eq!(*app.sent.borrow(), vec!["abc".to_owned()], "draft survived");
 }
 
+#[cfg(not(feature = "bevy-3d"))]
 #[gpui::test]
 fn two_d_opens_types_remembers_the_last_one_and_3d_does_nothing(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
@@ -1120,7 +1393,7 @@ fn two_d_opens_types_remembers_the_last_one_and_3d_does_nothing(cx: &mut TestApp
     assert_eq!(open_demo(&app, cx), Some(DemoId::Text), "3D is disabled");
     click(cx, "Button", "2D");
     assert_eq!(open_demo(&app, cx), Some(DemoId::Tree));
-    for label in ["tree", "spring graph", "treemap", "others"] {
+    for label in ["tree", "spring graph", "treemap", "chart", "others"] {
         assert!(has(cx, "Button", label), "{label}");
     }
     click(cx, "Button", "spring graph");
@@ -1305,13 +1578,13 @@ fn the_treemap_lays_out_into_the_real_plot_and_relayouts_on_resize(cx: &mut Test
 fn ctrl_shift_s_opens_the_session_tree_and_escape_closes_it(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     press(&app, cx, "ctrl-shift-s");
-    assert!(has(cx, "Group", "session tree"), "tree: {:#?}", nodes(cx));
+    assert!(has(cx, "Tree", "session tree"), "tree: {:#?}", nodes(cx));
     // The mock tree shows the two top-level sessions and their (expanded) children.
     assert!(has(cx, "TreeItem", "main session (sess-main)"));
     assert!(has(cx, "TreeItem", "scratch session (sess-scratch)"));
     press(&app, cx, "escape");
     assert!(
-        !has(cx, "Group", "session tree"),
+        !has(cx, "Tree", "session tree"),
         "escape closes the session tree"
     );
     // The composer is back and can still send.
@@ -1337,8 +1610,8 @@ fn session_tree_navigates_expands_and_collapses(cx: &mut TestAppContext) {
     // Move down to research worker (row 1).
     press(&app, cx, "down");
     assert_eq!(app.state.read_with(cx, |s, _| s.session_tree_selected()), 1);
-    // Expand it: cargo test appears.
-    press(&app, cx, "enter");
+    // Expand it: cargo test appears (plain enter opens the session instead).
+    press(&app, cx, "right");
     assert_eq!(
         app.state.read_with(cx, |s, _| s.session_tree_rows().len()),
         6
@@ -1397,6 +1670,64 @@ fn f1_opens_the_help_from_the_keymap_and_f1_or_escape_closes_it(cx: &mut TestApp
     press(&app, cx, "f1");
     press(&app, cx, "escape");
     assert!(!has(cx, "Group", "help"), "escape closes the help");
+}
+
+#[gpui::test]
+fn full_screen_views_resolve_to_the_transcript_text_size(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    // The transcript row size anchors the text scale; one line of it is this tall.
+    // 13px is the transcript reference and 16px the gpui default rem size.
+    let transcript_line_height = gpui::TextStyle {
+        font_size: gpui::px(13.0).into(),
+        ..gpui::TextStyle::default()
+    }
+    .line_height_in_pixels(gpui::px(16.0));
+
+    press(&app, cx, "f1");
+    nodes(cx);
+    let help = cx
+        .debug_bounds("help-text-size")
+        .expect("help text bounds")
+        .size
+        .height;
+    press(&app, cx, "escape");
+
+    press(&app, cx, "ctrl-shift-s");
+    nodes(cx);
+    let session_tree = cx
+        .debug_bounds("session-tree-text-size")
+        .expect("session tree text bounds")
+        .size
+        .height;
+    press(&app, cx, "escape");
+
+    press(&app, cx, "ctrl-shift-y");
+    nodes(cx);
+    let synopsis = cx
+        .debug_bounds("synopsis-text-size")
+        .expect("synopsis text bounds")
+        .size
+        .height;
+    press(&app, cx, "escape");
+
+    press(&app, cx, "ctrl-t");
+    nodes(cx);
+    let tasks = cx
+        .debug_bounds("tasks-text-size")
+        .expect("tasks text bounds")
+        .size
+        .height;
+
+    assert_eq!(
+        (help, session_tree, synopsis, tasks),
+        (
+            transcript_line_height,
+            transcript_line_height,
+            transcript_line_height,
+            transcript_line_height
+        ),
+        "full-screen views must read at the transcript text size, not gpui's 16px default"
+    );
 }
 
 #[gpui::test]
@@ -1705,7 +2036,8 @@ fn mode_from_chat(action: Action) -> Option<AppMode> {
         | Action::MoveUp
         | Action::ToggleExpand
         | Action::Send
-        | Action::ToggleSettings => None,
+        | Action::ToggleSettings
+        | Action::StepGraph3dYaw => None,
     }
 }
 
@@ -1715,7 +2047,10 @@ fn wrong_inner_circle_keys(app: &App, cx: &mut VisualTestContext, swapped: bool)
     let mut wrong = Vec::new();
     for b in BINDINGS.iter().filter(|b| b.tier == KeyTier::InnerCircle) {
         let Some(expected) = mode_from_chat(b.action) else {
-            wrong.push(format!("{:?} is inner-circle but not a mode switch", b.action));
+            wrong.push(format!(
+                "{:?} is inner-circle but not a mode switch",
+                b.action
+            ));
             continue;
         };
         let text = keystroke_text(b, swapped);
@@ -1767,13 +2102,82 @@ fn inner_circle_keys_from_every_mode_follow_the_matrix(cx: &mut TestAppContext) 
     ];
     // (key that opens the start mode from Chat, start mode, expected result per column)
     let rows: [(Option<&str>, AppMode, [AppMode; 8]); 7] = [
-        (None, Chat, [Tasklist, ViewPicker, ModelChooser, SessionTree, Synopsis, Synopsis, SessionTree, Help]),
-        (Some("ctrl-t"), Tasklist, [Chat, Tasklist, Tasklist, Tasklist, Tasklist, Tasklist, Tasklist, Tasklist]),
-        (Some("ctrl-p"), ViewPicker, [ViewPicker, Chat, ViewPicker, ViewPicker, ViewPicker, ViewPicker, ViewPicker, ViewPicker]),
-        (Some("alt-m"), ModelChooser, [ModelChooser, ModelChooser, Chat, ModelChooser, ModelChooser, ModelChooser, ModelChooser, ModelChooser]),
-        (Some("ctrl-shift-s"), SessionTree, [SessionTree, SessionTree, SessionTree, Chat, Synopsis, Chat, Synopsis, SessionTree]),
-        (Some("ctrl-shift-y"), Synopsis, [Synopsis, Synopsis, Synopsis, SessionTree, Chat, SessionTree, Chat, Synopsis]),
-        (Some("f1"), Help, [Help, Help, Help, Help, Help, Help, Help, Chat]),
+        (
+            None,
+            Chat,
+            [
+                Tasklist,
+                ViewPicker,
+                ModelChooser,
+                SessionTree,
+                Synopsis,
+                Synopsis,
+                SessionTree,
+                Help,
+            ],
+        ),
+        (
+            Some("ctrl-t"),
+            Tasklist,
+            [
+                Chat, Tasklist, Tasklist, Tasklist, Tasklist, Tasklist, Tasklist, Tasklist,
+            ],
+        ),
+        (
+            Some("ctrl-p"),
+            ViewPicker,
+            [
+                ViewPicker, Chat, ViewPicker, ViewPicker, ViewPicker, ViewPicker, ViewPicker,
+                ViewPicker,
+            ],
+        ),
+        (
+            Some("alt-m"),
+            ModelChooser,
+            [
+                ModelChooser,
+                ModelChooser,
+                Chat,
+                ModelChooser,
+                ModelChooser,
+                ModelChooser,
+                ModelChooser,
+                ModelChooser,
+            ],
+        ),
+        (
+            Some("ctrl-shift-s"),
+            SessionTree,
+            [
+                SessionTree,
+                SessionTree,
+                SessionTree,
+                Chat,
+                Synopsis,
+                Chat,
+                Synopsis,
+                SessionTree,
+            ],
+        ),
+        (
+            Some("ctrl-shift-y"),
+            Synopsis,
+            [
+                Synopsis,
+                Synopsis,
+                Synopsis,
+                SessionTree,
+                Chat,
+                SessionTree,
+                Chat,
+                Synopsis,
+            ],
+        ),
+        (
+            Some("f1"),
+            Help,
+            [Help, Help, Help, Help, Help, Help, Help, Chat],
+        ),
     ];
     let (app, cx) = open(cx);
     let mut wrong = Vec::new();
@@ -1784,7 +2188,9 @@ fn inner_circle_keys_from_every_mode_follow_the_matrix(cx: &mut TestAppContext) 
             }
             let at_start = app.state.read_with(cx, |s, _| s.mode());
             if at_start != start {
-                wrong.push(format!("{opener:?}: expected start {start:?}, got {at_start:?}"));
+                wrong.push(format!(
+                    "{opener:?}: expected start {start:?}, got {at_start:?}"
+                ));
             }
             press(&app, cx, key);
             let got = app.state.read_with(cx, |s, _| s.mode());

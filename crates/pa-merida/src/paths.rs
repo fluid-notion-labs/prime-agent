@@ -23,6 +23,15 @@ pub fn merida_state_dir() -> Result<PathBuf> {
     Ok(base.join("merida"))
 }
 
+/// Flag file `mbpro-alert check` writes while the build server is down:
+/// `$XDG_RUNTIME_DIR/mbpro-down`, else `/tmp/mbpro-down`.
+#[must_use]
+pub fn builder_down_flag_path() -> PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .map_or_else(|| PathBuf::from("/tmp"), PathBuf::from)
+        .join("mbpro-down")
+}
+
 /// The sidebar database path within `state_dir`.
 #[must_use]
 pub fn sidebar_db_path(state_dir: &Path) -> PathBuf {
@@ -81,10 +90,7 @@ mod tests {
             ],
             || {
                 let dir = merida_state_dir().unwrap();
-                assert_eq!(
-                    dir,
-                    PathBuf::from("/home/testuser/.prime/agent/merida")
-                );
+                assert_eq!(dir, PathBuf::from("/home/testuser/.prime/agent/merida"));
             },
         );
     }
@@ -93,10 +99,7 @@ mod tests {
     #[cfg(unix)]
     fn state_dir_errors_when_home_unresolvable() {
         with_env(
-            &[
-                ("HOME", None),
-                ("PRIME_AGENT_CODING_AGENT_DIR", None),
-            ],
+            &[("HOME", None), ("PRIME_AGENT_CODING_AGENT_DIR", None)],
             || {
                 assert!(
                     merida_state_dir().is_err(),
@@ -128,9 +131,8 @@ mod tests {
         with_env(
             &[("PRIME_AGENT_DAEMON_SOCKET", Some("/tmp/env-daemon.sock"))],
             || {
-                let path = pa_daemon::socket::resolve_daemon_socket_path(
-                    Some("/tmp/flag-daemon.sock"),
-                );
+                let path =
+                    pa_daemon::socket::resolve_daemon_socket_path(Some("/tmp/flag-daemon.sock"));
                 assert_eq!(path, PathBuf::from("/tmp/flag-daemon.sock"));
             },
         );
@@ -145,5 +147,4 @@ mod tests {
             assert_eq!(path, default);
         });
     }
-
 }

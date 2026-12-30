@@ -1,0 +1,1 @@
+- When SYSTEM.md or APPEND_SYSTEM.md is absent, the system prompt now reads seeded `system/*` memories (replacing the built-in prompt) and `user/*` memories (the appended section); a present file still wins, and `prime-agent prompt` shows which source each slot used.

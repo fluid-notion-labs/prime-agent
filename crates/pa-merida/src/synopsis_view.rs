@@ -6,6 +6,7 @@ use gpui::prelude::*;
 use gpui::{div, px, rgb, Context, Entity, Render, Role, SharedString, Window};
 
 use crate::app_state::AppState;
+use crate::facet_trace;
 
 // ── palette ──────────────────────────────────────────────────────────────────
 const BG: u32 = 0x10_10_14;
@@ -82,6 +83,8 @@ impl SynopsisView {
 
 impl Render for SynopsisView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _timed = crate::timing::timed("synopsis_render_timed");
+        let _trace = facet_trace::phase("synopsis_render");
         let scroll = self.state.read(cx).synopsis_scroll();
 
         let mut list = div()
@@ -133,7 +136,14 @@ impl Render for SynopsisView {
                     .gap(px(8.0))
                     .px(px(12.0))
                     .py(px(5.0))
-                    .child(div().text_color(rgb(MUTED)).child(ts))
+                    .child(
+                        div()
+                            .text_color(rgb(MUTED))
+                            .when(idx == 0, |cell| {
+                                cell.debug_selector(|| "synopsis-text-size".to_owned())
+                            })
+                            .child(ts),
+                    )
                     .child(div().text_color(rgb(color)).child(spk))
                     .child(div().flex_1().min_w_0().text_color(rgb(TEXT)).child(text)),
             );
@@ -147,6 +157,7 @@ impl Render for SynopsisView {
             .id("synopsis-view")
             .role(Role::Group)
             .aria_label("synopsis")
+            .text_size(crate::text_scale::TRANSCRIPT)
             .child(list)
     }
 }

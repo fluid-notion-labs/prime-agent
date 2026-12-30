@@ -1,0 +1,1 @@
+- Merida can render its graph view in 3D with bevy behind the off-by-default `bevy-3d` cargo feature.

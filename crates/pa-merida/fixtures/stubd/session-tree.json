@@ -1,0 +1,126 @@
+{
+  "description": "Session tree rows; enter, ctrl-enter, and clicks open sessions.",
+  "sessions": [
+    {
+      "activeSessionId": "stub-sess-1",
+      "sessionId": "stub-sess-1",
+      "sessionName": "stub session",
+      "sessionFile": "/tmp/stub-sess-1.jsonl",
+      "activity": "idle"
+    },
+    {
+      "activeSessionId": "stub-child-1",
+      "sessionId": "stub-child-1",
+      "sessionName": "child worker",
+      "sessionFile": "/tmp/stub-child-1.jsonl",
+      "parentActiveSessionId": "stub-sess-1",
+      "runtimeKind": "subagent",
+      "activity": "running"
+    }
+  ],
+  "attach_ids": {
+    "stub-child-1": "stub-child-live"
+  },
+  "attach_frames": {
+    "stub-sess-1": [
+      {
+        "type": "session_snapshot_chunk",
+        "activeSessionId": "stub-sess-1",
+        "snapshotId": "parent-snapshot",
+        "messages": [
+          {
+            "role": "user",
+            "content": "parent history"
+          }
+        ]
+      },
+      {
+        "type": "session_event",
+        "activeSessionId": "stub-child-live",
+        "event": {
+          "type": "message",
+          "message": {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "text": "stale child"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "type": "session_event",
+        "activeSessionId": "stub-sess-1",
+        "event": {
+          "type": "message",
+          "message": {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "text": "parent live"
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "stub-child-1": [
+      {
+        "type": "session_snapshot_chunk",
+        "activeSessionId": "stub-child-live",
+        "snapshotId": "child-snapshot",
+        "messages": [
+          {
+            "role": "user",
+            "content": "child history"
+          }
+        ]
+      },
+      {
+        "type": "session_event",
+        "activeSessionId": "stub-sess-1",
+        "event": {
+          "type": "message",
+          "message": {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "text": "stale parent"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "type": "session_event",
+        "activeSessionId": "stub-child-live",
+        "event": {
+          "type": "message",
+          "message": {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "text": "child live"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "get_rlm_children": {
+    "children": [],
+    "eventSequence": 0
+  },
+  "prompt_replies": [
+    {
+      "success": true
+    }
+  ],
+  "events": []
+}

@@ -43,7 +43,10 @@ impl Graph {
         let cap = cap.max(2);
         let root = provider.root();
         let mut graph = Graph {
-            nodes: vec![GraphNode { label: provider.node(root).label, id: Some(root) }],
+            nodes: vec![GraphNode {
+                label: provider.node(root).label,
+                id: Some(root),
+            }],
             edges: Vec::new(),
         };
         let mut queue = VecDeque::from([(root, 0usize)]);
@@ -54,8 +57,15 @@ impl Graph {
             let take = count.min(cap - graph.nodes.len());
             for child in provider.children(id, 0..take) {
                 let child_index = graph.nodes.len();
-                graph.nodes.push(GraphNode { label: provider.node(child).label, id: Some(child) });
-                graph.edges.push(Edge { from: index, to: child_index, kind: EdgeKind::Child });
+                graph.nodes.push(GraphNode {
+                    label: provider.node(child).label,
+                    id: Some(child),
+                });
+                graph.edges.push(Edge {
+                    from: index,
+                    to: child_index,
+                    kind: EdgeKind::Child,
+                });
                 queue.push_back((child, child_index));
             }
             if take < count {
@@ -76,27 +86,42 @@ impl Graph {
                 edge.to != last
             });
             let cluster = graph.nodes.len();
-            graph.nodes.push(GraphNode { label: format!("+{hidden}"), id: None });
+            graph.nodes.push(GraphNode {
+                label: format!("+{hidden}"),
+                id: None,
+            });
             for parent in hidden_parents {
-                graph.edges.push(Edge { from: parent, to: cluster, kind: EdgeKind::Child });
+                graph.edges.push(Edge {
+                    from: parent,
+                    to: cluster,
+                    kind: EdgeKind::Child,
+                });
             }
         }
         for index in 0..graph.nodes.len() {
-            let Some(id) = graph.nodes[index].id else { continue };
+            let Some(id) = graph.nodes[index].id else {
+                continue;
+            };
             for link in provider.links(id) {
                 let target = graph.index_of(link.to);
                 if let Some(to) = target.filter(|&to| to != index) {
-                    graph.edges.push(Edge { from: index, to, kind: EdgeKind::Link });
+                    graph.edges.push(Edge {
+                        from: index,
+                        to,
+                        kind: EdgeKind::Link,
+                    });
                 }
             }
         }
         graph
     }
 
+    #[must_use]
     pub fn index_of(&self, id: NodeId) -> Option<usize> {
         self.nodes.iter().position(|node| node.id == Some(id))
     }
 
+    #[must_use]
     pub fn cluster(&self) -> Option<usize> {
         self.nodes.iter().position(|node| node.id.is_none())
     }
@@ -114,10 +139,16 @@ mod tests {
         let graph = Graph::from_provider(&provider, 300);
         let labels: Vec<&str> = graph.nodes.iter().map(|n| n.label.as_str()).collect();
         assert_eq!(labels, ["$", "a", "l: \"#/a/b\"", "b: 1"]);
-        let edges: Vec<(usize, usize, EdgeKind)> = graph.edges.iter().map(|e| (e.from, e.to, e.kind)).collect();
+        let edges: Vec<(usize, usize, EdgeKind)> =
+            graph.edges.iter().map(|e| (e.from, e.to, e.kind)).collect();
         assert_eq!(
             edges,
-            [(0, 1, EdgeKind::Child), (0, 2, EdgeKind::Child), (1, 3, EdgeKind::Child), (2, 3, EdgeKind::Link)]
+            [
+                (0, 1, EdgeKind::Child),
+                (0, 2, EdgeKind::Child),
+                (1, 3, EdgeKind::Child),
+                (2, 3, EdgeKind::Link)
+            ]
         );
     }
 
@@ -126,9 +157,22 @@ mod tests {
         let provider = JsonProvider::new(json!({"big": (0..1000).collect::<Vec<u32>>()}));
         let graph = Graph::from_provider(&provider, 300);
         assert_eq!(graph.nodes.len(), 300);
-        assert_eq!(graph.nodes[299], GraphNode { label: "+703".into(), id: None });
+        assert_eq!(
+            graph.nodes[299],
+            GraphNode {
+                label: "+703".into(),
+                id: None
+            }
+        );
         assert_eq!(graph.edges.len(), 299);
-        assert_eq!(graph.edges.last(), Some(&Edge { from: 1, to: 299, kind: EdgeKind::Child }));
+        assert_eq!(
+            graph.edges.last(),
+            Some(&Edge {
+                from: 1,
+                to: 299,
+                kind: EdgeKind::Child
+            })
+        );
     }
 
     #[test]

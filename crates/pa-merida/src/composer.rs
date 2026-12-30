@@ -2,7 +2,6 @@
 //! kills, selection via the system clipboard) and the send seam.
 
 use gpui::prelude::*;
-use gpui::ScrollHandle;
 use gpui::{
     div, px, rgb, App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Font, KeyDownEvent,
     MouseButton, MouseDownEvent, Render, Role, StyledText, TextRun, Window,
@@ -10,7 +9,8 @@ use gpui::{
 
 use crate::app_state::{AppMode, AppState, ConnectionStatus, MessageSink, TranscriptRow, UiUpdate};
 use crate::editing::{line_spans, Draft, Span, SpanKind};
-use crate::keymap::{lookup, Action};
+use crate::facet_trace;
+use crate::keymap::Action;
 use crate::model_chooser::ChooserCommit;
 use crate::settings_menu::SettingsMenu;
 
@@ -116,6 +116,42 @@ impl Composer {
         cx.notify();
     }
 
+    fn refresh_session_tree(&mut self, cx: &mut Context<Self>) {
+        let request = self
+            .state
+            .update(cx, |state, _| state.session_tree_refresh_request());
+        facet_trace::mark("tree_refresh_asked");
+        self.sink.request_sessions(request);
+    }
+
+    fn toggle_session_tree(&mut self, cx: &mut Context<Self>) {
+        let (opened, ui_ready) = self.state.update(cx, |state, _| {
+            let opened = state.toggle_session_tree() && state.mode() == AppMode::SessionTree;
+            (opened, state.ui_ready())
+        });
+        if opened || !ui_ready {
+            // Before attach the outbox holds this until the wiring pump starts.
+            self.refresh_session_tree(cx);
+        }
+        cx.notify();
+    }
+
+    fn cycle_facet(&mut self, direction: i32, cx: &mut Context<Self>) {
+        let (mode, ui_ready) = self.state.update(cx, |state, _| {
+            state.cycle_facet(direction);
+            (state.mode(), state.ui_ready())
+        });
+        facet_trace::mark("mode_set");
+        if mode == AppMode::SessionTree || (!ui_ready && direction > 0) {
+            self.refresh_session_tree(cx);
+        }
+    }
+
+    /// Open a session in the main Chat facet (tree enter, ctrl-enter, row click).
+    pub(crate) fn open_session(&mut self, session_id: &str) {
+        self.sink.open_session(session_id);
+    }
+
     /// Run an inner-circle action. The app root calls this before any focused view sees
     /// the key, so these keys work while a menu or the demo screen holds focus.
     pub(crate) fn run_inner_circle(&mut self, action: Action, cx: &mut Context<Self>) {
@@ -123,17 +159,18 @@ impl Composer {
             Action::ToggleModelChooser => self.toggle_model_chooser(cx),
             Action::ToggleTasklist => self.update_state(cx, AppState::toggle_tasklist),
             Action::TogglePalette => self.update_state(cx, AppState::toggle_view_picker),
-            Action::ToggleSessionTree => self.update_state(cx, AppState::toggle_session_tree),
+            Action::ToggleSessionTree => self.toggle_session_tree(cx),
             Action::ToggleSynopsis => self.update_state(cx, AppState::toggle_synopsis),
             Action::ToggleHelp => self.update_state(cx, AppState::toggle_help),
-            Action::PrevFacet => self.update_state(cx, |state| state.cycle_facet(-1)),
-            Action::NextFacet => self.update_state(cx, |state| state.cycle_facet(1)),
+            Action::PrevFacet => self.cycle_facet(-1, cx),
+            Action::NextFacet => self.cycle_facet(1, cx),
             Action::ExitMode
             | Action::MoveDown
             | Action::MoveUp
             | Action::ToggleExpand
             | Action::Send
-            | Action::ToggleSettings => {}
+            | Action::ToggleSettings
+            | Action::StepGraph3dYaw => {}
         }
     }
 
@@ -143,6 +180,7 @@ impl Composer {
     }
 
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let _timed = crate::timing::timed("composer_key_down");
         let keystroke = &event.keystroke;
         let key = keystroke.key.as_str();
         let modifiers = &keystroke.modifiers;
@@ -243,7 +281,7 @@ impl Composer {
                 cx.notify();
             }
             // ── session-tree key routing ─────────────────────────────────────────
-            // Up/down move, enter/right expand, left collapse, esc returns to chat.
+            // Up/down move, enter and ctrl-enter open, right expands, left collapses.
             _ if self.state.read(cx).mode() == AppMode::SessionTree => match key {
                 "escape" if !modifiers.modified() => {
                     self.state.update(cx, |state, _| {
@@ -263,7 +301,17 @@ impl Composer {
                     });
                     cx.notify();
                 }
-                "enter" | "right" if !modifiers.modified() => {
+                "enter" if !shift && !alt && !modifiers.platform && !modifiers.function => {
+                    let session_id = self
+                        .state
+                        .read(cx)
+                        .session_tree_selected_session()
+                        .map(|session| session.active_session_id.clone());
+                    if let Some(session_id) = session_id {
+                        self.open_session(&session_id);
+                    }
+                }
+                "right" if !modifiers.modified() => {
                     self.state.update(cx, |state, _| {
                         state.session_tree_expand();
                     });
@@ -302,8 +350,10 @@ impl Composer {
             },
             // Tasklist keeps the composer focused but hidden: its draft must not
             // move or change. Esc (exit) and page scrolling stay live below.
-            _ if matches!(self.state.read(cx).mode(), AppMode::Tasklist | AppMode::Help)
-                && !matches!(key, "escape" | "pageup" | "pagedown") => {}
+            _ if matches!(
+                self.state.read(cx).mode(),
+                AppMode::Tasklist | AppMode::Help
+            ) && !matches!(key, "escape" | "pageup" | "pagedown") => {}
             // ── normal chat key routing ───────────────────────────────────────────
             // gap-5: ctrl-, opens/closes the settings menu (Other tier; standard shortcut)
             "," if ctrl || alt => {
@@ -347,8 +397,8 @@ impl Composer {
             "down" => self.draft.move_down(shift),
             "home" => {
                 if ctrl {
-                    let handle: ScrollHandle = self.state.read(cx).transcript_scroll().clone();
-                    handle.set_offset(gpui::Point::default());
+                    let list = self.state.read(cx).transcript_list().clone();
+                    list.scroll_to(gpui::ListOffset::default());
                     cx.notify();
                 } else {
                     self.draft.move_line_start(shift);
@@ -356,8 +406,8 @@ impl Composer {
             }
             "end" => {
                 if ctrl {
-                    let handle: ScrollHandle = self.state.read(cx).transcript_scroll().clone();
-                    handle.scroll_to_bottom();
+                    let list = self.state.read(cx).transcript_list().clone();
+                    list.scroll_to_end();
                     cx.notify();
                 } else {
                     self.draft.move_line_end(shift);
@@ -387,7 +437,7 @@ impl Composer {
                 self.write_kill(killed, cx);
                 cx.notify();
             }
-            "y" if ctrl => self.paste(cx),
+            "y" | "v" if ctrl => self.paste(cx),
             "c" if ctrl => {
                 if let Some(selected) = self.draft.selected_text() {
                     cx.write_to_clipboard(ClipboardItem::new_string(selected));
@@ -401,23 +451,17 @@ impl Composer {
                 self.write_kill(killed, cx);
                 cx.notify();
             }
-            "v" if ctrl => self.paste(cx),
             // ── transcript scroll (gap-4: other tier, never clash existing keymap) ──
             // PageUp/PageDown: scroll by ~1 screen height.
             // ctrl-Home/ctrl-End: jump to top/bottom.
             "pageup" if !alt => {
-                let handle: ScrollHandle = self.state.read(cx).transcript_scroll().clone();
-                let mut off = handle.offset();
-                off.y = (off.y + gpui::px(300.0)).min(gpui::px(0.0));
-                handle.set_offset(off);
+                let list = self.state.read(cx).transcript_list().clone();
+                list.scroll_by(gpui::px(-300.0));
                 cx.notify();
             }
             "pagedown" if !alt => {
-                let handle: ScrollHandle = self.state.read(cx).transcript_scroll().clone();
-                let max = handle.max_offset();
-                let mut off = handle.offset();
-                off.y = (off.y - gpui::px(300.0)).max(max.y);
-                handle.set_offset(off);
+                let list = self.state.read(cx).transcript_list().clone();
+                list.scroll_by(gpui::px(300.0));
                 cx.notify();
             }
             "escape" if !modifiers.modified() => {
@@ -529,6 +573,7 @@ impl Focusable for Composer {
 
 impl Render for Composer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _timed = crate::timing::timed("composer_render");
         let empty = self.draft.is_empty();
         let focused = self.focus_handle.is_focused(window);
         let font = window.text_style().font();

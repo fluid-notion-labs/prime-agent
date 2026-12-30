@@ -199,6 +199,52 @@ shard-gates:
 	python3 scripts/test_ci_test_shard.py
 	python3 scripts/test_ci_pr_crates.py
 
+# The features tree (ftree) is computed from git; see scripts/merida/ftree.py.
+# ftree writes tmp/ftree.md, tmp/ftree-slim.md, tmp/ftree-planned.md and tmp/ftree.json; ftree-check
+# also exits nonzero on hygiene warnings; ftree-gates runs the generator's tests.
+ftree:
+	python3 scripts/merida/ftree.py
+
+ftree-check:
+	python3 scripts/merida/ftree.py --check
+
+ftree-gates:
+	python3 scripts/merida/test_ftree.py
+
+# Shared cargo target slots (reflink clones of a warm base); see scripts/merida/target-slot.
+target-slots-test:
+	python3 scripts/merida/test_target_slot.py
+
+# Poll parsing of scripts/merida/mb-build-watch.sh.
+mb-build-watch-test:
+	python3 scripts/merida/test_mb_build_watch.py
+
+# Seeded pa-merida run dir: stat parsing in seeded-measure.py and a syntax check of seeded-run.sh.
+seeded-env-test:
+	python3 scripts/merida/test_seeded_measure.py
+	bash -n scripts/merida/seeded-run.sh
+
+# Open the seeded run dir RUN_DIR (a dev-run drop holding bin/) in its own headless sway: make seeded-env RUN_DIR=<dir>
+seeded-env:
+	install -m755 scripts/merida/seeded-run.sh $(RUN_DIR)/run.sh
+	$(RUN_DIR)/run.sh up --relay
+
+# Push-and-build route to mbpro (scripts/merida/mb-run), tested with a fake ssh.
+mb-run-test:
+	python3 scripts/merida/test_mb_run.py
+
+# Flag file, rate limit and clear behavior of scripts/merida/mbpro-alert.
+mbpro-alert-test:
+	python3 scripts/merida/test_mbpro_alert.py
+
+# Sequential build queue (scripts/merida/build-queue.py) and the release build script;
+# tested with a temp queue dir, plus a syntax check of build-relnext-dist.sh.
+build-queue-test:
+	python3 scripts/merida/test_build_queue.py
+	bash -n scripts/merida/build-relnext-dist.sh
+
+.PHONY: ftree ftree-check ftree-gates target-slots-test mb-build-watch-test seeded-env-test seeded-env mb-run-test mbpro-alert-test build-queue-test
+
 .PHONY: check deny windows-cross actionlint glibc-gate release-dry-run continuous-dry-run audit-build package catalog-assets catalog-assets-fixture catalog-assets-gates fold-gates restamp-gates shard-gates perf
 
 # Offline packaging contract tests for updaters shipped since Prime Agent 0.6.
@@ -214,3 +260,12 @@ merida-stories:
 	python3 scripts/merida_stories.py $(STORIES_ARGS)
 
 .PHONY: merida-stories
+
+# Headless merida timings on an optimized build; JSON lands in tmp/runs/timing-<host>/ (see crates/pa-merida/tests/timing/mod.rs).
+# Run on any machine: `make merida-timing`. Timings only count from --release.
+MERIDA_TIMING_HOST ?= $(shell hostname)
+merida-timing:
+	PA_MERIDA_TIMING_HOST=$(MERIDA_TIMING_HOST) PA_MERIDA_TIMING_DIR=$(CURDIR)/tmp/runs/timing-$(MERIDA_TIMING_HOST) \
+	cargo test --release -p pa-merida --test facet_frame_timing --test facet_switch_trace --test facet_real_draw --test session_view_timing --test startup_timing -- --include-ignored --nocapture --test-threads=1
+
+.PHONY: merida-timing

@@ -1,0 +1,1 @@
+- Merida builds with the 3D graph view (bevy) by default; `--no-default-features` gives the gpui-only build.

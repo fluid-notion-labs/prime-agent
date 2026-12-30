@@ -70,7 +70,7 @@ pub(crate) struct Layout {
     pub(crate) height: f32,
 }
 
-/// Text of the first fenced ```diagram block, if any.
+/// Text of the first fenced block tagged `diagram`, if any.
 pub(crate) fn extract_diagram_block(text: &str) -> Option<&str> {
     let start = text.find("```diagram")?;
     let body = &text[start + "```diagram".len()..];
@@ -115,7 +115,7 @@ pub(crate) fn layout(graph: &Graph) -> Result<Layout, String> {
     let max_rank = rank.iter().copied().max().unwrap_or(0);
     let mut position = vec![0usize; n];
     let mut rows: Vec<Vec<usize>> = vec![Vec::new(); max_rank + 1];
-    for r in 0..=max_rank {
+    for (r, row) in rows.iter_mut().enumerate() {
         let mut members: Vec<usize> = (0..n).filter(|&i| rank[i] == r).collect();
         let mean = |i: usize| -> f32 {
             let preds: Vec<f32> = edges
@@ -133,7 +133,7 @@ pub(crate) fn layout(graph: &Graph) -> Result<Layout, String> {
         for (slot, &i) in members.iter().enumerate() {
             position[i] = slot;
         }
-        rows[r] = members;
+        *row = members;
     }
     let widest = rows.iter().map(Vec::len).max().unwrap_or(0);
     let nodes = graph
@@ -150,11 +150,18 @@ pub(crate) fn layout(graph: &Graph) -> Result<Layout, String> {
         .collect();
     let width = widest as f32 * (NODE_W + GAP_X) - if widest > 0 { GAP_X } else { 0.0 };
     let height = (max_rank + 1) as f32 * (NODE_H + GAP_Y) - GAP_Y;
-    Ok(Layout { nodes, edges, width: width.max(0.0), height: height.max(0.0) })
+    Ok(Layout {
+        nodes,
+        edges,
+        width: width.max(0.0),
+        height: height.max(0.0),
+    })
 }
 
 fn content_hash(source: &str) -> u64 {
-    source.bytes().fold(0xcbf29ce484222325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100000001b3))
+    source.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 /// Draws boxes and edges into an RGBA bitmap of the key's pixel size.
@@ -168,7 +175,7 @@ impl Renderer for DiagramRenderer {
             return Err("diagram size out of range".to_string());
         }
         let scale = key.width as f32 / self.layout.width.max(1.0);
-        let (w, h) = (key.width as i64, key.height as i64);
+        let (w, h) = (i64::from(key.width), i64::from(key.height));
         let mut pixels = vec![0u8; (w * h * 4) as usize];
         let mut put = |x: i64, y: i64| {
             if (0..w).contains(&x) && (0..h).contains(&y) {
@@ -188,7 +195,10 @@ impl Renderer for DiagramRenderer {
         }
         for node in &self.layout.nodes {
             let (x0, y0) = ((node.x * scale) as i64, (node.y * scale) as i64);
-            let (x1, y1) = (((node.x + NODE_W) * scale) as i64, ((node.y + NODE_H) * scale) as i64);
+            let (x1, y1) = (
+                ((node.x + NODE_W) * scale) as i64,
+                ((node.y + NODE_H) * scale) as i64,
+            );
             for x in x0..=x1 {
                 put(x, y0);
                 put(x, y1);
@@ -198,7 +208,11 @@ impl Renderer for DiagramRenderer {
                 put(x1, y);
             }
         }
-        Ok(Bitmap { width: key.width, height: key.height, pixels: pixels.into() })
+        Ok(Bitmap {
+            width: key.width,
+            height: key.height,
+            pixels: pixels.into(),
+        })
     }
 }
 
@@ -226,16 +240,32 @@ impl DiagramView {
                 let targets = layout
                     .nodes
                     .iter()
-                    .map(|n| HitTarget { id: n.id.clone(), x: n.x, y: n.y, w: NODE_W, h: NODE_H })
+                    .map(|n| HitTarget {
+                        id: n.id.clone(),
+                        x: n.x,
+                        y: n.y,
+                        w: NODE_W,
+                        h: NODE_H,
+                    })
                     .collect();
                 let surface = ViewSurface::new(
-                    Arc::new(DiagramRenderer { layout: layout.clone() }),
+                    Arc::new(DiagramRenderer {
+                        layout: layout.clone(),
+                    }),
                     CACHE_BUDGET_BYTES,
                     on_ready,
                 );
-                Loaded { layout, targets, hash: content_hash(source), surface }
+                Loaded {
+                    layout,
+                    targets,
+                    hash: content_hash(source),
+                    surface,
+                }
             });
-        Self { outcome, viewport: Viewport::identity() }
+        Self {
+            outcome,
+            viewport: Viewport::identity(),
+        }
     }
 
     pub(crate) fn layout(&self) -> Option<&Layout> {
@@ -260,7 +290,7 @@ impl DiagramView {
 
     /// True when a finished render needs one redraw.
     pub(crate) fn poll(&mut self) -> bool {
-        self.outcome.as_mut().map(|l| l.surface.poll()).unwrap_or(false)
+        self.outcome.as_mut().is_ok_and(|l| l.surface.poll())
     }
 
     pub(crate) fn viewport(&self) -> Viewport {
@@ -279,8 +309,10 @@ impl DiagramView {
     /// Click at a screen point: the node under it as a reference.
     pub(crate) fn click(&self, x: f32, y: f32) -> Option<Reference> {
         let loaded = self.outcome.as_ref().ok()?;
-        hit_test(self.viewport, &loaded.targets, x, y)
-            .map(|id| Reference { kind: "node", id: id.to_string() })
+        hit_test(self.viewport, &loaded.targets, x, y).map(|id| Reference {
+            kind: "node",
+            id: id.to_string(),
+        })
     }
 }
 
@@ -293,7 +325,13 @@ mod tests {
         "edges":[{"from":"a","to":"b"},{"from":"a","to":"c"}]}"#;
 
     fn placed(id: &str, label: &str, rank: usize, x: f32, y: f32) -> PlacedNode {
-        PlacedNode { id: id.into(), label: label.into(), rank, x, y }
+        PlacedNode {
+            id: id.into(),
+            label: label.into(),
+            rank,
+            x,
+            y,
+        }
     }
 
     #[test]
@@ -322,7 +360,16 @@ mod tests {
         view.pan_by(10.0, 0.0);
         let hit = view.click(10.0 + 2.0 * 180.0, 2.0 * 110.0);
         let miss = view.click(500.0, 500.0);
-        assert_eq!((hit, miss), (Some(Reference { kind: "node", id: "c".into() }), None));
+        assert_eq!(
+            (hit, miss),
+            (
+                Some(Reference {
+                    kind: "node",
+                    id: "c".into()
+                }),
+                None
+            )
+        );
     }
 
     #[test]
@@ -348,8 +395,13 @@ mod tests {
             assert!(Instant::now() < deadline, "render never finished");
             std::thread::yield_now();
         }
-        let Slot::Ready(bitmap) = view.slot() else { panic!("not ready") };
-        assert_eq!((first, bitmap.width, bitmap.height), (Slot::Loading, 280, 140));
+        let Slot::Ready(bitmap) = view.slot() else {
+            panic!("not ready")
+        };
+        assert_eq!(
+            (first, bitmap.width, bitmap.height),
+            (Slot::Loading, 280, 140)
+        );
         assert!(bitmap.pixels.iter().any(|&p| p != 0));
     }
 
@@ -364,9 +416,13 @@ mod tests {
             }
         }
         let (release, gate) = mpsc::channel();
-        let mut surface =
-            ViewSurface::new(Arc::new(Hang(Mutex::new(gate))), 1024, Arc::new(|| {}));
-        let key = ViewKey { content_hash: 1, width: 1, height: 1, dpi_milli: 1000 };
+        let mut surface = ViewSurface::new(Arc::new(Hang(Mutex::new(gate))), 1024, Arc::new(|| {}));
+        let key = ViewKey {
+            content_hash: 1,
+            width: 1,
+            height: 1,
+            dpi_milli: 1000,
+        };
         let started = Instant::now();
         let slot = surface.slot(key);
         assert_eq!(slot, Slot::Loading);

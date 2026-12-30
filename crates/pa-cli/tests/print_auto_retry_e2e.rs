@@ -100,9 +100,8 @@ fn serve(mut stream: TcpStream, step: &MockStep, requests: &AtomicUsize) {
             retry_after,
         } => {
             let body = r#"{"error":{"message":"Provider returned error"}}"#;
-            let retry_header = retry_after
-                .map(|wait| format!("Retry-After: {wait}\r\n"))
-                .unwrap_or_default();
+            let retry_header =
+                retry_after.map_or_default(|wait| format!("Retry-After: {wait}\r\n"));
             format!(
                 "HTTP/1.1 {status}\r\nContent-Type: application/json\r\n{retry_header}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()

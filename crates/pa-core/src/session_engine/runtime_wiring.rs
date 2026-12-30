@@ -123,8 +123,7 @@ pub fn wire_session_runtime(
                 session_id: session.get_session_id().to_string(),
                 session_file: session
                     .get_session_file()
-                    .map(|path| path.display().to_string())
-                    .unwrap_or_default(),
+                    .map_or_default(|path| path.display().to_string()),
                 cwd: session.get_cwd().display().to_string(),
             },
         )
@@ -316,8 +315,7 @@ pub fn kernel_provisioner(
     let rlm_session_id = session_artifact_dir
         .as_deref()
         .and_then(std::path::Path::file_name)
-        .map(|id| id.to_string_lossy().to_string())
-        .unwrap_or_default();
+        .map_or_default(|id| id.to_string_lossy().to_string());
     env.insert("RLM_SESSION_ID".to_string(), rlm_session_id);
     // Always set too: a daemon kernel must not inherit a `--print` ancestor's flag.
     env.insert(
@@ -360,6 +358,13 @@ pub fn kernel_provisioner(
             // Only persistent sessions (which have an artifact dir) get
             // a revivable snapshot (TS `snapshotDir`).
             snapshot_dir: session_artifact_dir,
+            // The installation's owner-only snapshot MAC key, resolved from
+            // THIS session's agent dir (not the host process's ambient
+            // default): a session opened under a custom agent directory
+            // keeps signing and verifying with its own installation key.
+            snapshot_mac_key: Some(
+                agent_dir.join(crate::kernel::snapshot_mac::SNAPSHOT_MAC_KEY_NAME),
+            ),
             // The engine-resolved default cell wait budget (`None`: daemonless;
             // the runtime bootstrap and state ops never arm it).
             cell_timeout_ms,
