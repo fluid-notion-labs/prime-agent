@@ -10,7 +10,7 @@ Layout under <root> (default ~/Projects/buildbot) on the server:
 Release name = tag name = two-word name (johnny-five) or v0.x[.y]. Tags are never moved.
 Every remote step is one `ssh host bash -s`; each script is built by a pure function.
 Set PA_BUILDBOT_RUNNER=local to run the scripts with `bash -s` on this machine (tests).
-Self-test (no ssh): scripts/buildbot.py --selftest
+Self-test (no ssh): scripts/merida/buildbot.py --selftest
 """
 from __future__ import annotations
 
