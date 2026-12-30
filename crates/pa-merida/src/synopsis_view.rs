@@ -3,7 +3,7 @@
 //! wired yet. Read-only; up/down scroll the view.
 
 use gpui::prelude::*;
-use gpui::{Context, Entity, Render, Role, SharedString, Window, div, px, rgb};
+use gpui::{div, px, rgb, Context, Entity, Render, Role, SharedString, Window};
 
 use crate::app_state::AppState;
 use crate::facet_trace;
