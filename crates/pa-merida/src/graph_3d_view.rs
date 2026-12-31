@@ -35,6 +35,7 @@ enum SceneChoice {
 }
 
 /// The small fixed graph shown by the 3D demo.
+#[must_use]
 pub fn demo_graph() -> Graph {
     let edges = [
         (0, 1, EdgeKind::Child),
@@ -156,6 +157,7 @@ impl Graph3dView {
         }
     }
 
+    #[must_use]
     pub fn tree(&self) -> &Entity<TreeView> {
         &self.picker
     }
@@ -173,6 +175,7 @@ impl Graph3dView {
         was_open
     }
 
+    #[must_use]
     pub fn node_count(&self) -> usize {
         self.graph.node_count()
     }

@@ -2,14 +2,14 @@
 //! To add a demo: add a `DemoId`, a `DEMOS` row and a `build_*` fn; nothing else changes.
 
 use gpui::{App, AppContext, Entity};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
-use crate::chart_view::{ChartView, demo_token_usage};
+use crate::chart_view::{demo_token_usage, ChartView};
 #[cfg(feature = "bevy-3d")]
-use crate::graph_3d_view::{Graph3dView, demo_graph};
+use crate::graph_3d_view::{demo_graph, Graph3dView};
 use crate::spring_view::SpringView;
 use crate::tree_view::TreeView;
-use crate::treemap_view::{TreemapView, demo_dir_sizes};
+use crate::treemap_view::{demo_dir_sizes, TreemapView};
 
 /// A JSON value from `--tree <file>` (title, value), shown in place of the sample data.
 pub type TreeFile = Option<(String, Value)>;

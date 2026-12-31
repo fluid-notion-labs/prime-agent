@@ -246,7 +246,7 @@ impl Render for MeridaApp {
                         facet_trace::begin(this.state.read(cx).mode());
                     }
                     this.composer.update(cx, |composer, cx| {
-                        composer.run_inner_circle(binding.action, cx)
+                        composer.run_inner_circle(binding.action, cx);
                     });
                     cx.stop_propagation();
                     return;

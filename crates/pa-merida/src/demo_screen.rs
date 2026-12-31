@@ -5,15 +5,15 @@
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Render, SharedString,
-    Window, div, px, rgb,
+    div, px, rgb, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Render,
+    SharedString, Window,
 };
 
 use crate::demos::{DemoId, DemoView, TreeFile};
 #[cfg(feature = "bevy-3d")]
 use crate::graph_3d_view::Graph3dView;
 #[cfg(feature = "bevy-3d")]
-use crate::keymap::{Action, lookup};
+use crate::keymap::{lookup, Action};
 use crate::theme;
 use crate::tree_view::TreeView;
 use crate::treemap_view::TreemapView;
@@ -107,7 +107,7 @@ impl DemoScreen {
                 if binding.action == Action::StepGraph3dYaw {
                     if let Some(DemoView::Graph3d(graph)) = self.view(self.open) {
                         let graph = graph.clone();
-                        graph.update(cx, |graph, cx| graph.step_yaw(cx));
+                        graph.update(cx, Graph3dView::step_yaw);
                         cx.stop_propagation();
                     }
                 }

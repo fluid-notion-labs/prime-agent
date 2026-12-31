@@ -8,7 +8,7 @@
 //! via the keymap.
 
 use gpui::prelude::*;
-use gpui::{App, Bounds, Focusable, Point, WindowBounds, WindowOptions, px, size};
+use gpui::{px, size, App, Bounds, Focusable, Point, WindowBounds, WindowOptions};
 use gpui_platform::application;
 use pa_daemon::socket::resolve_daemon_socket_path;
 
@@ -120,14 +120,9 @@ fn main() {
                         let telemetry_root = merida_root.clone();
                         // Settings and install-id disk work stays off the paint thread.
                         drop(runtime_handle.spawn_blocking(move || {
-                            let agent_dir = match pa_types::platform::dirs::agent_dir() {
-                                Some(path) => path,
-                                None => {
-                                    eprintln!(
-                                        "pa-merida: telemetry disabled: agent dir unavailable"
-                                    );
-                                    return;
-                                }
+                            let Some(agent_dir) = pa_types::platform::dirs::agent_dir() else {
+                                eprintln!("pa-merida: telemetry disabled: agent dir unavailable");
+                                return;
                             };
                             let settings = pa_core::settings::SettingsManager::create(
                                 &telemetry_root,
@@ -240,7 +235,7 @@ fn main() {
                             while let Some(client) = telemetry_rx.recv().await {
                                 if view
                                     .update(cx, |app: &mut MeridaApp, cx| {
-                                        app.set_telemetry(client, cx)
+                                        app.set_telemetry(client, cx);
                                     })
                                     .is_err()
                                 {
