@@ -3,8 +3,8 @@
 
 use gpui::prelude::*;
 use gpui::{
-    ClickEvent, Context, Entity, EventEmitter, Render, Role, SharedString, UniformListScrollHandle,
-    Window, div, px, rgb, uniform_list,
+    div, px, rgb, uniform_list, ClickEvent, Context, Entity, EventEmitter, Render, Role,
+    SharedString, UniformListScrollHandle, Window,
 };
 
 use crate::app_state::{AppMode, AppState};
@@ -84,6 +84,8 @@ impl Render for SessionTreeView {
                             let is_selected = idx == selected;
                             let (glyph, glyph_color) = kind_glyph(row.node.kind);
                             let status_color = status_color(row.node.status);
+                            // Tree depth is tiny; f32 pixel precision is never the limit here.
+                            #[allow(clippy::cast_precision_loss)]
                             let pad = BASE_PAD + INDENT * row.depth as f32;
                             let row_bg = if is_selected { ROW_SEL } else { ROW_BG };
                             let label: SharedString = row.node.label.clone().into();

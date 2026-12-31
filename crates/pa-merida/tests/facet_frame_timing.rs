@@ -13,8 +13,8 @@ use std::time::Duration;
 use gpui::TestAppContext;
 use pa_merida::app_state::{AppMode, MessageSink, TranscriptRow};
 use timing::{
-    HeadlessApp, Samples, apply_rows, open_headless, timed_frame, timed_keystroke,
-    timed_rows_event, transcript_rows,
+    apply_rows, open_headless, timed_frame, timed_keystroke, timed_rows_event, transcript_rows,
+    HeadlessApp, Samples,
 };
 
 /// One user action (facet switch, row event, keystroke) must paint within this
