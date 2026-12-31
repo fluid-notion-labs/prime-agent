@@ -119,11 +119,11 @@ async fn run_rolling_summary(
         )
     };
     let boundary_start = rolling_summary::summarizable_start(&entries);
-    // Chunk rows are bookkeeping, not content: the span ends at the newest
-    // non-chunk row.
-    let Some(end) = entries
-        .iter()
-        .rposition(|entry| !matches!(entry, FileEntry::SummaryChunk { .. }))
+    let settings = engine.session.compaction_settings(&model);
+    // The span ends at the cut compaction would pick now, so the chunk
+    // folds as a full cover instead of reaching into the kept tail.
+    let Some(end) =
+        rolling_summary::chunk_end(&entries, boundary_start, settings.keep_recent_tokens)
     else {
         return;
     };
@@ -155,7 +155,6 @@ async fn run_rolling_summary(
         })
         .map(|summary| pa_core::session_engine::compaction_utils::strip_file_list_blocks(&summary))
         .filter(|summary| !summary.is_empty());
-    let settings = engine.session.compaction_settings(&model);
     let request = pa_core::session_engine::compaction_exec::build_summarization_request(
         &messages,
         None,

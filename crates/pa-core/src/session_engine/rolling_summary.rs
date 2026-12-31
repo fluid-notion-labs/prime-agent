@@ -195,6 +195,29 @@ pub fn chunk_cover(
     }
 }
 
+/// The index the background chunk ends at: the newest non-chunk row at or
+/// before the cut compaction would pick now. Ending at the cut lets
+/// [`chunk_cover`] fold the chunk as `Full`; a chunk reaching into the kept
+/// tail never folds. `None` when no row lies in `[boundary_start..cut)`.
+#[must_use]
+pub fn chunk_end(
+    entries: &[FileEntry],
+    boundary_start: usize,
+    keep_recent_tokens: u64,
+) -> Option<usize> {
+    let cut =
+        compaction::find_cut_point(entries, boundary_start, entries.len(), keep_recent_tokens);
+    let history_end = if cut.is_split_turn {
+        cut.turn_start_index.unwrap_or(cut.first_kept_entry_index)
+    } else {
+        cut.first_kept_entry_index
+    };
+    entries[..history_end]
+        .iter()
+        .rposition(|entry| !matches!(entry, FileEntry::SummaryChunk { .. }))
+        .filter(|end| *end >= boundary_start)
+}
+
 /// The model-visible messages of the summarizable span `[start..end]` —
 /// the background job's input, filtered by the same row rule the blocking
 /// summarizer uses.
