@@ -16,12 +16,12 @@ use pa_merida::build_info::BuildInfo;
 use pa_merida::composer::Composer;
 use pa_merida::current_model::CurrentModel;
 use pa_merida::demos::DemoId;
-use pa_merida::keymap::{swap_ctrl_alt, Action, Binding, KeyTier, BINDINGS};
 use pa_merida::dev_relay::{
     dispatch_actions, relay_action_to_request, KeyAction, RelayAction, RelayActionKind,
 };
 use pa_merida::devforge::{dead_seam, DevforgeCmd, DevforgeEvent, ScenarioStatus};
 use pa_merida::devforge_panel::DevforgePanel;
+use pa_merida::keymap::{swap_ctrl_alt, Action, Binding, KeyTier, BINDINGS};
 use pa_merida::merida_app::MeridaApp;
 use pa_merida::sidebar::SidebarView;
 use serde_json::{json, Value};
@@ -1715,7 +1715,10 @@ fn wrong_inner_circle_keys(app: &App, cx: &mut VisualTestContext, swapped: bool)
     let mut wrong = Vec::new();
     for b in BINDINGS.iter().filter(|b| b.tier == KeyTier::InnerCircle) {
         let Some(expected) = mode_from_chat(b.action) else {
-            wrong.push(format!("{:?} is inner-circle but not a mode switch", b.action));
+            wrong.push(format!(
+                "{:?} is inner-circle but not a mode switch",
+                b.action
+            ));
             continue;
         };
         let text = keystroke_text(b, swapped);
@@ -1751,6 +1754,89 @@ fn every_inner_circle_binding_reaches_its_mode_in_table_form(cx: &mut TestAppCon
     );
 }
 
+// (key that opens the start mode from Chat, start mode, expected result per column)
+fn inner_circle_matrix_rows() -> [(Option<&'static str>, AppMode, [AppMode; 8]); 7] {
+    use AppMode::{Chat, Help, ModelChooser, SessionTree, Synopsis, Tasklist, ViewPicker};
+    [
+        (
+            None,
+            Chat,
+            [
+                Tasklist,
+                ViewPicker,
+                ModelChooser,
+                SessionTree,
+                Synopsis,
+                Synopsis,
+                SessionTree,
+                Help,
+            ],
+        ),
+        (
+            Some("ctrl-t"),
+            Tasklist,
+            [
+                Chat, Tasklist, Tasklist, Tasklist, Tasklist, Tasklist, Tasklist, Tasklist,
+            ],
+        ),
+        (
+            Some("ctrl-p"),
+            ViewPicker,
+            [
+                ViewPicker, Chat, ViewPicker, ViewPicker, ViewPicker, ViewPicker, ViewPicker,
+                ViewPicker,
+            ],
+        ),
+        (
+            Some("alt-m"),
+            ModelChooser,
+            [
+                ModelChooser,
+                ModelChooser,
+                Chat,
+                ModelChooser,
+                ModelChooser,
+                ModelChooser,
+                ModelChooser,
+                ModelChooser,
+            ],
+        ),
+        (
+            Some("ctrl-shift-s"),
+            SessionTree,
+            [
+                SessionTree,
+                SessionTree,
+                SessionTree,
+                Chat,
+                Synopsis,
+                Chat,
+                Synopsis,
+                SessionTree,
+            ],
+        ),
+        (
+            Some("ctrl-shift-y"),
+            Synopsis,
+            [
+                Synopsis,
+                Synopsis,
+                Synopsis,
+                SessionTree,
+                Chat,
+                SessionTree,
+                Chat,
+                Synopsis,
+            ],
+        ),
+        (
+            Some("f1"),
+            Help,
+            [Help, Help, Help, Help, Help, Help, Help, Chat],
+        ),
+    ]
+}
+
 #[gpui::test]
 fn inner_circle_keys_from_every_mode_follow_the_matrix(cx: &mut TestAppContext) {
     use AppMode::{Chat, Help, ModelChooser, SessionTree, Synopsis, Tasklist, ViewPicker};
@@ -1765,26 +1851,18 @@ fn inner_circle_keys_from_every_mode_follow_the_matrix(cx: &mut TestAppContext) 
         "ctrl-shift-right",
         "f1",
     ];
-    // (key that opens the start mode from Chat, start mode, expected result per column)
-    let rows: [(Option<&str>, AppMode, [AppMode; 8]); 7] = [
-        (None, Chat, [Tasklist, ViewPicker, ModelChooser, SessionTree, Synopsis, Synopsis, SessionTree, Help]),
-        (Some("ctrl-t"), Tasklist, [Chat, Tasklist, Tasklist, Tasklist, Tasklist, Tasklist, Tasklist, Tasklist]),
-        (Some("ctrl-p"), ViewPicker, [ViewPicker, Chat, ViewPicker, ViewPicker, ViewPicker, ViewPicker, ViewPicker, ViewPicker]),
-        (Some("alt-m"), ModelChooser, [ModelChooser, ModelChooser, Chat, ModelChooser, ModelChooser, ModelChooser, ModelChooser, ModelChooser]),
-        (Some("ctrl-shift-s"), SessionTree, [SessionTree, SessionTree, SessionTree, Chat, Synopsis, Chat, Synopsis, SessionTree]),
-        (Some("ctrl-shift-y"), Synopsis, [Synopsis, Synopsis, Synopsis, SessionTree, Chat, SessionTree, Chat, Synopsis]),
-        (Some("f1"), Help, [Help, Help, Help, Help, Help, Help, Help, Chat]),
-    ];
     let (app, cx) = open(cx);
     let mut wrong = Vec::new();
-    for (opener, start, expected) in rows {
+    for (opener, start, expected) in inner_circle_matrix_rows() {
         for (key, want) in keys.iter().zip(expected) {
             if let Some(opener) = opener {
                 press(&app, cx, opener);
             }
             let at_start = app.state.read_with(cx, |s, _| s.mode());
             if at_start != start {
-                wrong.push(format!("{opener:?}: expected start {start:?}, got {at_start:?}"));
+                wrong.push(format!(
+                    "{opener:?}: expected start {start:?}, got {at_start:?}"
+                ));
             }
             press(&app, cx, key);
             let got = app.state.read_with(cx, |s, _| s.mode());
