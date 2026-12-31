@@ -83,6 +83,7 @@ run)
   env -u PRIME_AGENT_INTERNAL_DAEMON_WORKER_SCRIPT ${DAEMON_HOME:+HOME=$DAEMON_HOME} "$BIN" --daemon-socket "$SOCK" "${REST[@]}"
   rc=$?
   "$SELF" stop >/dev/null 2>&1
+  "$(dirname "$SELF")/scan-errors.sh" "${MTEST_RUN_DIR:-$ROOT}" "$MLOG" "$DLOG" || rc=1
   exit $rc ;;
 sway-up)
   # headless sway + lite daemon + merida, all private. Drive with: mtest.sh sway-env then wtype/grim.

@@ -531,6 +531,19 @@ def run_selftest():
         import curses as _c
         print("  PASS: curses importable")
 
+        # 10. scan-errors.sh: clean log passes, ERROR line fails and is recorded
+        import subprocess as _sp
+        scan = Path(__file__).with_name("scan-errors.sh")
+        logd = Path(tmp) / "scan"
+        logd.mkdir()
+        (logd / "ok.log").write_text("2026 INFO a: fine\n2026 WARN a: meh\n")
+        (logd / "bad.log").write_text("2026 INFO a: fine\n2026 ERROR bevy: boom\n")
+        r = _sp.run([str(scan), str(logd / "o1"), str(logd / "ok.log")], capture_output=True, text=True)
+        assert r.returncode == 0, f"scan clean: {r.returncode} {r.stderr!r}"
+        r = _sp.run([str(scan), str(logd / "o2"), str(logd / "ok.log"), str(logd / "bad.log")], capture_output=True, text=True)
+        assert r.returncode == 1 and "boom" in (logd / "o2" / "errors.txt").read_text(), f"scan bad: {r.returncode} {r.stderr!r}"
+        print("  PASS: scan-errors.sh clean passes, ERROR fails")
+
         print("selftest: ALL PASSED")
 
 
