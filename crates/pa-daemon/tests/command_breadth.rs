@@ -160,6 +160,10 @@ const WIRE_FIXTURES: &[(&str, &str)] = &[
         r#"{"type": "get_session_stats", "activeSessionId": "sess"}"#,
     ),
     (
+        "get_rolling_report",
+        r#"{"type": "get_rolling_report", "activeSessionId": "sess"}"#,
+    ),
+    (
         "get_context_tree",
         r#"{"type": "get_context_tree", "activeSessionId": "sess"}"#,
     ),

@@ -1,0 +1,1 @@
+- Added a read-only `get_rolling_report` daemon command that reports a session's rolling summary chunks: the cut, which chunk would fold and why not, and summarizer spend.

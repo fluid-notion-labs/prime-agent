@@ -71,6 +71,7 @@ impl Worker {
             "get_session_messages" => self.handle_get_session_messages(payload).await,
             "get_session_header" => self.handle_get_session_header(),
             "get_session_stats" => self.handle_get_session_stats(),
+            "get_rolling_report" => self.handle_get_rolling_report().await,
             "get_model_catalog" => self.handle_get_model_catalog(),
             "get_queue" => self.handle_get_queue(),
             "clear_queue" => self.handle_clear_queue(),

@@ -788,6 +788,13 @@ pub enum DaemonCommand {
         #[serde(flatten)]
         rest: JsonMap,
     },
+    GetRollingReport {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        active_session_id: String,
+        #[serde(flatten)]
+        rest: JsonMap,
+    },
     GetContextTree {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         id: Option<String>,

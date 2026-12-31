@@ -66,6 +66,64 @@ impl Worker {
         response_success(None, "get_semantic_edges", Some(value))
     }
 
+    /// `get_rolling_report`: what the session's rolling summary chunks cover
+    /// and cost. The session file is read on the blocking pool, off the
+    /// worker's core lock, so the request never holds a turn or a paint.
+    pub(crate) async fn handle_get_rolling_report(&self) -> DaemonResponse {
+        if let Err(response) = self.require_created("get_rolling_report") {
+            return response;
+        }
+        let (path, cwd) = {
+            let core = self.core.lock().unwrap();
+            (
+                core.store.as_ref().map(|store| store.path.clone()),
+                core.cwd.clone(),
+            )
+        };
+        let Some(path) = path else {
+            return response_failure(
+                None,
+                "get_rolling_report",
+                "Session is still initializing",
+                None,
+            );
+        };
+        let model_id = match self.engine.model_identity() {
+            (Some(provider), Some(model)) => format!("{provider}/{model}"),
+            _ => String::new(),
+        };
+        let keep_recent_tokens =
+            pa_core::settings::SettingsManager::create(&cwd, &self.config.agent_dir)
+                .settings()
+                .compaction
+                .clone()
+                .unwrap_or_default()
+                .keep_recent_tokens
+                .unwrap_or(pa_core::session_engine::compaction::DEFAULT_KEEP_RECENT_TOKENS);
+        let report = tokio::task::spawn_blocking(move || {
+            let entries = pa_core::session::manager::load_entries_from_file(&path, false);
+            pa_core::session_engine::rolling_summary::rolling_report(
+                &entries,
+                &model_id,
+                keep_recent_tokens,
+            )
+        })
+        .await;
+        match report {
+            Ok(report) => response_success(
+                None,
+                "get_rolling_report",
+                Some(serde_json::to_value(&report).unwrap_or(Value::Null)),
+            ),
+            Err(error) => response_failure(
+                None,
+                "get_rolling_report",
+                &format!("rolling report failed: {error}"),
+                None,
+            ),
+        }
+    }
+
     /// `get_context_tree`: the root is the session itself (usage totals over
     /// the persisted branch, ghost-parent gaps bridged); the children are the
     /// live RLM roster plus every persisted child dir (tombstoned ids stay
