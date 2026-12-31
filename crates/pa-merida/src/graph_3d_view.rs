@@ -9,9 +9,9 @@ use std::sync::Arc;
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    Context, Entity, ImageSource, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ObjectFit, Pixels, Point, Render, RenderImage, ScrollWheelEvent, SharedString, Window, canvas,
-    div, img, px, rgb,
+    canvas, div, img, px, rgb, Context, Entity, ImageSource, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, Point, Render, RenderImage, ScrollWheelEvent,
+    SharedString, Window,
 };
 use serde_json::{Map, Value};
 
@@ -134,6 +134,10 @@ fn clamped_u32(value: f32, min: f32, max: f32) -> u32 {
 }
 
 impl Render for Graph3dView {
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one-pass GPUI element tree build; splitting fragments the panel layout"
+    )]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.graph.poll();
         let (measured_width, measured_height) = self.measured.get();

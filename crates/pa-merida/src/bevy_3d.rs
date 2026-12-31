@@ -17,11 +17,11 @@ use bevy::{
     camera::RenderTarget,
     prelude::*,
     render::{
-        RenderPlugin,
         pipelined_rendering::PipelinedRenderingPlugin,
         render_resource::{PollType, TextureFormat},
         renderer::RenderDevice,
         view::screenshot::{Screenshot, ScreenshotCaptured},
+        RenderPlugin,
     },
     window::{ExitCondition, WindowPlugin},
 };
@@ -224,6 +224,10 @@ impl RenderState {
             if image_target.handle.id() == target.id() {
                 // The manual target swap kept the previous aspect in bevy's
                 // automatic camera update. Refresh it before rendering.
+                #[allow(
+                    clippy::cast_precision_loss,
+                    reason = "pixel dimensions are small and exact in f32"
+                )]
                 projection.update(width as f32, height as f32);
             }
         }
@@ -380,6 +384,10 @@ struct GraphSceneState {
 
 /// Reuses graph entities and GPU assets until the scene itself changes.
 /// Camera orbit and the render target are updated for every request.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one linear spawn-and-update pass; entity ordering matters and splitting obscures it"
+)]
 fn spawn_scene(
     world: &mut World,
     scene: &Scene3d,
@@ -1011,9 +1019,13 @@ mod tests {
     fn square_geometry(bitmap: &Bitmap) -> SquareGeometry {
         let mut rows = Vec::new();
         for y in 0..bitmap.height {
+            #[allow(
+                clippy::cast_precision_loss,
+                reason = "pixel coordinates are small and exact in f32"
+            )]
             let mut xs = (0..bitmap.width).filter(|&x| pixel(bitmap, x as f32, y as f32)[3] >= 128);
             if let Some(left) = xs.next() {
-                let right = xs.last().unwrap_or(left);
+                let right = xs.next_back().unwrap_or(left);
                 rows.push((y, left, right));
             }
         }
