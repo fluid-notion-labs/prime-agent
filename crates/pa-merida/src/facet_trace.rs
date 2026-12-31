@@ -13,6 +13,7 @@
 //! also prints one `frame` line per root render and per frame end.
 
 use std::cell::RefCell;
+use std::fmt::Write;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -236,16 +237,16 @@ pub fn finish() {
         phases: switch.phases,
         marks: switch.marks,
     };
-    let phases: String = report
-        .phases
-        .iter()
-        .map(|(name, time)| format!(" {name}={:.1}ms", time.as_secs_f64() * 1000.0))
-        .collect();
-    let marks: String = report
-        .marks
-        .iter()
-        .map(|(name, time)| format!(" @{name}={:.1}ms", time.as_secs_f64() * 1000.0))
-        .collect();
+    let mut phases = String::new();
+    for (name, time) in &report.phases {
+        // Writing to a `String` never fails.
+        let _ = write!(phases, " {name}={:.1}ms", time.as_secs_f64() * 1000.0);
+    }
+    let mut marks = String::new();
+    for (name, time) in &report.marks {
+        // Writing to a `String` never fails.
+        let _ = write!(marks, " @{name}={:.1}ms", time.as_secs_f64() * 1000.0);
+    }
     tracing::info!(
         target: "pa_merida::facet",
         "t={:.1} facet-switch {:?}->{:?} total={:.1}ms{phases}{marks} other={:.1}ms",

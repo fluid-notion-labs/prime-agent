@@ -72,6 +72,9 @@ pub struct MeridaApp {
 }
 
 impl Render for MeridaApp {
+    // One match arm per view mode, each building its own layout tree;
+    // splitting would scatter the layout across many small helpers.
+    #[allow(clippy::too_many_lines)]
     fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let _trace = facet_trace::phase("app_render");
         crate::frame_stats::root_render();
@@ -369,6 +372,11 @@ impl MeridaApp {
         demo
     }
 
+    /// Show `id` in the demo screen, creating the demo entity when needed.
+    ///
+    /// # Panics
+    /// Panics if the demo entity is absent right after the creation branch
+    /// above ran; the `expect` documents that invariant.
     pub fn show_demo(&mut self, id: DemoId, window: &mut Window, cx: &mut gpui::Context<Self>) {
         if self.demo.is_none() {
             self.demo = Some(self.new_demo(None, window, cx));
