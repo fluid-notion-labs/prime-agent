@@ -230,6 +230,18 @@ pub fn custom_message_entries(message: &Value) -> Vec<ChatEntry> {
         // Received mail and inbox notices stay out of the terminal transcript: they still
         // reach the model, the session log, and the session wake, but a row per message is
         // too much noise (operator ruling 2026-11-29).
+        // The spawn kickoff is the child's brief: the one received mail row the
+        // transcript keeps, so the top of a subagent shows what it was tasked with.
+        AGENT_MESSAGE_CUSTOM_TYPE if is_spawn_kickoff(details) => {
+            let brief = details
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            vec![generic_panel_entry(
+                "task from parent",
+                &serde_json::json!({ "content": brief }),
+            )]
+        }
         AGENT_MESSAGE_CUSTOM_TYPE | INBOX_NOTICE_CUSTOM_TYPE => Vec::new(),
         ASYNC_BASH_COMPLETION_CUSTOM_TYPE => vec![ChatEntry::ShellCompletion(Box::new(
             shell_completion_row(message, details),
@@ -269,6 +281,18 @@ pub fn custom_message_entries(message: &Value) -> Vec<ChatEntry> {
         // (those types persist with `display: false` and render nothing).
         _ => vec![generic_panel_entry(custom_type, message)],
     }
+}
+
+/// Id prefix of the daemon's spawn kickoff row (`pa-core` `SPAWN_KICKOFF_ID_PREFIX`;
+/// pa-tui does not link the engine, so the wire value is repeated here).
+const SPAWN_KICKOFF_ID_PREFIX: &str = "spawn:";
+
+fn is_spawn_kickoff(details: &Value) -> bool {
+    details
+        .get("id")
+        .and_then(Value::as_str)
+        .is_some_and(|id| id.starts_with(SPAWN_KICKOFF_ID_PREFIX))
+        && details.get("message").is_some_and(Value::is_string)
 }
 
 /// TS `CustomMessageComponent` fallthrough: the `[<customType>]` guttered
@@ -918,6 +942,24 @@ mod tests {
                     && row.outcome == ShellCompletionOutcome::Failed
                     && row.content == "[factory-progress run:run-1] budget_exceeded: all nodes settled"
         ));
+    }
+
+    #[test]
+    fn the_spawn_kickoff_renders_the_brief_as_a_panel() {
+        let entries = decoded(&json!({
+            "role": "custom",
+            "customType": AGENT_MESSAGE_CUSTOM_TYPE,
+            "content": "[task from parent]\n\nship the lane",
+            "display": true,
+            "details": { "id": "spawn:child-1", "message": "ship the lane", "from": { "sessionName": "parent" } },
+        }));
+        assert_eq!(
+            entries,
+            vec![ChatEntry::CustomPanel(Box::new(CustomPanelRow {
+                custom_type: "task from parent".to_string(),
+                content: "ship the lane".to_string(),
+            }))]
+        );
     }
 
     /// Received mail and inbox notices stay out of the terminal transcript,

@@ -1,0 +1,1 @@
+- Subagent transcripts now show the parent's brief at the top.
