@@ -412,6 +412,23 @@ impl DaemonClient {
             .to_owned())
     }
 
+    /// The session's rolling summaries report (`get_rolling_report`).
+    ///
+    /// # Errors
+    ///
+    /// Transport failure, timeout, or a daemon refusal.
+    pub async fn get_rolling_report(&self, active_session_id: &str) -> Result<Value> {
+        self.session_command_data(
+            DaemonCommand::GetRollingReport {
+                id: None,
+                active_session_id: active_session_id.to_owned(),
+                rest: Map::new(),
+            },
+            "get_rolling_report",
+        )
+        .await
+    }
+
     /// Detach from a session without closing the daemon connection.
     ///
     /// # Errors

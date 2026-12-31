@@ -8,6 +8,7 @@
 use crate::build_info::BuildInfo;
 use crate::current_model::CurrentModel;
 use crate::model_chooser::{ChooserState, ModelEntry};
+use crate::rolling_model::RollingModel;
 use crate::session_tree_model::{FlatRow, SessionListRequest, SessionRef, SessionTreeModel};
 use crate::task_item::TaskItem;
 use gpui::{px, ListAlignment, ListOffset, ListState};
@@ -49,6 +50,8 @@ pub enum AppMode {
     ModelChooser,
     /// Full-screen session tree facet (ctrl-shift-S).
     SessionTree,
+    /// Full-screen rolling summaries facet: timeline, chunks, spend.
+    Rolling,
     /// Help overlay listing the keymap (F1).
     Help,
 }
@@ -59,11 +62,14 @@ impl AppMode {
     /// (tasklist, picker, chooser) are not facets.
     #[must_use]
     pub fn is_facet(self) -> bool {
-        matches!(self, AppMode::Chat | AppMode::SessionTree)
+        matches!(
+            self,
+            AppMode::Chat | AppMode::SessionTree | AppMode::Rolling
+        )
     }
 
     /// The facet order used by the indicator strip and facet cycling.
-    pub const FACETS: &'static [AppMode] = &[AppMode::Chat, AppMode::SessionTree];
+    pub const FACETS: &'static [AppMode] = &[AppMode::Chat, AppMode::SessionTree, AppMode::Rolling];
 }
 
 /// One entry in the view-filter picker.
@@ -214,6 +220,7 @@ impl EarlyQueue {
             Some(AppMode::ViewPicker) => Some("loading, view picker queued"),
             Some(AppMode::ModelChooser) => Some("loading, model chooser queued"),
             Some(AppMode::SessionTree) => Some("loading, session tree queued"),
+            Some(AppMode::Rolling) => Some("loading, rolling summaries queued"),
             Some(AppMode::Help) => Some("loading, help queued"),
             Some(AppMode::Chat) | None => None,
         }
@@ -227,6 +234,10 @@ pub trait MessageSink {
     /// Ask the daemon for the models it can use now; the answer arrives as
     /// [`UiUpdate::Models`]. Sinks with no daemon behind them ignore it.
     fn request_models(&mut self) {}
+
+    /// Fetch the open session's rolling summaries report; the answer arrives
+    /// as [`UiUpdate::Rolling`]. Sinks with no daemon behind them ignore it.
+    fn request_rolling(&mut self) {}
 
     /// Refresh the read-only session tree.
     fn request_sessions(&mut self, _request: SessionListRequest) {}
@@ -281,6 +292,8 @@ pub struct AppState {
     session_tree: SessionTreeModel,
     /// Generation rejects late list replies.
     session_list_generation: u64,
+    /// Rolling summaries facet: the last report for the open session.
+    rolling: RollingModel,
 }
 
 impl AppState {
@@ -309,6 +322,7 @@ impl AppState {
             transcript_revision: 0,
             session_tree: SessionTreeModel::mock(),
             session_list_generation: 0,
+            rolling: RollingModel::default(),
         }
     }
 
@@ -352,6 +366,7 @@ impl AppState {
             self.model = None;
             self.busy = false;
             self.send_error = None;
+            self.rolling = RollingModel::default();
             self.transcript_revision += 1;
             self.transcript_list.scroll_to(ListOffset::default());
         }
@@ -449,9 +464,11 @@ impl AppState {
             AppMode::Tasklist => AppMode::Chat,
             // Overlays and facet modes are closed by their own toggles,
             // not toggle_tasklist.
-            AppMode::ViewPicker | AppMode::ModelChooser | AppMode::SessionTree | AppMode::Help => {
-                self.mode
-            }
+            AppMode::ViewPicker
+            | AppMode::ModelChooser
+            | AppMode::SessionTree
+            | AppMode::Rolling
+            | AppMode::Help => self.mode,
         };
         true
     }
@@ -468,7 +485,11 @@ impl AppState {
         match self.mode {
             AppMode::SessionTree => self.mode = AppMode::Chat,
             AppMode::Chat => self.mode = AppMode::SessionTree,
-            AppMode::Tasklist | AppMode::ViewPicker | AppMode::ModelChooser | AppMode::Help => {}
+            AppMode::Tasklist
+            | AppMode::ViewPicker
+            | AppMode::ModelChooser
+            | AppMode::Rolling
+            | AppMode::Help => {}
         }
         true
     }
@@ -493,12 +514,13 @@ impl AppState {
             AppMode::Tasklist
             | AppMode::ViewPicker
             | AppMode::ModelChooser
-            | AppMode::SessionTree => false,
+            | AppMode::SessionTree
+            | AppMode::Rolling => false,
         }
     }
 
     /// Cycle between facets (ctrl-shift-left = prev, ctrl-shift-right =
-    /// next). Only cycles among facet modes (chat, session tree);
+    /// next). Only cycles among facet modes (chat, session tree, rolling);
     /// from an overlay it does nothing. Before the UI is ready the target
     /// facet is queued (the current facet is Chat by default then).
     /// Returns `true` when the key was handled.
@@ -525,6 +547,14 @@ impl AppState {
         }
         self.mode = AppMode::Chat;
         true
+    }
+
+    // ── rolling summaries facet ───────────────────────────────────────────
+
+    /// The last rolling summaries report for the open session.
+    #[must_use]
+    pub fn rolling(&self) -> &RollingModel {
+        &self.rolling
     }
 
     // ── tasks ─────────────────────────────────────────────────────────────
@@ -630,9 +660,11 @@ impl AppState {
                 self.mode = AppMode::ViewPicker;
                 true
             }
-            AppMode::Tasklist | AppMode::ModelChooser | AppMode::SessionTree | AppMode::Help => {
-                false
-            }
+            AppMode::Tasklist
+            | AppMode::ModelChooser
+            | AppMode::SessionTree
+            | AppMode::Rolling
+            | AppMode::Help => false,
         }
     }
 
@@ -654,7 +686,11 @@ impl AppState {
                 self.mode = AppMode::ModelChooser;
                 true
             }
-            AppMode::Tasklist | AppMode::ViewPicker | AppMode::SessionTree | AppMode::Help => false,
+            AppMode::Tasklist
+            | AppMode::ViewPicker
+            | AppMode::SessionTree
+            | AppMode::Rolling
+            | AppMode::Help => false,
         }
     }
 
@@ -796,6 +832,10 @@ impl AppState {
                     notify();
                 }
             }
+            UiUpdate::Rolling(model) => {
+                self.rolling = model;
+                notify();
+            }
             UiUpdate::Ready => {
                 let changed = self.set_ready();
                 if changed {
@@ -887,6 +927,8 @@ pub enum UiUpdate {
         request: SessionListRequest,
         error: String,
     },
+    /// The open session's rolling summaries report (or why it failed).
+    Rolling(RollingModel),
     /// The wiring has attached to a session; initial data is loaded.
     Ready,
     /// A send attempt failed; show without disconnecting.
@@ -911,6 +953,7 @@ impl UiUpdate {
             Self::Tasks(_) => "tasks",
             Self::Sessions { .. } => "sessions",
             Self::SessionTreeError { .. } => "session_tree_error",
+            Self::Rolling(_) => "rolling",
             Self::Ready => "ready",
             Self::Error(_) => "error",
             Self::Busy(_) => "busy",

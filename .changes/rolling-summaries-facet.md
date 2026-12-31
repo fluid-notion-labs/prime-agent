@@ -1,0 +1,1 @@
+- Added a rolling summaries facet to Merida: a timeline with the compaction boundary and cut, a chunk table with the next-compaction verdict, and summarizer spend.

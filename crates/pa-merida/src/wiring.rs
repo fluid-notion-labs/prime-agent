@@ -16,6 +16,7 @@ use crate::current_model::CurrentModel;
 use crate::daemon_client::{DaemonClient, DaemonEvent};
 use crate::devforge::{parse_directive, DevforgeCmd, DevforgeSeam};
 use crate::model_chooser::ModelEntry;
+use crate::rolling_model::RollingModel;
 use crate::session_tree_model::{SessionListRequest, SessionTreeModel};
 use crate::task_item::TaskItem;
 use crate::transcript::TranscriptModel;
@@ -46,6 +47,7 @@ enum Outgoing {
     Prompt(String),
     ListModels,
     ListSessions(SessionListRequest),
+    GetRolling,
     OpenSession(String),
     SetModel { provider: String, model_id: String },
 }
@@ -62,6 +64,10 @@ impl MessageSink for DaemonSink {
 
     fn request_models(&mut self) {
         let _ = self.outbox.send(Outgoing::ListModels);
+    }
+
+    fn request_rolling(&mut self) {
+        let _ = self.outbox.send(Outgoing::GetRolling);
     }
 
     fn request_sessions(&mut self, request: SessionListRequest) {
@@ -188,6 +194,26 @@ fn spawn_list_models(client: &DaemonClient, scope: SessionScope, ui: &UnboundedS
                 );
             }
         }
+    });
+}
+
+/// Fetch the rolling summaries report off the paint path.
+fn spawn_rolling_report(
+    client: &DaemonClient,
+    scope: SessionScope,
+    ui: &UnboundedSender<UiUpdate>,
+) {
+    let client = client.clone();
+    let ui = ui.clone();
+    tokio::spawn(async move {
+        let model = match client.get_rolling_report(&scope.session).await {
+            Ok(data) => RollingModel::from_reply(&data),
+            Err(error) => {
+                warn!("get_rolling_report: {error:#}");
+                RollingModel::Failed(format!("Could not load rolling summaries: {error}"))
+            }
+        };
+        scope.send(&ui, UiUpdate::Rolling(model));
     });
 }
 
@@ -436,6 +462,9 @@ async fn pump(
                 None => return,
                 Some(Outgoing::ListModels) => {
                     spawn_list_models(&client, scope.clone(), &ui);
+                }
+                Some(Outgoing::GetRolling) => {
+                    spawn_rolling_report(&client, scope.clone(), &ui);
                 }
                 Some(Outgoing::ListSessions(request)) => {
                     spawn_session_tree_refresh(&client, &ui, request);

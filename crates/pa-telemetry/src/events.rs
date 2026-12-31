@@ -258,6 +258,25 @@ impl MeridaDrivenPanelOpened {
     }
 }
 
+/// `merida rolling summaries opened`: adoption of the rolling summaries facet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MeridaRollingSummariesOpened {
+    /// Summary chunks in the report on screen.
+    pub chunk_count: u64,
+    /// Timeline rows in the report on screen.
+    pub row_count: u64,
+}
+
+impl MeridaRollingSummariesOpened {
+    /// Record the opening on the shared lifecycle telemetry client.
+    pub fn track(&self, client: &TelemetryClient) {
+        let mut properties = Properties::new();
+        properties.set("chunk_count", Value::from(self.chunk_count));
+        properties.set("row_count", Value::from(self.row_count));
+        client.track("merida rolling summaries opened", properties);
+    }
+}
+
 /// `update_homebrew_refusal`: an installer update rejected because Homebrew
 /// owns the executable. Only the fixed formula/cask layout kind is recorded.
 #[derive(Debug, Clone, Copy)]
