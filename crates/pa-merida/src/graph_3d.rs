@@ -68,6 +68,10 @@ impl CameraState {
         self.distance = (self.distance * factor).clamp(MIN_CAMERA_DISTANCE, MAX_CAMERA_DISTANCE);
     }
 
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "YAW_STEPS is a small constant, exact in f32"
+    )]
     pub(crate) fn step_yaw(&mut self) {
         self.yaw = (self.yaw + TAU / YAW_STEPS as f32).rem_euclid(TAU);
     }
@@ -75,7 +79,8 @@ impl CameraState {
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
-        reason = "yaw is finite and wrapped to one positive turn"
+        clippy::cast_precision_loss,
+        reason = "yaw is finite and wrapped to one positive turn; YAW_STEPS is small and exact in f32"
     )]
     pub(crate) fn yaw_step(&self) -> u32 {
         (self.yaw / TAU * YAW_STEPS as f32).round() as u32 % YAW_STEPS
@@ -240,6 +245,10 @@ mod tests {
 
         camera.step_yaw();
         assert_eq!(camera.yaw_step(), 1);
+        #[allow(
+            clippy::cast_precision_loss,
+            reason = "YAW_STEPS is a small constant, exact in f32"
+        )]
         assert!((camera.yaw - TAU / YAW_STEPS as f32).abs() < 1e-5);
     }
 

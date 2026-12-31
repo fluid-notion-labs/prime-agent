@@ -53,7 +53,7 @@ pub(crate) enum Slot {
 /// are only ever called on a worker thread, never from paint.
 pub(crate) trait Renderer: Send + Sync + 'static {
     /// Render `key` to a bitmap, or return a short human-readable error.
-    /// `width` and `height` are logical pixels. Renderers with HiDPI support
+    /// `width` and `height` are logical pixels. Renderers with `HiDPI` support
     /// scale the bitmap by `dpi_milli`.
     fn render(&self, key: ViewKey) -> Result<Bitmap, String>;
 }
@@ -127,7 +127,11 @@ impl Viewport {
     pub(crate) const MAX_ZOOM: f32 = 8.0;
 
     pub(crate) fn identity() -> Self {
-        Self { pan_x: 0.0, pan_y: 0.0, zoom: 1.0 }
+        Self {
+            pan_x: 0.0,
+            pan_y: 0.0,
+            zoom: 1.0,
+        }
     }
 
     pub(crate) fn screen_to_content(self, x: f32, y: f32) -> (f32, f32) {
@@ -138,7 +142,11 @@ impl Viewport {
     pub(crate) fn zoom_at(self, x: f32, y: f32, factor: f32) -> Self {
         let zoom = (self.zoom * factor).clamp(Self::MIN_ZOOM, Self::MAX_ZOOM);
         let (cx, cy) = self.screen_to_content(x, y);
-        Self { pan_x: x - cx * zoom, pan_y: y - cy * zoom, zoom }
+        Self {
+            pan_x: x - cx * zoom,
+            pan_y: y - cy * zoom,
+            zoom,
+        }
     }
 }
 
@@ -258,11 +266,20 @@ mod tests {
     use std::time::{Duration, Instant};
 
     fn key(hash: u64) -> ViewKey {
-        ViewKey { content_hash: hash, width: 2, height: 2, dpi_milli: 1000 }
+        ViewKey {
+            content_hash: hash,
+            width: 2,
+            height: 2,
+            dpi_milli: 1000,
+        }
     }
 
     fn bitmap(fill: u8) -> Bitmap {
-        Bitmap { width: 2, height: 2, pixels: vec![fill; 16].into() }
+        Bitmap {
+            width: 2,
+            height: 2,
+            pixels: vec![fill; 16].into(),
+        }
     }
 
     struct CountingRenderer(AtomicUsize);
@@ -305,7 +322,10 @@ mod tests {
         let first = surface.slot(key(1));
         let second = surface.slot(key(1));
         let polled = surface.poll();
-        assert_eq!((first, second, polled), (Slot::Loading, Slot::Loading, false));
+        assert_eq!(
+            (first, second, polled),
+            (Slot::Loading, Slot::Loading, false)
+        );
         assert!(started.elapsed() < Duration::from_millis(500));
 
         drop(release);
@@ -323,7 +343,10 @@ mod tests {
             wait_for_change(&mut surface);
         }
         assert_eq!(surface.slot(key(3)), Slot::Ready(Arc::new(bitmap(3))));
-        assert_eq!(surface.slot(key(0)), Slot::Failed("bad diagram".to_string()));
+        assert_eq!(
+            surface.slot(key(0)),
+            Slot::Failed("bad diagram".to_string())
+        );
         assert_eq!(renderer.0.load(Ordering::SeqCst), 2);
     }
 
@@ -370,17 +393,39 @@ mod tests {
         let held = (cache.get(key(1)), cache.get(key(2)), cache.get(key(3)));
         assert_eq!(
             (held, cache.used_bytes()),
-            ((Some(Arc::new(bitmap(1))), None, Some(Arc::new(bitmap(3)))), 32)
+            (
+                (Some(Arc::new(bitmap(1))), None, Some(Arc::new(bitmap(3)))),
+                32
+            )
         );
     }
 
     #[test]
     fn zoom_keeps_the_point_under_the_cursor_and_hits_the_top_target() {
         let zoomed = Viewport::identity().zoom_at(100.0, 50.0, 2.0);
-        assert_eq!(zoomed, Viewport { pan_x: -100.0, pan_y: -50.0, zoom: 2.0 });
+        assert_eq!(
+            zoomed,
+            Viewport {
+                pan_x: -100.0,
+                pan_y: -50.0,
+                zoom: 2.0
+            }
+        );
         let targets = vec![
-            HitTarget { id: "a".into(), x: 0.0, y: 0.0, w: 200.0, h: 200.0 },
-            HitTarget { id: "b".into(), x: 90.0, y: 40.0, w: 20.0, h: 20.0 },
+            HitTarget {
+                id: "a".into(),
+                x: 0.0,
+                y: 0.0,
+                w: 200.0,
+                h: 200.0,
+            },
+            HitTarget {
+                id: "b".into(),
+                x: 90.0,
+                y: 40.0,
+                w: 20.0,
+                h: 20.0,
+            },
         ];
         assert_eq!(hit_test(zoomed, &targets, 100.0, 50.0), Some("b"));
         assert_eq!(hit_test(zoomed, &targets, 0.0, 0.0), Some("a"));
