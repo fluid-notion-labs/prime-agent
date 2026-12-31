@@ -3,7 +3,7 @@
 //! [`TaskItem`]s; no I/O here.
 
 use gpui::prelude::*;
-use gpui::{Context, Render, Role, SharedString, Styled, Window, div, px, rgb};
+use gpui::{div, px, rgb, Context, Render, Role, SharedString, Styled, Window};
 
 use crate::task_item::{TaskItem, TaskStatus};
 
