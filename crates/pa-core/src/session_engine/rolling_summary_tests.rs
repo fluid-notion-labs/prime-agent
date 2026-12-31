@@ -611,3 +611,35 @@ async fn a_stale_chunk_falls_back_to_the_blocking_summary() {
     other_registration.unregister();
     registration.unregister();
 }
+
+#[test]
+fn a_chunk_ended_at_the_cut_folds_as_a_full_cover() {
+    let (_registration, model) = test_model();
+    let big = "x".repeat(400);
+    let mut entries = vec![
+        header(),
+        user("m1", &big),
+        user("m2", &big),
+        user("m3", &big),
+        user("m4", &big),
+    ];
+    // keep_recent_tokens 150 keeps the newest two rows (~100 tokens each).
+    let cut_point = compaction::find_cut_point(&entries, 1, entries.len(), 150);
+    let end = chunk_end(&entries, 1, 150).expect("rows before the cut");
+    entries.push(chunk(
+        "m1",
+        entries[end].id().unwrap(),
+        "the chunk summary",
+        &model,
+    ));
+    assert_eq!(
+        (end + 1, chunk_cover(&entries, 1, &cut_point, &model, None)),
+        (
+            cut_point.first_kept_entry_index,
+            ChunkCover::Full {
+                summary: "the chunk summary".to_string(),
+                usage: None,
+            }
+        )
+    );
+}
