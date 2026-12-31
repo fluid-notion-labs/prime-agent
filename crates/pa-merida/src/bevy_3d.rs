@@ -141,7 +141,8 @@ impl RenderState {
                     synchronous_pipeline_compilation: true,
                     ..default()
                 })
-                .disable::<PipelinedRenderingPlugin>(),
+                .disable::<PipelinedRenderingPlugin>()
+                .disable::<bevy::log::LogPlugin>(),
         );
         while app.plugins_state() == PluginsState::Adding {
             std::thread::yield_now();
