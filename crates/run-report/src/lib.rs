@@ -65,6 +65,7 @@ pub struct StepInput<'a> {
 const HOME_ROW: [char; 7] = ['a', 's', 'd', 'f', 'j', 'k', 'l'];
 
 /// Human-ish run id: four home-row letters from a hash of `seed`, then the date (`asdf-2026-12-23`).
+#[must_use]
 pub fn run_id(seed: &str, date: &str) -> String {
     // FNV-1a, so the id is stable across Rust versions.
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -72,6 +73,8 @@ pub fn run_id(seed: &str, date: &str) -> String {
         hash ^= u64::from(byte);
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
+    // The `%` keeps each index below `HOME_ROW.len()`, so the cast cannot truncate.
+    #[allow(clippy::cast_possible_truncation)]
     let code: String = (0..4)
         .map(|i| HOME_ROW[((hash >> (i * 8)) % HOME_ROW.len() as u64) as usize])
         .collect();
@@ -85,11 +88,20 @@ pub struct RunWriter {
 
 impl RunWriter {
     /// Creates `<base>/<id>/` and writes an empty `run.json`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the run directory or `run.json` cannot be created or written.
     pub fn new(base: &Path, meta: RunMeta) -> io::Result<Self> {
         let id = run_id(&format!("{}{}", meta.git_sha, meta.binary), &meta.date);
         Self::with_id(base, id, meta)
     }
 
+    /// Creates the run directory for `id` under `base` and writes an empty `run.json`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the directory or `run.json` cannot be created or written.
     pub fn with_id(base: &Path, id: String, meta: RunMeta) -> io::Result<Self> {
         let dir = base.join(&id);
         fs::create_dir_all(&dir)?;
@@ -107,17 +119,27 @@ impl RunWriter {
         Ok(writer)
     }
 
+    #[must_use]
     pub fn dir(&self) -> &Path {
         &self.dir
     }
 
+    #[must_use]
     pub fn run(&self) -> &Run {
         &self.run
     }
 
     /// Appends a step, writes its files, and rewrites `run.json`.
     /// A missing `result` is recorded as `unverified`.
-    pub fn step(&mut self, input: StepInput<'_>) -> io::Result<&Step> {
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when a step file or `run.json` cannot be written.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the just-pushed step cannot be read back; unreachable in practice.
+    pub fn step(&mut self, input: &StepInput<'_>) -> io::Result<&Step> {
         let number = self.run.steps.len() + 1;
         let stem = format!("{number:02}-{}", slug(input.name));
         let screenshot = match input.png {
