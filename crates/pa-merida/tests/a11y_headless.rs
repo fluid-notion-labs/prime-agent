@@ -2011,21 +2011,11 @@ fn every_inner_circle_binding_reaches_its_mode_in_table_form(cx: &mut TestAppCon
     );
 }
 
-#[gpui::test]
-fn inner_circle_keys_from_every_mode_follow_the_matrix(cx: &mut TestAppContext) {
+// (key that opens the start mode from Chat, start mode, expected result per column)
+fn inner_circle_matrix_rows() -> [(Option<&'static str>, AppMode, [AppMode; 7]); 6] {
     use AppMode::{Chat, Help, ModelChooser, SessionTree, Tasklist, ViewPicker};
     // Columns: ctrl-t, ctrl-p, alt-m, ctrl-shift-s, ctrl-shift-left, ctrl-shift-right, f1.
-    let keys = [
-        "ctrl-t",
-        "ctrl-p",
-        "alt-m",
-        "ctrl-shift-s",
-        "ctrl-shift-left",
-        "ctrl-shift-right",
-        "f1",
-    ];
-    // (key that opens the start mode from Chat, start mode, expected result per column)
-    let rows: [(Option<&str>, AppMode, [AppMode; 7]); 6] = [
+    [
         (
             None,
             Chat,
@@ -2080,10 +2070,25 @@ fn inner_circle_keys_from_every_mode_follow_the_matrix(cx: &mut TestAppContext) 
             ],
         ),
         (Some("f1"), Help, [Help, Help, Help, Help, Help, Help, Chat]),
+    ]
+}
+
+#[gpui::test]
+fn inner_circle_keys_from_every_mode_follow_the_matrix(cx: &mut TestAppContext) {
+    use AppMode::{Chat, Help, ModelChooser, SessionTree, Tasklist, ViewPicker};
+    // Columns: ctrl-t, ctrl-p, alt-m, ctrl-shift-s, ctrl-shift-left, ctrl-shift-right, f1.
+    let keys = [
+        "ctrl-t",
+        "ctrl-p",
+        "alt-m",
+        "ctrl-shift-s",
+        "ctrl-shift-left",
+        "ctrl-shift-right",
+        "f1",
     ];
     let (app, cx) = open(cx);
     let mut wrong = Vec::new();
-    for (opener, start, expected) in rows {
+    for (opener, start, expected) in inner_circle_matrix_rows() {
         for (key, want) in keys.iter().zip(expected) {
             if let Some(opener) = opener {
                 press(&app, cx, opener);
