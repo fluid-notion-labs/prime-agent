@@ -5,7 +5,7 @@
 
 use gpui::accesskit::Role;
 use gpui::prelude::*;
-use gpui::{Context, Entity, Render, SharedString, Window, div, px, rgb};
+use gpui::{div, px, rgb, Context, Entity, Render, SharedString, Window};
 use gpui_kit::component::chart::LineChart;
 use serde_json::{Map, Value};
 
@@ -13,6 +13,7 @@ use crate::theme;
 use crate::tree_view::TreeView;
 
 /// Demo series: tokens used per turn.
+#[must_use]
 pub fn demo_token_usage() -> Vec<(String, f64)> {
     [
         1200.0, 1850.0, 2400.0, 2100.0, 3300.0, 2900.0, 4100.0, 3800.0, 5200.0, 4700.0, 6100.0,
@@ -31,6 +32,8 @@ pub struct ChartView {
 }
 
 impl ChartView {
+    // Demo point values are small positive token counts; rounding to i64 is safe.
+    #[allow(clippy::cast_possible_truncation)]
     pub fn new(title: &str, points: Vec<(String, f64)>, cx: &mut Context<Self>) -> Self {
         let list: Map<String, Value> = points
             .iter()
@@ -44,10 +47,12 @@ impl ChartView {
         }
     }
 
+    #[must_use]
     pub fn tree(&self) -> &Entity<TreeView> {
         &self.tree
     }
 
+    #[must_use]
     pub fn points(&self) -> &[(String, f64)] {
         &self.points
     }
