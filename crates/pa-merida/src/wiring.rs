@@ -14,7 +14,7 @@ use tracing::{debug, warn};
 use crate::app_state::{ConnectionStatus, MessageSink, TranscriptRow, UiUpdate};
 use crate::current_model::CurrentModel;
 use crate::daemon_client::{DaemonClient, DaemonEvent};
-use crate::devforge::{DevforgeCmd, DevforgeSeam, parse_directive};
+use crate::devforge::{parse_directive, DevforgeCmd, DevforgeSeam};
 use crate::model_chooser::ModelEntry;
 use crate::session_tree_model::{SessionListRequest, SessionTreeModel};
 use crate::task_item::TaskItem;
