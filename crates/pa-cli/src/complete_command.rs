@@ -3,11 +3,11 @@
 use crate::command_registry::COMMAND_SPECS;
 use pa_core::completion::{self, Candidate, Host, HotLoop, Kind};
 use pa_core::settings::SettingsManager;
-use std::{io::Write as _, time::Duration};
+use std::{fmt::Write as _, io::Write as _, time::Duration};
 
 const USAGE: &str = "usage: prime-agent complete <branch|memory|command|label> <prefix>\n       prime-agent complete init <bash|zsh>";
 /// The loop exits after this long without a request.
-const IDLE_EXIT: Duration = Duration::from_secs(15 * 60);
+const IDLE_EXIT: Duration = Duration::from_mins(15);
 
 pub fn run(args: &[String]) -> Result<i32, String> {
     crate::config::require_agent_dir()?;
@@ -19,7 +19,7 @@ pub fn run(args: &[String]) -> Result<i32, String> {
     } else {
         HotLoop::Off
     };
-    let host = Host {
+    let completion_host = Host {
         agent_dir: agent_dir.clone(),
         commands: command_candidates(),
         loop_exe: std::env::current_exe().ok(),
@@ -41,7 +41,7 @@ pub fn run(args: &[String]) -> Result<i32, String> {
             client.track("completion loop started", pa_telemetry::Properties::new());
             runtime
                 .block_on(completion::serve(
-                    completion::Engine::new(host),
+                    completion::Engine::new(completion_host),
                     &agent_dir,
                     IDLE_EXIT,
                 ))
@@ -61,11 +61,17 @@ pub fn run(args: &[String]) -> Result<i32, String> {
         }
         [kind, prefix] => {
             let kind = Kind::parse(kind).ok_or_else(|| USAGE.to_string())?;
-            let rows = runtime.block_on(completion::complete(&host, hot, kind, prefix, &cwd));
-            let text: String = rows
-                .iter()
-                .map(|row| format!("{}\t{}\n", row.label, row.detail))
-                .collect();
+            let rows = runtime.block_on(completion::complete(
+                &completion_host,
+                hot,
+                kind,
+                prefix,
+                &cwd,
+            ));
+            let text: String = rows.iter().fold(String::new(), |mut out, row| {
+                let _ = write!(out, "{}\t{}\n", row.label, row.detail);
+                out
+            });
             // A closed pipe (the shell stopped reading) is not an error.
             let _ = std::io::stdout().write_all(text.as_bytes());
             Ok(0)
