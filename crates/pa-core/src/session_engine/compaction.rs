@@ -31,6 +31,9 @@ pub struct CompactionSettings {
     /// `input + requested output > contextWindow`.
     pub reserve_tokens: u64,
     pub keep_recent_tokens: u64,
+    /// Rolling (pre-built background chunk) settings; `None` keeps the
+    /// default (disabled): the hard threshold summarizes blocking.
+    pub rolling: Option<super::rolling_summary::RollingSettings>,
 }
 
 impl Default for CompactionSettings {
@@ -40,6 +43,7 @@ impl Default for CompactionSettings {
             threshold_percent: DEFAULT_THRESHOLD_PERCENT,
             reserve_tokens: DEFAULT_RESERVE_TOKENS,
             keep_recent_tokens: DEFAULT_KEEP_RECENT_TOKENS,
+            rolling: None,
         }
     }
 }
@@ -661,6 +665,7 @@ mod tests {
             enabled: true,
             reserve_tokens: 127_500,
             keep_recent_tokens: 10,
+            rolling: None,
         };
         let messages = vec![
             user_message("f14 auto seed turn", 1),
@@ -679,6 +684,7 @@ mod tests {
             enabled: false,
             reserve_tokens: 127_500,
             keep_recent_tokens: 10,
+            rolling: None,
         };
         assert!(!threshold_compaction_due(&messages, 128_000, 0, &disabled));
         assert!(!threshold_compaction_due(&messages, 0, 0, &settings));
@@ -747,6 +753,7 @@ mod tests {
             enabled: true,
             reserve_tokens: 1,
             keep_recent_tokens: 10,
+            rolling: None,
         };
         assert_eq!(compaction_threshold(131_072, 32_768, &settings), 94_208);
         // An output budget that cannot fit any context disables the
@@ -770,6 +777,7 @@ mod tests {
             enabled: true,
             reserve_tokens: 127_500,
             keep_recent_tokens: 10,
+            rolling: None,
         };
         let messages = vec![
             compaction_summary(10),

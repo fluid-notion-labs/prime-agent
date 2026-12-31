@@ -209,6 +209,10 @@ impl AgentSessionEngine {
             {
                 return;
             }
+            // The rolling summary's fire-and-forget start check: the slot
+            // mutex and at most one spawn — the settled turn never waits
+            // on the job.
+            self.maybe_start_rolling_summary();
             // The compact-trigger round is NOT consumed here: the review runs
             // in the background while idle (a review call on this boundary held
             // the queued prompt behind the whole round). The goal takes exclusive

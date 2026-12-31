@@ -312,6 +312,7 @@ pub fn entry_display_text<S: std::hash::BuildHasher + Default>(
         FileEntry::Header { .. }
         | FileEntry::SessionState { .. }
         | FileEntry::GitState { .. }
+        | FileEntry::SummaryChunk { .. }
         | FileEntry::Unknown { .. } => Vec::new(),
     };
     spans

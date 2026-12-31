@@ -227,6 +227,8 @@ impl SessionEngine for AgentSessionEngine {
             // This runs before the retire takes the build gate: a spawn
             // admission takes the build gate under the spawn lock.
             self.abandon_refine_children().await;
+            // A rolling chunk job built for the replaced conversation stops.
+            self.cancel_rolling_summary();
             self.retire_session_runtime().await;
         })
     }
@@ -1612,6 +1614,8 @@ impl SessionEngine for AgentSessionEngine {
             agent.abort();
         }
         self.turn_abort_notify.notify_waiters();
+        // A rolling chunk job in flight stops with the turn it was built for.
+        self.cancel_rolling_summary();
         // The session's kernel stops its current user cell too (attached or
         // detached): the run's own signal cannot reach a cell the run left
         // behind (an auto-backgrounded one), so the abort path targets the

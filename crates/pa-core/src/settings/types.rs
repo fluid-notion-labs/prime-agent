@@ -146,6 +146,10 @@ pub struct CompactionSettings {
     pub reserve_tokens: Option<u64>,
     pub keep_recent_tokens: Option<u64>,
     pub agent_callable: Option<bool>,
+    /// Rolling (pre-built background chunk) settings; `None` keeps the
+    /// default (disabled).
+    #[serde(default)]
+    pub rolling: Option<crate::session_engine::rolling_summary::RollingSettings>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

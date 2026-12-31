@@ -208,6 +208,23 @@ impl SessionManager {
         Ok(id)
     }
 
+    /// `appendSummaryChunk`: persist a rolling-summary chunk row. The
+    /// daemon's background job writes it while idle; the next compaction
+    /// folds it when the span, model, and instructions still align.
+    ///
+    /// # Errors
+    ///
+    /// Returns the underlying I/O error when the durable append fails.
+    pub fn append_summary_chunk(
+        &mut self,
+        payload: pa_types::session::SummaryChunkEntry,
+    ) -> std::io::Result<String> {
+        let base = self.next_base();
+        let id = base.id.clone().unwrap_or_default();
+        self.append_entry(FileEntry::SummaryChunk { payload, base })?;
+        Ok(id)
+    }
+
     /// # Errors
     ///
     /// Returns the underlying I/O error when the durable append fails.

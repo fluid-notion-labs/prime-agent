@@ -17,7 +17,7 @@ use crate::session::manager::SessionManager;
 
 // The bindings above re-anchor the child's `super::compaction_exec::` and
 // `super::compaction_utils::` paths.
-mod summarization;
+pub(crate) mod summarization;
 pub(crate) use summarization::summarizer_request_tokens;
 use summarization::{
     estimate_summary_request_tokens, history_summary_completion_budget,
@@ -62,7 +62,9 @@ pub struct CompactOptions<'a> {
 }
 
 /// The model-visible message produced by a session entry (summarizer input).
-fn message_from_entry(entry: &FileEntry) -> Option<AgentMessage> {
+/// Shared with [`super::rolling_summary`]'s chunk validation (the gap
+/// messages come from the same rows).
+pub(crate) fn message_from_entry(entry: &FileEntry) -> Option<AgentMessage> {
     match entry {
         FileEntry::Message { message, .. } => match message {
             AgentMessage::ToolResult(_) => None,
@@ -135,6 +137,10 @@ pub(crate) struct CompactionAttempt {
     recent_state_anchor: Option<String>,
     pub(crate) history: Vec<AgentMessage>,
     pub(crate) turn_prefix_messages: Vec<AgentMessage>,
+    /// The newest durable rolling chunk's cover, validated at prepare: a
+    /// full cover folds without a wire call, a gap cover summarizes the
+    /// gap only, `None` is the blocking fallback.
+    pub(crate) chunk_cover: super::rolling_summary::ChunkCover,
     tokens_before: u64,
     details: CompactionDetails,
     first_kept_entry: String,
@@ -214,6 +220,16 @@ pub(crate) fn prepare_attempt(
         .iter()
         .filter_map(message_from_entry)
         .collect();
+    // A durable rolling chunk swaps in here: validated by entry ids, the
+    // session model, and the instructions — never by events. The fold reads
+    // durable rows only and never awaits the background job that built it.
+    let chunk_cover = super::rolling_summary::chunk_cover(
+        &entries,
+        preparation.boundary_start,
+        &cut,
+        &options.model,
+        options.custom_instructions,
+    );
     super::compaction_trace::trace(
         "compact.cut_prepared",
         &serde_json::json!({
@@ -246,6 +262,7 @@ pub(crate) fn prepare_attempt(
         recent_state_anchor,
         history,
         turn_prefix_messages,
+        chunk_cover,
         tokens_before,
         details,
         first_kept_entry,
@@ -356,8 +373,13 @@ pub(crate) async fn summarize_attempt(
     // can never hit the cached prefix — route them to the auxiliary model when its window fits.
     let (model, api_key, summary_headers) = match options.auxiliary {
         Some(context) => {
+            // A gap cover routes on the gap's size, not the full history.
+            let required_history: &[AgentMessage] = match &attempt.chunk_cover {
+                super::rolling_summary::ChunkCover::Gap { gap, .. } => gap,
+                _ => &attempt.history,
+            };
             let required = estimate_summary_request_tokens(
-                &attempt.history,
+                required_history,
                 &attempt.turn_prefix_messages,
                 attempt.cut.is_split_turn,
                 attempt.previous_summary.as_deref(),
@@ -403,6 +425,18 @@ pub(crate) async fn summarize_attempt(
         }),
     );
     let history_call = async {
+        // A valid rolling chunk folds without a wire call: the chunk's
+        // summary IS the history summary, and the post-processing below
+        // (file-ops block, entry shape) is unchanged. A split turn never
+        // folds, so this arm never races the turn-prefix call.
+        if let super::rolling_summary::ChunkCover::Full { summary, usage } = &attempt.chunk_cover {
+            super::compaction_trace::trace("compact.chunk_folded", &serde_json::Value::Null);
+            return Ok(SummarySlice {
+                summary: summary.clone(),
+                usage: *usage,
+                truncated: false,
+            });
+        }
         // The stand-in applies only inside the split arm; a cut without
         // a turn prefix makes the history call below.
         if attempt.cut.is_split_turn
@@ -424,13 +458,26 @@ pub(crate) async fn summarize_attempt(
                 truncated: false,
             });
         }
-        let request = build_summarization_request(
-            &attempt.history,
-            options.custom_instructions,
-            attempt.previous_summary.as_deref(),
-            attempt.recent_state_anchor.as_deref(),
-            options.settings.reserve_tokens,
-        );
+        // A gap cover updates the chunk's summary over the gap messages
+        // only; every other cover summarizes the full history as before.
+        let request = match &attempt.chunk_cover {
+            super::rolling_summary::ChunkCover::Gap { summary, gap } => {
+                build_summarization_request(
+                    gap,
+                    options.custom_instructions,
+                    Some(summary),
+                    attempt.recent_state_anchor.as_deref(),
+                    options.settings.reserve_tokens,
+                )
+            }
+            _ => build_summarization_request(
+                &attempt.history,
+                options.custom_instructions,
+                attempt.previous_summary.as_deref(),
+                attempt.recent_state_anchor.as_deref(),
+                options.settings.reserve_tokens,
+            ),
+        };
         summary_call_with_retry(
             bill,
             attempt.semantic_compaction.as_ref(),

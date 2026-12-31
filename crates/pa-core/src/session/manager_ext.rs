@@ -274,6 +274,7 @@ pub(crate) fn entry_type(entry: &FileEntry) -> &'static str {
         FileEntry::ServiceTierChange { .. } => "service_tier_change",
         FileEntry::ModelChange { .. } => "model_change",
         FileEntry::Compaction { .. } => "compaction",
+        FileEntry::SummaryChunk { .. } => "summary_chunk",
         FileEntry::BranchSummary { .. } => "branch_summary",
         FileEntry::Custom { .. } => "custom",
         FileEntry::ChildUsageAttributed { .. } => "child_usage_attributed",

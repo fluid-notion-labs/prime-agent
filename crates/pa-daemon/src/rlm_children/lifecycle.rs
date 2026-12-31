@@ -1133,6 +1133,7 @@ pub(super) fn final_turn_error_from_file(session_file: &str) -> Option<String> {
             | FileEntry::ServiceTierChange { .. }
             | FileEntry::ModelChange { .. }
             | FileEntry::Compaction { .. }
+            | FileEntry::SummaryChunk { .. }
             | FileEntry::BranchSummary { .. }
             | FileEntry::Custom { .. }
             | FileEntry::ChildUsageAttributed { .. }

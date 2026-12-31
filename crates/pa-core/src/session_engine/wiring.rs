@@ -207,6 +207,17 @@ impl AgentSession {
             .enabled
     }
 
+    /// The resolved rolling settings (the background chunk gate): `None`
+    /// when rolling is disabled. Read off the resolved settings the engine
+    /// build seeded — the cheap turn-boundary gate never touches disk.
+    #[must_use]
+    pub fn rolling_settings(&self) -> Option<super::rolling_summary::RollingSettings> {
+        self.compaction
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .rolling
+    }
+
     /// The resolved compaction settings for the serving model: the in-run
     /// continuation consult reads the threshold headroom without owning the
     /// session (a compaction in flight owns it across its model turn).

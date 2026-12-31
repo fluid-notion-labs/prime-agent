@@ -40,6 +40,7 @@ mod refinement_gate;
 pub mod request_timing;
 pub mod rlm_host;
 pub mod rlm_notices;
+pub mod rolling_summary;
 pub mod runtime;
 pub mod runtime_wiring;
 pub mod semantic_edges;

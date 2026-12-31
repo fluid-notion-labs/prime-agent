@@ -232,6 +232,7 @@ fn entry_base_mut(entry: &mut FileEntry) -> Option<&mut EntryBase> {
         | FileEntry::ServiceTierChange { base, .. }
         | FileEntry::ModelChange { base, .. }
         | FileEntry::Compaction { base, .. }
+        | FileEntry::SummaryChunk { base, .. }
         | FileEntry::BranchSummary { base, .. }
         | FileEntry::Custom { base, .. }
         | FileEntry::ChildUsageAttributed { base, .. }

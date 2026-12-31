@@ -53,6 +53,44 @@ impl AgentSession {
         )
     }
 
+    /// Whether a background rolling chunk is due at a turn boundary: the
+    /// live loop context crossed the soft watermark but not the hard
+    /// threshold (the threshold arm owns that crossing). Disabled rolling,
+    /// a window below the floor, or a threshold with no soft headroom all
+    /// read as not due.
+    pub async fn rolling_summary_due(&self, model: &pa_types::ai::Model) -> bool {
+        let settings = self.compaction_settings(model);
+        let Some(rolling) = settings.rolling else {
+            return false;
+        };
+        if !rolling.enabled
+            || model.context_window < super::rolling_summary::ROLLING_MIN_CONTEXT_WINDOW
+        {
+            return false;
+        }
+        let state = self.agent.state().await;
+        let messages: Vec<SessionAgentMessage> = state
+            .messages
+            .iter()
+            .filter_map(|message| serde_json::to_value(message).ok())
+            .filter_map(|value| serde_json::from_value(value).ok())
+            .collect();
+        let output_budget = compaction::request_output_budget(
+            model,
+            provider_adapter::model_thinking_level(state.thinking_level),
+        );
+        let tokens = compaction::estimate_context_tokens(&messages).tokens;
+        let hard = compaction::compaction_threshold(model.context_window, output_budget, &settings);
+        match super::rolling_summary::rolling_soft_threshold(
+            model.context_window,
+            output_budget,
+            &settings,
+        ) {
+            Some(soft) => tokens > soft && tokens < hard,
+            None => false,
+        }
+    }
+
     /// Remove the trailing assistant message from the loop context, so a
     /// re-issued request does not re-send the failed turn's error message;
     /// [`TrailingAssistantFilter::ErrorOnly`] drops only an error assistant,
@@ -290,6 +328,11 @@ impl AgentSession {
                 attempt.history = super::refinement_gate::without_refinements(attempt.history);
                 attempt.turn_prefix_messages =
                     super::refinement_gate::without_refinements(attempt.turn_prefix_messages);
+                if let super::rolling_summary::ChunkCover::Gap { gap, .. } =
+                    &mut attempt.chunk_cover
+                {
+                    *gap = super::refinement_gate::without_refinements(std::mem::take(gap));
+                }
             }
             let digest_inputs = self.harness_digest_inputs().await;
             compaction_trace::trace("compact.digest_captured", &serde_json::Value::Null);

@@ -220,6 +220,32 @@ pub struct CompactionEntry {
     pub harness_state_fingerprint: Option<String>,
 }
 
+/// `type: "summary_chunk"`: a pre-built background compaction summary
+/// covering the entry span `[from_entry_id..to_entry_id]`. The next
+/// compaction folds it when it is still valid (model, instructions, and
+/// span intact); otherwise it falls back to the blocking summarizer.
+/// Additive wire row: readers that do not model it preserve it verbatim as
+/// [`FileEntry::Unknown`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SummaryChunkEntry {
+    /// First entry the chunk summarizes (the prior compaction's boundary).
+    pub from_entry_id: String,
+    /// Last entry the chunk summarizes.
+    pub to_entry_id: String,
+    pub summary: String,
+    /// `provider/model-id` of the model that built the chunk; a different
+    /// session model invalidates it.
+    pub model_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<Usage>,
+    /// The chunk this one updated, when it extends an earlier chunk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prior_chunk_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_instructions: Option<String>,
+}
+
 /// `type: "branch_summary"`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -373,6 +399,10 @@ pub enum FileEntry {
         payload: CompactionEntry,
         base: EntryBase,
     },
+    SummaryChunk {
+        payload: SummaryChunkEntry,
+        base: EntryBase,
+    },
     BranchSummary {
         payload: BranchSummaryEntry,
         base: EntryBase,
@@ -474,6 +504,12 @@ enum KnownFileEntry {
         #[serde(flatten)]
         base: EntryBase,
     },
+    SummaryChunk {
+        #[serde(flatten)]
+        payload: SummaryChunkEntry,
+        #[serde(flatten)]
+        base: EntryBase,
+    },
     BranchSummary {
         #[serde(flatten)]
         payload: BranchSummaryEntry,
@@ -539,6 +575,7 @@ impl From<KnownFileEntry> for FileEntry {
             }
             KnownFileEntry::ModelChange { payload, base } => Self::ModelChange { payload, base },
             KnownFileEntry::Compaction { payload, base } => Self::Compaction { payload, base },
+            KnownFileEntry::SummaryChunk { payload, base } => Self::SummaryChunk { payload, base },
             KnownFileEntry::BranchSummary { payload, base } => {
                 Self::BranchSummary { payload, base }
             }
@@ -574,6 +611,7 @@ impl TryFrom<FileEntry> for KnownFileEntry {
             }
             FileEntry::ModelChange { payload, base } => Self::ModelChange { payload, base },
             FileEntry::Compaction { payload, base } => Self::Compaction { payload, base },
+            FileEntry::SummaryChunk { payload, base } => Self::SummaryChunk { payload, base },
             FileEntry::BranchSummary { payload, base } => Self::BranchSummary { payload, base },
             FileEntry::Custom { payload, base } => Self::Custom { payload, base },
             FileEntry::ChildUsageAttributed { payload, base } => {
@@ -634,6 +672,7 @@ impl FileEntry {
             | FileEntry::ServiceTierChange { base, .. }
             | FileEntry::ModelChange { base, .. }
             | FileEntry::Compaction { base, .. }
+            | FileEntry::SummaryChunk { base, .. }
             | FileEntry::BranchSummary { base, .. }
             | FileEntry::Custom { base, .. }
             | FileEntry::ChildUsageAttributed { base, .. }
@@ -661,6 +700,7 @@ impl FileEntry {
             | FileEntry::ServiceTierChange { base, .. }
             | FileEntry::ModelChange { base, .. }
             | FileEntry::Compaction { base, .. }
+            | FileEntry::SummaryChunk { base, .. }
             | FileEntry::BranchSummary { base, .. }
             | FileEntry::Custom { base, .. }
             | FileEntry::ChildUsageAttributed { base, .. }
@@ -691,6 +731,7 @@ impl FileEntry {
             | FileEntry::ServiceTierChange { base, .. }
             | FileEntry::ModelChange { base, .. }
             | FileEntry::Compaction { base, .. }
+            | FileEntry::SummaryChunk { base, .. }
             | FileEntry::BranchSummary { base, .. }
             | FileEntry::Custom { base, .. }
             | FileEntry::ChildUsageAttributed { base, .. }
@@ -916,6 +957,7 @@ mod tests {
             r#"{"type":"service_tier_change","id":"st1","parentId":"tl1","timestamp":"2026-01-01T00:00:05Z","serviceTier":null,"extra":4}"#,
             r#"{"type":"model_change","id":"mc1","parentId":"st1","timestamp":"2026-01-01T00:00:06Z","provider":"openai","modelId":"gpt-5","extra":5}"#,
             r#"{"type":"compaction","id":"cp1","parentId":"mc1","timestamp":"2026-01-01T00:00:07Z","summary":"sum","firstKeptEntryId":"m1","tokensBefore":1000,"extra":6}"#,
+            r#"{"type":"summary_chunk","id":"sc1","parentId":"cp1","timestamp":"2026-01-01T00:00:07Z","fromEntryId":"m1","toEntryId":"m1","summary":"chunk","modelId":"openai/gpt-5","usage":{"input":1,"output":2,"cacheRead":0,"cacheWrite":0,"totalTokens":3},"extra":13}"#,
             r#"{"type":"branch_summary","id":"bs1","parentId":"cp1","timestamp":"2026-01-01T00:00:08Z","fromId":"m1","summary":"bsum","extra":7}"#,
             r#"{"type":"custom","id":"cu1","parentId":"bs1","timestamp":"2026-01-01T00:00:09Z","customType":"my_custom","data":{"k":"v"},"extraCustom":"kept"}"#,
             r#"{"type":"child_usage_attributed","id":"ca1","parentId":"cu1","timestamp":"2026-01-01T00:00:10Z","targetId":"m1","childUsage":{"input":1,"output":2,"cacheRead":0,"cacheWrite":0,"totalTokens":3,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"aggregateUsage":{"input":1,"output":2,"cacheRead":0,"cacheWrite":0,"totalTokens":3,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"extra":8}"#,
