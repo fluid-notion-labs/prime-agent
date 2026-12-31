@@ -9,8 +9,8 @@
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    ClickEvent, Context, EventEmitter, Keystroke, Render, ScrollStrategy, SharedString,
-    UniformListScrollHandle, Window, div, px, rgb, uniform_list,
+    div, px, rgb, uniform_list, ClickEvent, Context, EventEmitter, Keystroke, Render,
+    ScrollStrategy, SharedString, UniformListScrollHandle, Window,
 };
 use serde_json::Value;
 
