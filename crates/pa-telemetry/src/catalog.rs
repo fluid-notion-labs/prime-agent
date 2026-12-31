@@ -831,6 +831,16 @@ const MERIDA_DRIVEN_PANEL_OPENED: EventRule = EventRule {
     properties: &[("row_count", required(count()))],
 };
 
+/// Adoption of the merida rolling summaries facet; only report counts.
+const MERIDA_ROLLING_SUMMARIES_OPENED: EventRule = EventRule {
+    name: "merida rolling summaries opened",
+    since: 2,
+    properties: &[
+        ("chunk_count", required(count())),
+        ("row_count", required(count())),
+    ],
+};
+
 /// The onboarding journey's real stages only.
 const ONBOARDING_STAGE: EventRule = EventRule {
     name: "onboarding stage",
@@ -1336,6 +1346,7 @@ pub fn catalog() -> Vec<&'static EventRule> {
         &MERIDA_GRAPH_3D_DEMO_OPENED,
         &MERIDA_GRAPH_3D_SCENE_PICKER_USED,
         &MERIDA_DRIVEN_PANEL_OPENED,
+        &MERIDA_ROLLING_SUMMARIES_OPENED,
         &ONBOARDING_STAGE,
         &ONBOARDING_COMPLETED,
         &AGENT_STARTUP_STAGE,

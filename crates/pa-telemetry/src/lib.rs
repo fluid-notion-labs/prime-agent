@@ -60,7 +60,8 @@ pub use env::parse_bool_override;
 pub use event::TelemetryEvent;
 pub use events::{
     AgentInstallationStage, AgentStartupStage, MeridaDrivenPanelOpened, MeridaGraph3dDemoOpened,
-    MeridaGraph3dScenePickerUsed, OnboardingStage, RunTrigger, ToolCategory, UpdateHomebrewRefusal,
+    MeridaGraph3dScenePickerUsed, MeridaRollingSummariesOpened, OnboardingStage, RunTrigger,
+    ToolCategory, UpdateHomebrewRefusal,
 };
 pub use install_id::{existing_install_id, install_id};
 pub use platform::{SCHEMA_VERSION, base_properties};

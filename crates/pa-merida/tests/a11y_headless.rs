@@ -1663,13 +1663,15 @@ fn full_screen_views_resolve_to_the_transcript_text_size(cx: &mut TestAppContext
 #[gpui::test]
 fn ctrl_shift_right_cycles_facets_and_left_cycles_back(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
-    // Facet order: Chat -> SessionTree -> Chat (wrap).
+    // Facet order: Chat -> SessionTree -> Rolling -> Chat (wrap).
     assert_eq!(app.state.read_with(cx, |s, _| s.mode()), AppMode::Chat);
     press(&app, cx, "ctrl-shift-right");
     assert_eq!(
         app.state.read_with(cx, |s, _| s.mode()),
         AppMode::SessionTree
     );
+    press(&app, cx, "ctrl-shift-right");
+    assert_eq!(app.state.read_with(cx, |s, _| s.mode()), AppMode::Rolling);
     press(&app, cx, "ctrl-shift-right");
     assert_eq!(
         app.state.read_with(cx, |s, _| s.mode()),
@@ -1679,8 +1681,13 @@ fn ctrl_shift_right_cycles_facets_and_left_cycles_back(cx: &mut TestAppContext) 
     press(&app, cx, "ctrl-shift-left");
     assert_eq!(
         app.state.read_with(cx, |s, _| s.mode()),
-        AppMode::SessionTree,
+        AppMode::Rolling,
         "prev wraps backward"
+    );
+    press(&app, cx, "ctrl-shift-left");
+    assert_eq!(
+        app.state.read_with(cx, |s, _| s.mode()),
+        AppMode::SessionTree
     );
     press(&app, cx, "ctrl-shift-left");
     assert_eq!(app.state.read_with(cx, |s, _| s.mode()), AppMode::Chat);
@@ -2013,7 +2020,7 @@ fn every_inner_circle_binding_reaches_its_mode_in_table_form(cx: &mut TestAppCon
 
 // (key that opens the start mode from Chat, start mode, expected result per column)
 fn inner_circle_matrix_rows() -> [(Option<&'static str>, AppMode, [AppMode; 7]); 6] {
-    use AppMode::{Chat, Help, ModelChooser, SessionTree, Tasklist, ViewPicker};
+    use AppMode::{Chat, Help, ModelChooser, Rolling, SessionTree, Tasklist, ViewPicker};
     // Columns: ctrl-t, ctrl-p, alt-m, ctrl-shift-s, ctrl-shift-left, ctrl-shift-right, f1.
     [
         (
@@ -2024,7 +2031,7 @@ fn inner_circle_matrix_rows() -> [(Option<&'static str>, AppMode, [AppMode; 7]);
                 ViewPicker,
                 ModelChooser,
                 SessionTree,
-                SessionTree,
+                Rolling,
                 SessionTree,
                 Help,
             ],
@@ -2065,7 +2072,7 @@ fn inner_circle_matrix_rows() -> [(Option<&'static str>, AppMode, [AppMode; 7]);
                 SessionTree,
                 Chat,
                 Chat,
-                Chat,
+                Rolling,
                 SessionTree,
             ],
         ),

@@ -145,6 +145,9 @@ impl Composer {
         if mode == AppMode::SessionTree || (!ui_ready && direction > 0) {
             self.refresh_session_tree(cx);
         }
+        if mode == AppMode::Rolling {
+            self.sink.request_rolling();
+        }
         cx.notify();
     }
 
@@ -325,6 +328,15 @@ impl Composer {
                 }
                 _ => {}
             },
+            // Rolling summaries is read-only: esc returns, other keys do nothing.
+            _ if self.state.read(cx).mode() == AppMode::Rolling => {
+                if key == "escape" && !modifiers.modified() {
+                    self.state.update(cx, |state, _| {
+                        state.exit_mode();
+                    });
+                    cx.notify();
+                }
+            }
             // Tasklist keeps the composer focused but hidden: its draft must not
             // move or change. Esc (exit) and page scrolling stay live below.
             _ if matches!(

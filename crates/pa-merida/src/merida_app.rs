@@ -4,7 +4,8 @@ use gpui::prelude::*;
 use gpui::{div, px, rgb, Entity, Focusable, KeyDownEvent, Render, Window};
 #[cfg(feature = "bevy-3d")]
 use pa_telemetry::{
-    MeridaDrivenPanelOpened, MeridaGraph3dDemoOpened, MeridaGraph3dScenePickerUsed, TelemetryClient,
+    MeridaDrivenPanelOpened, MeridaGraph3dDemoOpened, MeridaGraph3dScenePickerUsed,
+    MeridaRollingSummariesOpened, TelemetryClient,
 };
 
 use crate::app_state::{AppMode, AppState, MessageSink};
@@ -20,6 +21,7 @@ use crate::help_view::HelpView;
 use crate::keymap::{lookup, Action, KeyTier};
 use crate::model_chooser_view::ModelChooserView;
 use crate::paths;
+use crate::rolling_view::RollingSummariesView;
 use crate::session_tree::{SessionRowClicked, SessionTreeView};
 use crate::settings_menu::SettingsMenu;
 use crate::sidebar::SidebarView;
@@ -50,6 +52,7 @@ pub struct MeridaApp {
     view_picker: Entity<ViewPicker>,
     model_chooser: Entity<ModelChooserView>,
     session_tree: Entity<SessionTreeView>,
+    rolling: Entity<RollingSummariesView>,
     help: Entity<HelpView>,
     facet_indicator: Entity<FacetIndicator>,
     /// Built on first ctrl-alt-d, or by `--tree <file>`.
@@ -69,6 +72,8 @@ pub struct MeridaApp {
     pending_driven_panel_open: bool,
     #[cfg(feature = "bevy-3d")]
     scene_picker_observed: bool,
+    #[cfg(feature = "bevy-3d")]
+    rolling_open_tracked: bool,
 }
 
 impl Render for MeridaApp {
@@ -208,6 +213,22 @@ impl Render for MeridaApp {
                                 ),
                         )
                         .child(div().flex_1().min_h_0().child(self.session_tree.clone()))
+                        // Composer stays in the tree (zero-sized) so keys reach it.
+                        .child(
+                            div()
+                                .size_0()
+                                .overflow_hidden()
+                                .child(self.composer.clone()),
+                        )
+                }
+                AppMode::Rolling => {
+                    div()
+                        .size_full()
+                        .flex()
+                        .flex_col()
+                        .bg(rgb(BG))
+                        .text_color(rgb(TEXT))
+                        .child(div().flex_1().min_h_0().child(self.rolling.clone()))
                         // Composer stays in the tree (zero-sized) so keys reach it.
                         .child(
                             div()
@@ -490,6 +511,30 @@ impl MeridaApp {
         cx.notify();
     }
 
+    /// Count the facet as adopted once its first report is on screen.
+    #[cfg(feature = "bevy-3d")]
+    fn track_rolling_opened(&mut self, cx: &gpui::App) {
+        let state = self.state.read(cx);
+        if state.mode() != AppMode::Rolling {
+            self.rolling_open_tracked = false;
+            return;
+        }
+        let Some((chunk_count, row_count)) = state.rolling().counts() else {
+            return;
+        };
+        let Some(client) = self.telemetry.clone() else {
+            return;
+        };
+        if !self.rolling_open_tracked {
+            self.rolling_open_tracked = true;
+            MeridaRollingSummariesOpened {
+                chunk_count,
+                row_count,
+            }
+            .track(&client);
+        }
+    }
+
     #[cfg(feature = "bevy-3d")]
     fn track_driven_panel_opened(&mut self, cx: &gpui::App) {
         let Some(client) = self.telemetry.clone() else {
@@ -533,6 +578,10 @@ impl MeridaApp {
                 .update(cx, |composer, _| composer.open_session(&event.session_id));
         })
         .detach();
+        let rolling = cx.new(|_| RollingSummariesView::new(state.clone()));
+        #[cfg(feature = "bevy-3d")]
+        cx.observe(&state, |this, _, cx| this.track_rolling_opened(cx))
+            .detach();
         let help = cx.new(|_| HelpView);
         let facet_indicator = cx.new(|_| FacetIndicator::new(state.clone()));
         window.focus(&composer.focus_handle(cx), cx);
@@ -564,6 +613,7 @@ impl MeridaApp {
             view_picker,
             model_chooser,
             session_tree,
+            rolling,
             help,
             facet_indicator,
             demo: None,
@@ -579,6 +629,8 @@ impl MeridaApp {
             pending_driven_panel_open: false,
             #[cfg(feature = "bevy-3d")]
             scene_picker_observed: false,
+            #[cfg(feature = "bevy-3d")]
+            rolling_open_tracked: false,
         }
     }
 }

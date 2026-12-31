@@ -87,9 +87,9 @@ fn every_facet_pair_paints_within_budget(cx: &mut TestAppContext) {
         (AppMode::Chat, "ctrl-shift-s", AppMode::SessionTree),
         (AppMode::SessionTree, "ctrl-shift-s", AppMode::Chat),
         (AppMode::Chat, "ctrl-shift-right", AppMode::SessionTree),
-        (AppMode::SessionTree, "ctrl-shift-right", AppMode::Chat),
-        (AppMode::Chat, "ctrl-shift-left", AppMode::SessionTree),
         (AppMode::SessionTree, "ctrl-shift-left", AppMode::Chat),
+        (AppMode::Chat, "ctrl-shift-left", AppMode::Rolling),
+        (AppMode::Rolling, "ctrl-shift-right", AppMode::Chat),
     ];
     let mut samples = Samples::new("facet pair");
     let mut seen = Vec::new();
