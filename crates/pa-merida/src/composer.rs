@@ -1,16 +1,16 @@
 //! Bottom message box: bash/zsh/VSCode-style draft editing (motions,
 //! kills, selection via the system clipboard) and the send seam.
 
-use gpui::ScrollHandle;
 use gpui::prelude::*;
+use gpui::ScrollHandle;
 use gpui::{
-    App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Font, KeyDownEvent, MouseButton,
-    MouseDownEvent, Render, Role, StyledText, TextRun, Window, div, px, rgb,
+    div, px, rgb, App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Font, KeyDownEvent,
+    MouseButton, MouseDownEvent, Render, Role, StyledText, TextRun, Window,
 };
 
 use crate::app_state::{AppMode, AppState, ConnectionStatus, MessageSink, TranscriptRow, UiUpdate};
-use crate::editing::{Draft, Span, SpanKind, line_spans};
-use crate::keymap::{Action, lookup};
+use crate::editing::{line_spans, Draft, Span, SpanKind};
+use crate::keymap::Action;
 use crate::model_chooser::ChooserCommit;
 use crate::settings_menu::SettingsMenu;
 

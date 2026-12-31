@@ -9,8 +9,8 @@ use std::sync::Arc;
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    Context, Entity, ImageSource, ObjectFit, Render, RenderImage, SharedString, Window, canvas,
-    div, img, px, rgb,
+    canvas, div, img, px, rgb, Context, Entity, ImageSource, ObjectFit, Render, RenderImage,
+    SharedString, Window,
 };
 use serde_json::{Map, Value};
 
@@ -27,6 +27,7 @@ const DEMO_NODE_NAMES: [&str; 6] = ["origin", "layout", "scene", "render", "bitm
 type ImageKey = (u32, u32, u32, u32);
 
 /// The small fixed graph shown by the 3D demo.
+#[must_use]
 pub fn demo_graph() -> Graph {
     let edges = [
         (0, 1, EdgeKind::Child),
@@ -97,10 +98,12 @@ impl Graph3dView {
         }
     }
 
+    #[must_use]
     pub fn tree(&self) -> &Entity<TreeView> {
         &self.tree
     }
 
+    #[must_use]
     pub fn node_count(&self) -> usize {
         self.node_count
     }

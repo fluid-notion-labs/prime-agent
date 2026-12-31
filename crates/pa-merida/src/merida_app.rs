@@ -1,7 +1,7 @@
 //! Root view: switches between the chat layout and the full-screen tasklist.
 
 use gpui::prelude::*;
-use gpui::{Entity, Focusable, KeyDownEvent, Render, Window, div, px, rgb};
+use gpui::{div, px, rgb, Entity, Focusable, KeyDownEvent, Render, Window};
 #[cfg(feature = "bevy-3d")]
 use pa_telemetry::{MeridaGraph3dDemoOpened, TelemetryClient};
 
@@ -11,9 +11,9 @@ use crate::demo_bar::{BarEvent, DemoBar};
 use crate::demo_screen::{CloseDemo, DemoScreen};
 use crate::demos::{DemoId, TreeFile};
 use crate::devforge_panel::DevforgePanel;
-use crate::facet_indicator::{FacetIndicator, strip_visible};
+use crate::facet_indicator::{strip_visible, FacetIndicator};
 use crate::help_view::HelpView;
-use crate::keymap::{KeyTier, lookup};
+use crate::keymap::{lookup, KeyTier};
 use crate::model_chooser_view::ModelChooserView;
 use crate::session_tree::SessionTreeView;
 use crate::settings_menu::SettingsMenu;
@@ -22,7 +22,7 @@ use crate::status_bar::{ModelTitleClicked, StatusBar};
 use crate::synopsis_view::SynopsisView;
 use crate::tasks_panel::TasksPanel;
 use crate::transcript_view::TranscriptView;
-use crate::tree_view::{ExperimentalAction, experimental_key};
+use crate::tree_view::{experimental_key, ExperimentalAction};
 use crate::view_picker::ViewPicker;
 
 /// Palette: the root surface behind all regions.
@@ -237,7 +237,7 @@ impl Render for MeridaApp {
                     .filter(|b| b.tier == KeyTier::InnerCircle);
                 if let Some(binding) = inner {
                     this.composer.update(cx, |composer, cx| {
-                        composer.run_inner_circle(binding.action, cx)
+                        composer.run_inner_circle(binding.action, cx);
                     });
                     cx.stop_propagation();
                     return;
