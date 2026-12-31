@@ -38,6 +38,7 @@ pub mod model_chooser_view;
 #[cfg(feature = "bevy-3d")]
 mod molecule_3d;
 pub mod paths;
+pub mod plant_forces;
 pub mod project_tree;
 pub mod session_tree;
 pub mod session_tree_model;
