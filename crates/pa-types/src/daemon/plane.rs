@@ -49,6 +49,7 @@ pub fn command_plane(command_type: &str) -> DaemonCommandPlane {
         | "get_rlm_children"
         | "get_semantic_edges"
         | "get_session_stats"
+        | "get_rolling_report"
         | "get_context_tree"
         | "get_commands"
         | "get_resource_snapshot"
@@ -135,6 +136,7 @@ const READ_ONLY_DAEMON_COMMANDS: &[&str] = &[
     "get_rlm_children",
     "get_semantic_edges",
     "get_session_stats",
+    "get_rolling_report",
     "get_context_tree",
     "get_commands",
     "get_resource_snapshot",

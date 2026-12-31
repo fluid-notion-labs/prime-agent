@@ -11,6 +11,9 @@
 //! The fold path reads durable chunks only: it never awaits the background
 //! job, so a hung job can never delay a compaction or a turn.
 
+use pa_types::rolling_report::{
+    ChunkMiss, RollingChunkRow, RollingCover, RollingReport, RollingSpend, RollingTimelineRow,
+};
 use pa_types::session::{AgentMessage, FileEntry, SummaryChunkEntry};
 use serde::{Deserialize, Serialize};
 
@@ -136,53 +139,65 @@ pub fn chunk_cover(
     model: &pa_types::ai::Model,
     instructions: Option<&str>,
 ) -> ChunkCover {
+    let model_id = format!("{}/{}", model.provider, model.id);
+    cover_or_miss(entries, boundary_start, cut, &model_id, instructions).unwrap_or(ChunkCover::None)
+}
+
+/// [`chunk_cover`] with the reason a chunk cannot fold, for the report.
+fn cover_or_miss(
+    entries: &[FileEntry],
+    boundary_start: usize,
+    cut: &CutPointResult,
+    session_model_id: &str,
+    instructions: Option<&str>,
+) -> Result<ChunkCover, ChunkMiss> {
     if cut.is_split_turn {
-        return ChunkCover::None;
+        return Err(ChunkMiss::SplitTurn);
     }
     let Some(chunk_index) = entries
         .iter()
         .rposition(|entry| matches!(entry, FileEntry::SummaryChunk { .. }))
     else {
-        return ChunkCover::None;
+        return Err(ChunkMiss::NoChunk);
     };
     let FileEntry::SummaryChunk { payload, .. } = &entries[chunk_index] else {
         unreachable!("rposition matched a summary chunk entry")
     };
-    if payload.model_id != format!("{}/{}", model.provider, model.id) {
-        return ChunkCover::None;
+    if payload.model_id != session_model_id {
+        return Err(ChunkMiss::Model);
     }
     if payload.custom_instructions.as_deref() != instructions {
-        return ChunkCover::None;
+        return Err(ChunkMiss::Instructions);
     }
     let Some(from_index) = entries
         .iter()
         .position(|entry| entry.id() == Some(payload.from_entry_id.as_str()))
     else {
-        return ChunkCover::None;
+        return Err(ChunkMiss::MissingEntry);
     };
     let Some(to_index) = entries
         .iter()
         .position(|entry| entry.id() == Some(payload.to_entry_id.as_str()))
     else {
-        return ChunkCover::None;
+        return Err(ChunkMiss::MissingEntry);
     };
     // The chunk must start exactly at the summarizable boundary: anything
     // before it was summarized without the chunk, and a prior compaction
     // after the chunk moves the boundary past it.
     if from_index != boundary_start || from_index > to_index {
-        return ChunkCover::None;
+        return Err(ChunkMiss::Boundary);
     }
     let history_end = cut.first_kept_entry_index;
     // The chunk reaches into the kept tail: its summary would duplicate
     // retained context.
     if to_index + 1 > history_end {
-        return ChunkCover::None;
+        return Err(ChunkMiss::KeptTail);
     }
     let gap: Vec<AgentMessage> = entries[to_index + 1..history_end]
         .iter()
         .filter_map(super::compact_session::message_from_entry)
         .collect();
-    if gap.is_empty() {
+    Ok(if gap.is_empty() {
         ChunkCover::Full {
             summary: payload.summary.clone(),
             usage: payload.usage,
@@ -192,7 +207,7 @@ pub fn chunk_cover(
             summary: payload.summary.clone(),
             gap,
         }
-    }
+    })
 }
 
 /// The index the background chunk ends at: the newest non-chunk row at or
@@ -216,6 +231,95 @@ pub fn chunk_end(
         .iter()
         .rposition(|entry| !matches!(entry, FileEntry::SummaryChunk { .. }))
         .filter(|end| *end >= boundary_start)
+}
+
+/// The read-only rolling-summaries report for one session: the rows from
+/// the summarizable boundary, the cut compaction would pick now, the chunk
+/// table, what the newest chunk covers against that cut, and the summarizer
+/// spend. `session_model_id` is `provider/model-id`.
+#[must_use]
+pub fn rolling_report(
+    entries: &[FileEntry],
+    session_model_id: &str,
+    keep_recent_tokens: u64,
+) -> RollingReport {
+    let boundary_start = summarizable_start(entries);
+    let cut =
+        compaction::find_cut_point(entries, boundary_start, entries.len(), keep_recent_tokens);
+    let cover = match cover_or_miss(entries, boundary_start, &cut, session_model_id, None) {
+        Ok(ChunkCover::Full { .. }) => RollingCover::Full,
+        Ok(ChunkCover::Gap { gap, .. }) => RollingCover::Gap {
+            messages: gap.len(),
+        },
+        Ok(ChunkCover::None) => RollingCover::None {
+            reason: ChunkMiss::NoChunk,
+        },
+        Err(reason) => RollingCover::None { reason },
+    };
+    let timeline = entries
+        .iter()
+        .enumerate()
+        .skip(boundary_start)
+        .map(|(index, entry)| RollingTimelineRow {
+            index,
+            id: entry.id().map(str::to_string),
+            kind: crate::session::manager_ext::entry_type(entry).to_string(),
+        })
+        .collect();
+    let mut chunks = Vec::new();
+    let mut spend = RollingSpend::default();
+    for (index, entry) in entries.iter().enumerate() {
+        match entry {
+            FileEntry::SummaryChunk { payload, .. } => {
+                let (total_tokens, cost) = payload
+                    .usage
+                    .map_or((0, 0.0), |usage| (usage.total_tokens, usage.cost.total.0));
+                spend.chunks += 1;
+                spend.chunk_tokens += total_tokens;
+                spend.chunk_cost += cost;
+                chunks.push(RollingChunkRow {
+                    index,
+                    from_entry_id: payload.from_entry_id.clone(),
+                    to_entry_id: payload.to_entry_id.clone(),
+                    model_id: payload.model_id.clone(),
+                    prior_chunk_id: payload.prior_chunk_id.clone(),
+                    total_tokens,
+                    cost,
+                });
+            }
+            FileEntry::Compaction { payload, .. } => {
+                spend.compactions += 1;
+                if let Some(usage) = payload.usage {
+                    spend.compaction_tokens += usage.total_tokens;
+                    spend.compaction_cost += usage.cost.total.0;
+                }
+            }
+            FileEntry::Header { .. }
+            | FileEntry::Message { .. }
+            | FileEntry::ToolStarted { .. }
+            | FileEntry::ToolProgress { .. }
+            | FileEntry::ThinkingLevelChange { .. }
+            | FileEntry::ServiceTierChange { .. }
+            | FileEntry::ModelChange { .. }
+            | FileEntry::BranchSummary { .. }
+            | FileEntry::Custom { .. }
+            | FileEntry::ChildUsageAttributed { .. }
+            | FileEntry::CustomMessage { .. }
+            | FileEntry::Label { .. }
+            | FileEntry::SessionInfo { .. }
+            | FileEntry::SessionState { .. }
+            | FileEntry::GitState { .. }
+            | FileEntry::Unknown { .. } => {}
+        }
+    }
+    RollingReport {
+        boundary_index: boundary_start,
+        cut_index: cut.first_kept_entry_index,
+        timeline,
+        chunks,
+        cover,
+        spend,
+    }
 }
 
 /// The model-visible messages of the summarizable span `[start..end]` —

@@ -1,6 +1,9 @@
 //! Rolling-summary decision tests: chunk validation at swap-in and the
 //! soft watermark. Pure decision logic — no wire calls.
 
+use pa_types::rolling_report::{
+    ChunkMiss, RollingChunkRow, RollingCover, RollingReport, RollingSpend, RollingTimelineRow,
+};
 use pa_types::session::{AgentMessage, EntryBase, FileEntry};
 
 use super::*;
@@ -641,5 +644,67 @@ fn a_chunk_ended_at_the_cut_folds_as_a_full_cover() {
                 usage: None,
             }
         )
+    );
+}
+
+#[test]
+fn a_chunk_from_another_model_reports_a_model_miss() {
+    let (_registration, model) = test_model();
+    let big = "x".repeat(400);
+    let entries = vec![
+        header(),
+        user("m1", &big),
+        user("m2", &big),
+        user("m3", &big),
+        user("m4", &big),
+        chunk("m1", "m2", "the chunk summary", &model),
+    ];
+    let session_model_id = "other-provider/other-m";
+    let report = rolling_report(&entries, session_model_id, 150);
+    let rows = |kinds: &[(&str, &str)]| -> Vec<RollingTimelineRow> {
+        kinds
+            .iter()
+            .enumerate()
+            .map(|(offset, (id, kind))| RollingTimelineRow {
+                index: offset + 1,
+                id: Some((*id).to_string()),
+                kind: (*kind).to_string(),
+            })
+            .collect()
+    };
+    assert_eq!(
+        report,
+        RollingReport {
+            boundary_index: 1,
+            cut_index: 3,
+            timeline: rows(&[
+                ("m1", "message"),
+                ("m2", "message"),
+                ("m3", "message"),
+                ("m4", "message"),
+                ("chunk-1", "summary_chunk"),
+            ]),
+            chunks: vec![RollingChunkRow {
+                index: 5,
+                from_entry_id: "m1".to_string(),
+                to_entry_id: "m2".to_string(),
+                model_id: "faux-rolling/rolling-m".to_string(),
+                prior_chunk_id: None,
+                total_tokens: 0,
+                cost: 0.0,
+            }],
+            cover: RollingCover::None {
+                reason: ChunkMiss::Model,
+            },
+            spend: RollingSpend {
+                chunks: 1,
+                ..RollingSpend::default()
+            },
+        }
+    );
+    // The same session on the chunk's own model folds the chunk.
+    assert_eq!(
+        rolling_report(&entries, "faux-rolling/rolling-m", 150).cover,
+        RollingCover::Full
     );
 }
