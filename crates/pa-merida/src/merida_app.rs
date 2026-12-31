@@ -328,8 +328,7 @@ impl MeridaApp {
         let tasks_panel = cx.new(|_| TasksPanel::new());
         let view_picker = cx.new(|_| ViewPicker::new(state.clone()));
         cx.subscribe(&status_bar, |this, _, _: &ModelTitleClicked, cx| {
-            this.composer
-                .update(cx, |composer, cx| composer.toggle_model_chooser(cx));
+            this.composer.update(cx, Composer::toggle_model_chooser);
         })
         .detach();
         let model_chooser = cx.new(|_| ModelChooserView::new(state.clone()));
