@@ -17,11 +17,11 @@ use bevy::{
     camera::RenderTarget,
     prelude::*,
     render::{
-        RenderPlugin,
         pipelined_rendering::PipelinedRenderingPlugin,
         render_resource::{PollType, TextureFormat},
         renderer::RenderDevice,
         view::screenshot::{Screenshot, ScreenshotCaptured},
+        RenderPlugin,
     },
     window::{ExitCondition, WindowPlugin},
 };
@@ -66,7 +66,7 @@ impl PersistentApp {
         let (commands, requests) = mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("bevy-3d-render".to_string())
-            .spawn(move || render_thread(requests))
+            .spawn(move || render_thread(&requests))
             .expect("spawn bevy render thread");
         Self {
             commands,
@@ -74,7 +74,7 @@ impl PersistentApp {
         }
     }
 
-    /// Runs on the render thread. Callers are ViewSurface workers or tests,
+    /// Runs on the render thread. Callers are `ViewSurface` workers or tests,
     /// never the paint thread.
     fn render_with(
         &self,
@@ -120,6 +120,9 @@ struct RenderState {
 }
 
 impl RenderState {
+    // Result is the startup-error shape render_thread matches via catch_unwind
+    // (Ok(Err(message)) reports a failed startup); keep it for that match.
+    #[allow(clippy::unnecessary_wraps)]
     fn new() -> Result<Self, String> {
         let mut app = App::new();
         app.add_plugins(
@@ -252,7 +255,7 @@ fn panic_message(panic: &(dyn Any + Send)) -> String {
         .unwrap_or_default()
 }
 
-fn render_thread(requests: Receiver<RenderCommand>) {
+fn render_thread(requests: &Receiver<RenderCommand>) {
     let (mut state, startup_error) = match std::panic::catch_unwind(RenderState::new) {
         Ok(Ok(state)) => (Some(state), None),
         Ok(Err(message)) => (None, Some(message)),
@@ -595,6 +598,7 @@ mod tests {
         }
     }
 
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped pixel coords index the bitmap
     fn pixel(bitmap: &Bitmap, x: f32, y: f32) -> [u8; 4] {
         let i = ((y as u32).min(bitmap.height - 1) * bitmap.width
             + (x as u32).min(bitmap.width - 1)) as usize
@@ -608,9 +612,10 @@ mod tests {
     }
 
     /// Alpha-over a solid backdrop, as the view surface does when painting.
+    #[allow(clippy::cast_possible_truncation)] // alpha-blend result is a 0..=255 channel
     fn over_backdrop(bitmap: &Bitmap) -> Bitmap {
         let mut pixels = bitmap.pixels.to_vec();
-        for px in pixels.chunks_exact_mut(4) {
+        for px in pixels.as_chunks_mut::<4>().0 {
             let a = u32::from(px[3]);
             for c in 0..3 {
                 px[c] = ((u32::from(px[c]) * a + u32::from(BACKDROP[c]) * (255 - a)) / 255) as u8;
@@ -626,6 +631,7 @@ mod tests {
 
     /// Orthographic camera, 100 px per world unit, world origin at the image
     /// centre: a face-on shape's silhouette is exactly its 2D outline.
+    #[allow(clippy::cast_precision_loss)] // pixel dims to floats for the ortho camera
     fn px(x: f32, y: f32) -> Vec2 {
         Vec2::new(
             SIZE.0 as f32 / 2.0 + x * 100.0,
@@ -644,6 +650,7 @@ mod tests {
     /// Probe for a convex shape from its outline points (pixel space, with
     /// outward unit normals) and its interior: outline points just inside and
     /// just outside the band, the centre, and a diagonal through the interior.
+    #[allow(clippy::cast_precision_loss)] // lerp factor 0..=10 is exactly representable
     fn probe(
         name: &'static str,
         color: [u8; 3],
@@ -666,6 +673,7 @@ mod tests {
         }
     }
 
+    #[allow(clippy::cast_precision_loss)] // lerp factor 1..8 is exactly representable
     fn polygon_probe(name: &'static str, color: [u8; 3], corners: [Vec2; 4]) -> Probe {
         let center = corners.iter().sum::<Vec2>() / 4.0;
         let mut outline = Vec::new();
@@ -689,6 +697,7 @@ mod tests {
 
     /// Pixels within `NEAR_PX` of `p` (a square window), so a point on a
     /// projected path may be off by a few pixels.
+    #[allow(clippy::cast_precision_loss)] // pixel offsets are exactly representable
     fn near(bitmap: &Bitmap, p: Vec2) -> Vec<[u8; 4]> {
         const NEAR_PX: i32 = 3;
         (-NEAR_PX..=NEAR_PX)
@@ -707,6 +716,7 @@ mod tests {
     /// inside point passes when any near pixel has the shape colour; an
     /// outside point passes when a near pixel is background and none has the
     /// shape colour.
+    #[allow(clippy::cast_precision_loss)] // hit count as a percentage
     fn score(
         label: &str,
         bitmap: &Bitmap,
@@ -733,6 +743,7 @@ mod tests {
     }
 
     const SQUARE: ([u8; 3], f32, f32, f32) = ([30, 190, 60], 0.0, 0.9, 1.4);
+    #[allow(clippy::cast_precision_loss)] // pixel height to float for the ortho projection
     fn spawn_primitives(world: &mut World, target: Handle<Image>) {
         let mut spawn_flat = |mesh: Mesh, color: [u8; 3], at: Vec3| {
             let mesh = world.resource_mut::<Assets<Mesh>>().add(mesh);

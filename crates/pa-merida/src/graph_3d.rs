@@ -17,6 +17,7 @@ pub struct Scene3d {
 impl Scene3d {
     /// Lays the graph out with the 3D spring layout, centres it on the
     /// origin and scales the farthest node to distance 1.
+    #[must_use]
     pub fn from_graph(graph: &Graph) -> Self {
         let edges: Vec<(usize, usize)> = graph.edges.iter().map(|e| (e.from, e.to)).collect();
         let mut positions = spring_layout_3d(graph.nodes.len(), &edges);
@@ -47,6 +48,7 @@ impl Scene3d {
     }
 
     /// Stable hash of the scene content, used as the view cache key.
+    #[must_use]
     pub fn content_hash(&self) -> u64 {
         let mut hasher = DefaultHasher::new();
         for p in &self.positions {
