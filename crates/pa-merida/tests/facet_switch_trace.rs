@@ -16,7 +16,7 @@ use pa_merida::demos::DemoId;
 use pa_merida::facet_trace::{self, SwitchReport};
 use pa_merida::session_tree_model::SessionTreeModel;
 use serde_json::json;
-use timing::{HeadlessApp, Samples, apply_rows, open_headless, timed_frame, transcript_rows};
+use timing::{apply_rows, open_headless, timed_frame, transcript_rows, HeadlessApp, Samples};
 
 /// Release numbers on mbpro (2000 rows, 600 sessions): every switch, chat
 /// included, takes under 6 ms since the transcript is virtualized (it took
@@ -85,11 +85,11 @@ fn every_facet_pair_paints_within_budget(cx: &mut TestAppContext) {
 
     let steps = [
         (AppMode::Chat, "ctrl-shift-s", AppMode::SessionTree),
-        (AppMode::SessionTree, "ctrl-shift-y", AppMode::Synopsis),
-        (AppMode::Synopsis, "ctrl-shift-s", AppMode::SessionTree),
         (AppMode::SessionTree, "ctrl-shift-s", AppMode::Chat),
-        (AppMode::Chat, "ctrl-shift-y", AppMode::Synopsis),
-        (AppMode::Synopsis, "ctrl-shift-y", AppMode::Chat),
+        (AppMode::Chat, "ctrl-shift-right", AppMode::SessionTree),
+        (AppMode::SessionTree, "ctrl-shift-right", AppMode::Chat),
+        (AppMode::Chat, "ctrl-shift-left", AppMode::SessionTree),
+        (AppMode::SessionTree, "ctrl-shift-left", AppMode::Chat),
     ];
     let mut samples = Samples::new("facet pair");
     let mut seen = Vec::new();

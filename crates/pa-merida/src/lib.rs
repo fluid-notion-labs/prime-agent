@@ -49,7 +49,6 @@ pub mod spring_layout_3d;
 pub mod spring_view;
 pub mod stall_watch;
 pub mod status_bar;
-pub mod synopsis_view;
 pub mod task_item;
 pub mod tasks_panel;
 mod text_scale;

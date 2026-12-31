@@ -3,14 +3,14 @@
 
 use gpui::prelude::*;
 use gpui::{
-    App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Font, KeyDownEvent, MouseButton,
-    MouseDownEvent, Render, Role, StyledText, TextRun, Window, div, px, rgb,
+    div, px, rgb, App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Font, KeyDownEvent,
+    MouseButton, MouseDownEvent, Render, Role, StyledText, TextRun, Window,
 };
 
 use crate::app_state::{AppMode, AppState, ConnectionStatus, MessageSink, TranscriptRow, UiUpdate};
-use crate::editing::{Draft, Span, SpanKind, line_spans};
+use crate::editing::{line_spans, Draft, Span, SpanKind};
 use crate::facet_trace;
-use crate::keymap::{Action, lookup};
+use crate::keymap::Action;
 use crate::model_chooser::ChooserCommit;
 use crate::settings_menu::SettingsMenu;
 
@@ -145,6 +145,7 @@ impl Composer {
         if mode == AppMode::SessionTree || (!ui_ready && direction > 0) {
             self.refresh_session_tree(cx);
         }
+        cx.notify();
     }
 
     /// Open a session in the main Chat facet (tree enter, ctrl-enter, row click).
@@ -160,7 +161,6 @@ impl Composer {
             Action::ToggleTasklist => self.update_state(cx, AppState::toggle_tasklist),
             Action::TogglePalette => self.update_state(cx, AppState::toggle_view_picker),
             Action::ToggleSessionTree => self.toggle_session_tree(cx),
-            Action::ToggleSynopsis => self.update_state(cx, AppState::toggle_synopsis),
             Action::ToggleHelp => self.update_state(cx, AppState::toggle_help),
             Action::PrevFacet => self.cycle_facet(-1, cx),
             Action::NextFacet => self.cycle_facet(1, cx),
@@ -320,29 +320,6 @@ impl Composer {
                 "left" if !modifiers.modified() => {
                     self.state.update(cx, |state, _| {
                         state.session_tree_collapse();
-                    });
-                    cx.notify();
-                }
-                _ => {}
-            },
-            // ── synopsis key routing ─────────────────────────────────────────────
-            // Up/down scroll the transcript, esc returns to chat.
-            _ if self.state.read(cx).mode() == AppMode::Synopsis => match key {
-                "escape" if !modifiers.modified() => {
-                    self.state.update(cx, |state, _| {
-                        state.exit_mode();
-                    });
-                    cx.notify();
-                }
-                "up" | "k" if !modifiers.modified() => {
-                    self.state.update(cx, |state, _| {
-                        state.synopsis_move_up();
-                    });
-                    cx.notify();
-                }
-                "down" | "j" if !modifiers.modified() => {
-                    self.state.update(cx, |state, _| {
-                        state.synopsis_move_down();
                     });
                     cx.notify();
                 }

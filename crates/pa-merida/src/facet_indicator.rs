@@ -1,5 +1,5 @@
 //! Facet indicator strip: a segmented x-axis below the status bar. Each
-//! facet (chat, session tree, synopsis) gets a portion of the width; the
+//! facet (chat, session tree) gets a portion of the width; the
 //! active facet is highlighted. S0 ships static segments — the pulsing
 //! activity dot is not animated yet.
 
@@ -20,7 +20,6 @@ fn facet_label(mode: AppMode) -> &'static str {
     match mode {
         AppMode::Chat => "chat",
         AppMode::SessionTree => "session tree",
-        AppMode::Synopsis => "synopsis",
         // Overlays never appear in the strip.
         AppMode::Tasklist | AppMode::ViewPicker | AppMode::ModelChooser | AppMode::Help => "",
     }
@@ -83,7 +82,7 @@ impl Render for FacetIndicator {
 }
 
 /// Whether the strip should be shown for the current mode. It is shown for
-/// facets (chat, session tree, synopsis) but not for transient overlays.
+/// facets (chat, session tree) but not for transient overlays.
 #[must_use]
 pub fn strip_visible(mode: AppMode) -> bool {
     mode.is_facet()

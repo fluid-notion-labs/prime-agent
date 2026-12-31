@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::{
-    AppContext, Entity, Keystroke, TestAppContext, VisualTestContext, WindowHandle, accesskit,
+    accesskit, AppContext, Entity, Keystroke, TestAppContext, VisualTestContext, WindowHandle,
 };
 use pa_merida::app_state::{
     AppMode, AppState, ConnectionStatus, MessageSink, TranscriptRow, UiUpdate,
@@ -17,14 +17,14 @@ use pa_merida::composer::Composer;
 use pa_merida::current_model::CurrentModel;
 use pa_merida::demos::DemoId;
 use pa_merida::dev_relay::{
-    KeyAction, RelayAction, RelayActionKind, dispatch_actions, relay_action_to_request,
+    dispatch_actions, relay_action_to_request, KeyAction, RelayAction, RelayActionKind,
 };
-use pa_merida::devforge::{DevforgeCmd, DevforgeEvent, ScenarioStatus, dead_seam};
+use pa_merida::devforge::{dead_seam, DevforgeCmd, DevforgeEvent, ScenarioStatus};
 use pa_merida::devforge_panel::DevforgePanel;
-use pa_merida::keymap::{Action, BINDINGS, Binding, KeyTier, swap_ctrl_alt};
+use pa_merida::keymap::{swap_ctrl_alt, Action, Binding, KeyTier, BINDINGS};
 use pa_merida::merida_app::MeridaApp;
 use pa_merida::sidebar::SidebarView;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 #[derive(Clone, Default)]
@@ -229,7 +229,8 @@ fn status_bar_exposes_the_connection_state(cx: &mut TestAppContext) {
 fn status_bar_shows_a_persistent_alert_while_the_builder_is_down(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     assert!(!has(cx, "Alert", "mbpro DOWN"));
-    app.state.update(cx, |state, _| state.set_builder_down(true));
+    app.state
+        .update(cx, |state, _| state.set_builder_down(true));
     cx.run_until_parked();
     assert!(has(cx, "Alert", "mbpro DOWN"), "tree: {:#?}", nodes(cx));
 }
@@ -1202,7 +1203,7 @@ fn graph_3d_scene_picker_opens_selects_and_closes_without_a_gpu(cx: &mut TestApp
 #[cfg(feature = "bevy-3d")]
 #[gpui::test]
 fn graph_3d_mouse_drag_and_wheel_change_camera_without_changing_nodes(cx: &mut TestAppContext) {
-    use gpui::{Modifiers, MouseButton, ScrollDelta, ScrollWheelEvent, point, px};
+    use gpui::{point, px, Modifiers, MouseButton, ScrollDelta, ScrollWheelEvent};
 
     let (app, cx) = open(cx);
     cx.simulate_keystrokes("ctrl-alt-d");
@@ -1364,11 +1365,9 @@ fn clicking_text_closes_the_open_demo_and_hides_the_bar_keeping_the_draft(cx: &m
     type_draft(cx, "abc");
     cx.simulate_keystrokes("ctrl-alt-d");
     assert_eq!(open_demo(&app, cx), Some(DemoId::Text));
-    assert!(
-        nodes(cx)
-            .iter()
-            .any(|n| n.role == "TreeItem" && n.label == "project")
-    );
+    assert!(nodes(cx)
+        .iter()
+        .any(|n| n.role == "TreeItem" && n.label == "project"));
     click(cx, "Button", "Text");
     assert!(!has(cx, "Group", "demo") && !has(cx, "Button", "Text"));
     cx.simulate_keystrokes("enter");
@@ -1544,7 +1543,7 @@ fn the_treemap_lays_out_into_the_real_plot_and_relayouts_on_resize(cx: &mut Test
     }
 }
 
-// ---- facets S0: session tree, synopsis, facet cycling ----
+// ---- facets S0: session tree, facet cycling ----
 
 #[gpui::test]
 fn ctrl_shift_s_opens_the_session_tree_and_escape_closes_it(cx: &mut TestAppContext) {
@@ -1602,41 +1601,10 @@ fn session_tree_navigates_expands_and_collapses(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn ctrl_shift_y_opens_the_synopsis_from_the_beginning_and_escape_closes_it(
-    cx: &mut TestAppContext,
-) {
-    let (app, cx) = open(cx);
-    press(&app, cx, "ctrl-shift-y");
-    assert!(has(cx, "Group", "synopsis"), "tree: {:#?}", nodes(cx));
-    // The mock transcript loads from the beginning: the first user row is visible.
-    assert!(has(
-        cx,
-        "ListItem",
-        "user at 00:00: hello, can you help me with the facets project?"
-    ));
-    // Scrolling down hides the first row.
-    press(&app, cx, "down");
-    press(&app, cx, "down");
-    assert_eq!(app.state.read_with(cx, |s, _| s.synopsis_scroll()), 2);
-    assert!(!has(
-        cx,
-        "ListItem",
-        "user at 00:00: hello, can you help me with the facets project?"
-    ));
-    press(&app, cx, "escape");
-    assert!(!has(cx, "Group", "synopsis"), "escape closes the synopsis");
-}
-
-#[gpui::test]
 fn f1_opens_the_help_from_the_keymap_and_f1_or_escape_closes_it(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     press(&app, cx, "f1");
     assert!(has(cx, "Group", "help"), "tree: {:#?}", nodes(cx));
-    assert!(has(
-        cx,
-        "ListItem",
-        "synopsis: Alt+Shift+Y (app sees Ctrl+Shift+Y)"
-    ));
     press(&app, cx, "f1");
     assert!(!has(cx, "Group", "help"), "f1 closes the help");
     press(&app, cx, "f1");
@@ -1673,15 +1641,6 @@ fn full_screen_views_resolve_to_the_transcript_text_size(cx: &mut TestAppContext
         .height;
     press(&app, cx, "escape");
 
-    press(&app, cx, "ctrl-shift-y");
-    nodes(cx);
-    let synopsis = cx
-        .debug_bounds("synopsis-text-size")
-        .expect("synopsis text bounds")
-        .size
-        .height;
-    press(&app, cx, "escape");
-
     press(&app, cx, "ctrl-t");
     nodes(cx);
     let tasks = cx
@@ -1691,9 +1650,8 @@ fn full_screen_views_resolve_to_the_transcript_text_size(cx: &mut TestAppContext
         .height;
 
     assert_eq!(
-        (help, session_tree, synopsis, tasks),
+        (help, session_tree, tasks),
         (
-            transcript_line_height,
             transcript_line_height,
             transcript_line_height,
             transcript_line_height
@@ -1705,15 +1663,13 @@ fn full_screen_views_resolve_to_the_transcript_text_size(cx: &mut TestAppContext
 #[gpui::test]
 fn ctrl_shift_right_cycles_facets_and_left_cycles_back(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
-    // Facet order: Chat -> SessionTree -> Synopsis -> Chat (wrap).
+    // Facet order: Chat -> SessionTree -> Chat (wrap).
     assert_eq!(app.state.read_with(cx, |s, _| s.mode()), AppMode::Chat);
     press(&app, cx, "ctrl-shift-right");
     assert_eq!(
         app.state.read_with(cx, |s, _| s.mode()),
         AppMode::SessionTree
     );
-    press(&app, cx, "ctrl-shift-right");
-    assert_eq!(app.state.read_with(cx, |s, _| s.mode()), AppMode::Synopsis);
     press(&app, cx, "ctrl-shift-right");
     assert_eq!(
         app.state.read_with(cx, |s, _| s.mode()),
@@ -1723,24 +1679,20 @@ fn ctrl_shift_right_cycles_facets_and_left_cycles_back(cx: &mut TestAppContext) 
     press(&app, cx, "ctrl-shift-left");
     assert_eq!(
         app.state.read_with(cx, |s, _| s.mode()),
-        AppMode::Synopsis,
+        AppMode::SessionTree,
         "prev wraps backward"
     );
     press(&app, cx, "ctrl-shift-left");
-    assert_eq!(
-        app.state.read_with(cx, |s, _| s.mode()),
-        AppMode::SessionTree
-    );
+    assert_eq!(app.state.read_with(cx, |s, _| s.mode()), AppMode::Chat);
 }
 
 #[gpui::test]
-fn facet_indicator_shows_three_segments_and_highlights_the_active(cx: &mut TestAppContext) {
+fn facet_indicator_shows_two_segments_and_highlights_the_active(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     // Chat mode: the strip is visible with chat active.
     assert!(has(cx, "Group", "facets"), "tree: {:#?}", nodes(cx));
     assert!(has(cx, "Label", "facet: chat (active)"));
     assert!(has(cx, "Label", "facet: session tree"));
-    assert!(has(cx, "Label", "facet: synopsis"));
     // Cycle to session tree: the active highlight moves.
     press(&app, cx, "ctrl-shift-right");
     assert!(has(cx, "Label", "facet: session tree (active)"));
@@ -2000,8 +1952,9 @@ fn mode_from_chat(action: Action) -> Option<AppMode> {
         Action::ToggleTasklist => Some(AppMode::Tasklist),
         Action::TogglePalette => Some(AppMode::ViewPicker),
         Action::ToggleModelChooser => Some(AppMode::ModelChooser),
-        Action::ToggleSessionTree | Action::NextFacet => Some(AppMode::SessionTree),
-        Action::ToggleSynopsis | Action::PrevFacet => Some(AppMode::Synopsis),
+        Action::ToggleSessionTree | Action::NextFacet | Action::PrevFacet => {
+            Some(AppMode::SessionTree)
+        }
         Action::ToggleHelp => Some(AppMode::Help),
         Action::ExitMode
         | Action::MoveDown
@@ -2060,20 +2013,19 @@ fn every_inner_circle_binding_reaches_its_mode_in_table_form(cx: &mut TestAppCon
 
 #[gpui::test]
 fn inner_circle_keys_from_every_mode_follow_the_matrix(cx: &mut TestAppContext) {
-    use AppMode::{Chat, Help, ModelChooser, SessionTree, Synopsis, Tasklist, ViewPicker};
-    // Columns: ctrl-t, ctrl-p, alt-m, ctrl-shift-s, ctrl-shift-y, ctrl-shift-left, ctrl-shift-right, f1.
+    use AppMode::{Chat, Help, ModelChooser, SessionTree, Tasklist, ViewPicker};
+    // Columns: ctrl-t, ctrl-p, alt-m, ctrl-shift-s, ctrl-shift-left, ctrl-shift-right, f1.
     let keys = [
         "ctrl-t",
         "ctrl-p",
         "alt-m",
         "ctrl-shift-s",
-        "ctrl-shift-y",
         "ctrl-shift-left",
         "ctrl-shift-right",
         "f1",
     ];
     // (key that opens the start mode from Chat, start mode, expected result per column)
-    let rows: [(Option<&str>, AppMode, [AppMode; 8]); 7] = [
+    let rows: [(Option<&str>, AppMode, [AppMode; 7]); 6] = [
         (
             None,
             Chat,
@@ -2082,8 +2034,7 @@ fn inner_circle_keys_from_every_mode_follow_the_matrix(cx: &mut TestAppContext) 
                 ViewPicker,
                 ModelChooser,
                 SessionTree,
-                Synopsis,
-                Synopsis,
+                SessionTree,
                 SessionTree,
                 Help,
             ],
@@ -2092,7 +2043,7 @@ fn inner_circle_keys_from_every_mode_follow_the_matrix(cx: &mut TestAppContext) 
             Some("ctrl-t"),
             Tasklist,
             [
-                Chat, Tasklist, Tasklist, Tasklist, Tasklist, Tasklist, Tasklist, Tasklist,
+                Chat, Tasklist, Tasklist, Tasklist, Tasklist, Tasklist, Tasklist,
             ],
         ),
         (
@@ -2100,7 +2051,6 @@ fn inner_circle_keys_from_every_mode_follow_the_matrix(cx: &mut TestAppContext) 
             ViewPicker,
             [
                 ViewPicker, Chat, ViewPicker, ViewPicker, ViewPicker, ViewPicker, ViewPicker,
-                ViewPicker,
             ],
         ),
         (
@@ -2110,7 +2060,6 @@ fn inner_circle_keys_from_every_mode_follow_the_matrix(cx: &mut TestAppContext) 
                 ModelChooser,
                 ModelChooser,
                 Chat,
-                ModelChooser,
                 ModelChooser,
                 ModelChooser,
                 ModelChooser,
@@ -2125,31 +2074,12 @@ fn inner_circle_keys_from_every_mode_follow_the_matrix(cx: &mut TestAppContext) 
                 SessionTree,
                 SessionTree,
                 Chat,
-                Synopsis,
                 Chat,
-                Synopsis,
+                Chat,
                 SessionTree,
             ],
         ),
-        (
-            Some("ctrl-shift-y"),
-            Synopsis,
-            [
-                Synopsis,
-                Synopsis,
-                Synopsis,
-                SessionTree,
-                Chat,
-                SessionTree,
-                Chat,
-                Synopsis,
-            ],
-        ),
-        (
-            Some("f1"),
-            Help,
-            [Help, Help, Help, Help, Help, Help, Help, Chat],
-        ),
+        (Some("f1"), Help, [Help, Help, Help, Help, Help, Help, Chat]),
     ];
     let (app, cx) = open(cx);
     let mut wrong = Vec::new();

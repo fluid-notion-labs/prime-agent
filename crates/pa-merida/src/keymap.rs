@@ -71,8 +71,6 @@ pub enum Action {
     ToggleModelChooser,
     /// Open or close the session tree facet (ctrl-shift-S).
     ToggleSessionTree,
-    /// Open or close the synopsis facet (ctrl-shift-Y).
-    ToggleSynopsis,
     /// Cycle to the previous facet (ctrl-shift-left).
     PrevFacet,
     /// Cycle to the next facet (ctrl-shift-right).
@@ -98,7 +96,6 @@ impl Action {
             Action::ToggleSettings => "settings menu",
             Action::ToggleModelChooser => "model chooser",
             Action::ToggleSessionTree => "session tree",
-            Action::ToggleSynopsis => "synopsis",
             Action::PrevFacet => "previous facet",
             Action::NextFacet => "next facet",
             Action::ToggleHelp => "this help",
@@ -182,7 +179,7 @@ pub const BINDINGS: &[Binding] = &[
         tier: KeyTier::InnerCircle,
     },
     // Facet keys (user confirmed 2026-12-24): ctrl-shift is the SYSTEM-level
-    // modifier for the session tree / synopsis / facet cycling. Pressed form
+    // modifier for the session tree / facet cycling. Pressed form
     // Ctrl+Shift+<key>; see module docs for the OS Ctrl/Alt swap caveat.
     Binding {
         ctrl: true,
@@ -190,14 +187,6 @@ pub const BINDINGS: &[Binding] = &[
         shift: true,
         key: "s",
         action: Action::ToggleSessionTree,
-        tier: KeyTier::InnerCircle,
-    },
-    Binding {
-        ctrl: true,
-        alt: false,
-        shift: true,
-        key: "y",
-        action: Action::ToggleSynopsis,
         tier: KeyTier::InnerCircle,
     },
     Binding {
@@ -342,13 +331,6 @@ mod tests {
     fn ctrl_shift_s_is_the_session_tree_inner_circle() {
         let b = lookup(true, false, true, "s").expect("ctrl-shift-s must be bound");
         assert_eq!(b.action, Action::ToggleSessionTree);
-        assert_eq!(b.tier, KeyTier::InnerCircle);
-    }
-
-    #[test]
-    fn ctrl_shift_y_is_the_synopsis_inner_circle() {
-        let b = lookup(true, false, true, "y").expect("ctrl-shift-y must be bound");
-        assert_eq!(b.action, Action::ToggleSynopsis);
         assert_eq!(b.tier, KeyTier::InnerCircle);
     }
 

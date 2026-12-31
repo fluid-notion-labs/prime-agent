@@ -1,7 +1,7 @@
 //! Root view: switches between the chat layout and the full-screen tasklist.
 
 use gpui::prelude::*;
-use gpui::{Entity, Focusable, KeyDownEvent, Render, Window, div, px, rgb};
+use gpui::{div, px, rgb, Entity, Focusable, KeyDownEvent, Render, Window};
 #[cfg(feature = "bevy-3d")]
 use pa_telemetry::{
     MeridaDrivenPanelOpened, MeridaGraph3dDemoOpened, MeridaGraph3dScenePickerUsed, TelemetryClient,
@@ -14,20 +14,19 @@ use crate::demo_screen::{CloseDemo, DemoScreen};
 use crate::demos::{DemoId, TreeFile};
 use crate::devforge_panel::DevforgePanel;
 use crate::driven_panel::{CloseDrivenPanel, DrivenPanel};
-use crate::facet_indicator::{FacetIndicator, strip_visible};
+use crate::facet_indicator::{strip_visible, FacetIndicator};
 use crate::facet_trace;
 use crate::help_view::HelpView;
-use crate::keymap::{Action, KeyTier, lookup};
+use crate::keymap::{lookup, Action, KeyTier};
 use crate::model_chooser_view::ModelChooserView;
 use crate::paths;
 use crate::session_tree::{SessionRowClicked, SessionTreeView};
 use crate::settings_menu::SettingsMenu;
 use crate::sidebar::SidebarView;
 use crate::status_bar::{ModelTitleClicked, StatusBar};
-use crate::synopsis_view::SynopsisView;
 use crate::tasks_panel::TasksPanel;
 use crate::transcript_view::TranscriptView;
-use crate::tree_view::{ExperimentalAction, TreeLeafSelected, experimental_key};
+use crate::tree_view::{experimental_key, ExperimentalAction, TreeLeafSelected};
 use crate::view_picker::ViewPicker;
 
 /// Palette: the root surface behind all regions.
@@ -51,7 +50,6 @@ pub struct MeridaApp {
     view_picker: Entity<ViewPicker>,
     model_chooser: Entity<ModelChooserView>,
     session_tree: Entity<SessionTreeView>,
-    synopsis: Entity<SynopsisView>,
     help: Entity<HelpView>,
     facet_indicator: Entity<FacetIndicator>,
     /// Built on first ctrl-alt-d, or by `--tree <file>`.
@@ -228,34 +226,6 @@ impl Render for MeridaApp {
                             .overflow_hidden()
                             .child(self.composer.clone()),
                     ),
-                AppMode::Synopsis => div()
-                    .size_full()
-                    .flex()
-                    .flex_col()
-                    .bg(rgb(BG))
-                    .text_color(rgb(TEXT))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(16.0))
-                            .px(px(16.0))
-                            .py(px(8.0))
-                            .bg(rgb(0x16_16_1b))
-                            .child(div().text_color(rgb(TEXT)).child("synopsis"))
-                            .child(
-                                div()
-                                    .text_color(rgb(TEXT_DIM))
-                                    .child("esc or ctrl-shift-Y to return"),
-                            ),
-                    )
-                    .child(div().flex_1().min_h_0().child(self.synopsis.clone()))
-                    .child(
-                        div()
-                            .size_0()
-                            .overflow_hidden()
-                            .child(self.composer.clone()),
-                    ),
             },
         };
         div()
@@ -269,7 +239,6 @@ impl Render for MeridaApp {
                     if matches!(
                         binding.action,
                         Action::ToggleSessionTree
-                            | Action::ToggleSynopsis
                             | Action::PrevFacet
                             | Action::NextFacet
                             | Action::ExitMode
@@ -557,7 +526,6 @@ impl MeridaApp {
                 .update(cx, |composer, _| composer.open_session(&event.session_id));
         })
         .detach();
-        let synopsis = cx.new(|_| SynopsisView::new(state.clone()));
         let help = cx.new(|_| HelpView);
         let facet_indicator = cx.new(|_| FacetIndicator::new(state.clone()));
         window.focus(&composer.focus_handle(cx), cx);
@@ -589,7 +557,6 @@ impl MeridaApp {
             view_picker,
             model_chooser,
             session_tree,
-            synopsis,
             help,
             facet_indicator,
             demo: None,

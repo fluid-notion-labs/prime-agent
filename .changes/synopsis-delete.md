@@ -1,0 +1,2 @@
+- Removed the synopsis facet (Ctrl+Shift+Y) from Merida; chat and the session tree are now the only full-screen facets.
+- Fixed Ctrl+Shift+Left/Right facet cycling not repainting the screen until the next unrelated redraw.

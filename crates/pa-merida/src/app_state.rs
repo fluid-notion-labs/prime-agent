@@ -9,9 +9,8 @@ use crate::build_info::BuildInfo;
 use crate::current_model::CurrentModel;
 use crate::model_chooser::{ChooserState, ModelEntry};
 use crate::session_tree_model::{FlatRow, SessionListRequest, SessionRef, SessionTreeModel};
-use crate::synopsis_view::MOCK_TRANSCRIPT;
 use crate::task_item::TaskItem;
-use gpui::{ListAlignment, ListOffset, ListState, px};
+use gpui::{px, ListAlignment, ListOffset, ListState};
 
 /// Wire status of the daemon connection.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,8 +49,6 @@ pub enum AppMode {
     ModelChooser,
     /// Full-screen session tree facet (ctrl-shift-S).
     SessionTree,
-    /// Full-screen synopsis facet (ctrl-shift-Y).
-    Synopsis,
     /// Help overlay listing the keymap (F1).
     Help,
 }
@@ -62,15 +59,11 @@ impl AppMode {
     /// (tasklist, picker, chooser) are not facets.
     #[must_use]
     pub fn is_facet(self) -> bool {
-        matches!(
-            self,
-            AppMode::Chat | AppMode::SessionTree | AppMode::Synopsis
-        )
+        matches!(self, AppMode::Chat | AppMode::SessionTree)
     }
 
     /// The facet order used by the indicator strip and facet cycling.
-    pub const FACETS: &'static [AppMode] =
-        &[AppMode::Chat, AppMode::SessionTree, AppMode::Synopsis];
+    pub const FACETS: &'static [AppMode] = &[AppMode::Chat, AppMode::SessionTree];
 }
 
 /// One entry in the view-filter picker.
@@ -221,7 +214,6 @@ impl EarlyQueue {
             Some(AppMode::ViewPicker) => Some("loading, view picker queued"),
             Some(AppMode::ModelChooser) => Some("loading, model chooser queued"),
             Some(AppMode::SessionTree) => Some("loading, session tree queued"),
-            Some(AppMode::Synopsis) => Some("loading, synopsis queued"),
             Some(AppMode::Help) => Some("loading, help queued"),
             Some(AppMode::Chat) | None => None,
         }
@@ -289,8 +281,6 @@ pub struct AppState {
     session_tree: SessionTreeModel,
     /// Generation rejects late list replies.
     session_list_generation: u64,
-    /// Synopsis facet: number of transcript rows scrolled past (from top).
-    synopsis_scroll: usize,
 }
 
 impl AppState {
@@ -319,7 +309,6 @@ impl AppState {
             transcript_revision: 0,
             session_tree: SessionTreeModel::mock(),
             session_list_generation: 0,
-            synopsis_scroll: 0,
         }
     }
 
@@ -460,17 +449,15 @@ impl AppState {
             AppMode::Tasklist => AppMode::Chat,
             // Overlays and facet modes are closed by their own toggles,
             // not toggle_tasklist.
-            AppMode::ViewPicker
-            | AppMode::ModelChooser
-            | AppMode::SessionTree
-            | AppMode::Synopsis
-            | AppMode::Help => self.mode,
+            AppMode::ViewPicker | AppMode::ModelChooser | AppMode::SessionTree | AppMode::Help => {
+                self.mode
+            }
         };
         true
     }
 
-    /// Toggle the session tree facet (ctrl-shift-S). Opens from Chat or
-    /// Synopsis; closes (back to Chat) when already open. Does not interrupt
+    /// Toggle the session tree facet (ctrl-shift-S). Opens from Chat;
+    /// closes (back to Chat) when already open. Does not interrupt
     /// overlays or the tasklist. Before the UI is ready the press is queued.
     /// Returns `true` when the key was handled.
     pub fn toggle_session_tree(&mut self) -> bool {
@@ -480,24 +467,7 @@ impl AppState {
         }
         match self.mode {
             AppMode::SessionTree => self.mode = AppMode::Chat,
-            AppMode::Chat | AppMode::Synopsis => self.mode = AppMode::SessionTree,
-            AppMode::Tasklist | AppMode::ViewPicker | AppMode::ModelChooser | AppMode::Help => {}
-        }
-        true
-    }
-
-    /// Toggle the synopsis facet (ctrl-shift-Y). Opens from Chat or
-    /// SessionTree; closes (back to Chat) when already open. Does not
-    /// interrupt overlays or the tasklist. Before the UI is ready the press
-    /// is queued. Returns `true` when the key was handled.
-    pub fn toggle_synopsis(&mut self) -> bool {
-        if !self.ui_ready {
-            self.early_queue.enqueue(AppMode::Synopsis);
-            return false;
-        }
-        match self.mode {
-            AppMode::Synopsis => self.mode = AppMode::Chat,
-            AppMode::Chat | AppMode::SessionTree => self.mode = AppMode::Synopsis,
+            AppMode::Chat => self.mode = AppMode::SessionTree,
             AppMode::Tasklist | AppMode::ViewPicker | AppMode::ModelChooser | AppMode::Help => {}
         }
         true
@@ -523,24 +493,18 @@ impl AppState {
             AppMode::Tasklist
             | AppMode::ViewPicker
             | AppMode::ModelChooser
-            | AppMode::SessionTree
-            | AppMode::Synopsis => false,
+            | AppMode::SessionTree => false,
         }
     }
 
     /// Cycle between facets (ctrl-shift-left = prev, ctrl-shift-right =
-    /// next). Only cycles among facet modes (chat, session tree, synopsis);
+    /// next). Only cycles among facet modes (chat, session tree);
     /// from an overlay it does nothing. Before the UI is ready the target
     /// facet is queued (the current facet is Chat by default then).
     /// Returns `true` when the key was handled.
     pub fn cycle_facet(&mut self, direction: i32) -> bool {
         if !self.ui_ready {
-            let target = if direction > 0 {
-                AppMode::SessionTree
-            } else {
-                AppMode::Synopsis
-            };
-            self.early_queue.enqueue(target);
+            self.early_queue.enqueue(AppMode::SessionTree);
             return false;
         }
         if !self.mode.is_facet() {
@@ -666,11 +630,9 @@ impl AppState {
                 self.mode = AppMode::ViewPicker;
                 true
             }
-            AppMode::Tasklist
-            | AppMode::ModelChooser
-            | AppMode::SessionTree
-            | AppMode::Synopsis
-            | AppMode::Help => false,
+            AppMode::Tasklist | AppMode::ModelChooser | AppMode::SessionTree | AppMode::Help => {
+                false
+            }
         }
     }
 
@@ -692,11 +654,7 @@ impl AppState {
                 self.mode = AppMode::ModelChooser;
                 true
             }
-            AppMode::Tasklist
-            | AppMode::ViewPicker
-            | AppMode::SessionTree
-            | AppMode::Synopsis
-            | AppMode::Help => false,
+            AppMode::Tasklist | AppMode::ViewPicker | AppMode::SessionTree | AppMode::Help => false,
         }
     }
 
@@ -768,31 +726,6 @@ impl AppState {
     /// Collapse the selected node if it is expanded.
     pub fn session_tree_collapse(&mut self) {
         self.session_tree.collapse();
-    }
-
-    // ── synopsis facet ────────────────────────────────────────────────────
-
-    /// The number of synopsis rows scrolled past (from the top).
-    #[must_use]
-    pub fn synopsis_scroll(&self) -> usize {
-        self.synopsis_scroll
-    }
-
-    /// The session label shown in the synopsis header (mock, S0).
-    #[must_use]
-    pub fn synopsis_session_label(&self) -> &'static str {
-        "main session"
-    }
-
-    /// Scroll the synopsis down by one row (clamped to the last page).
-    pub fn synopsis_move_down(&mut self) {
-        let max = MOCK_TRANSCRIPT.len().saturating_sub(1);
-        self.synopsis_scroll = (self.synopsis_scroll + 1).min(max);
-    }
-
-    /// Scroll the synopsis up by one row (clamped to the top).
-    pub fn synopsis_move_up(&mut self) {
-        self.synopsis_scroll = self.synopsis_scroll.saturating_sub(1);
     }
 
     // ── update dispatch ───────────────────────────────────────────────────
@@ -1177,8 +1110,8 @@ mod tests {
         // Mash both toggles: second press back to Chat wins.
         state.toggle_tasklist(); // queue: Tasklist
         state.toggle_tasklist(); // queue: Tasklist (no-op toggle of same key)
-        // Actually toggles queue each time since it's always enqueue(Tasklist).
-        // Verify the queue holds exactly Tasklist.
+                                 // Actually toggles queue each time since it's always enqueue(Tasklist).
+                                 // Verify the queue holds exactly Tasklist.
         assert_eq!(state.early_queue.queued, Some(AppMode::Tasklist));
     }
 
