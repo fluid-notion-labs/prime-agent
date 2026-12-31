@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use gpui::{AppContext, HeadlessAppContext, px, size};
+use gpui::{px, size, AppContext, HeadlessAppContext};
 use pa_merida::md_view::MdView;
 
 const SAMPLE: &str = "# Heading one\n\nA paragraph with **bold**, *italic*, `code` and a [link](https://example.com).\n\n- first\n- second\n\n> quoted text\n\n```rust\nfn main() {}\n```\n";
