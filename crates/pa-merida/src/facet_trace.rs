@@ -8,6 +8,7 @@
 //! an early return. Only mode names and durations are recorded.
 
 use std::cell::RefCell;
+use std::fmt::Write;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -153,11 +154,11 @@ pub fn finish() {
         total: switch.started.elapsed(),
         phases: switch.phases,
     };
-    let phases: String = report
-        .phases
-        .iter()
-        .map(|(name, time)| format!(" {name}={:.1}ms", time.as_secs_f64() * 1000.0))
-        .collect();
+    let mut phases = String::new();
+    for (name, time) in &report.phases {
+        // Writing to a `String` never fails.
+        let _ = write!(phases, " {name}={:.1}ms", time.as_secs_f64() * 1000.0);
+    }
     eprintln!(
         "pa-merida facet-switch {:?}->{:?} total={:.1}ms{phases} other={:.1}ms",
         report.from,
