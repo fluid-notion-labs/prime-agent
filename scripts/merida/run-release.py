@@ -191,38 +191,51 @@ def closest_names(name: str, drops: list) -> list:
 
 
 # ---------------------------------------------------------------------------
-# Exec
+# Isolated launch — reuses mtest.sh (single source of truth for the private env)
 # ---------------------------------------------------------------------------
 
-def build_env(drop: dict, state_dir: Optional[str]):
-    env = os.environ.copy()
-    env["PATH"] = str(drop["path"]) + ":" + env.get("PATH", "")
-    resolved = None
-    if state_dir:
-        if state_dir == "auto":
-            sd = Path(f"/mnt/data/releases/cfg/prime/{drop['name']}")
-            sd.mkdir(parents=True, exist_ok=True)
-            resolved = str(sd)
-        else:
-            resolved = state_dir
-        env["PRIME_AGENT_CODING_AGENT_DIR"] = resolved
-        env["PRIME_AGENT_DAEMON_SOCKET"]    = str(Path(resolved) / "daemon.sock")
-    return env, resolved
-
-
+MTSH = Path(__file__).resolve().parent / "mtest.sh"
 DEFAULT_BIN = "pa-merida"
+DEFAULT_MODE = "live-auth"
 
 
-def run_drop(drop: dict, extra_args: list, state_dir: Optional[str], bin_name: str = DEFAULT_BIN):
-    env, resolved_state = build_env(drop, state_dir)
-    binary = drop["path"] / bin_name
+def isolated_root(drop: dict, state_dir: Optional[str]) -> Path:
+    """Private mtest root for this drop: --state override, else per-drop default."""
+    if state_dir and state_dir != "auto":
+        return Path(state_dir)
+    return Path(f"/mnt/data/releases/cfg/prime/{drop['name']}")
+
+
+def isolated_plan(drop: dict, state_dir: Optional[str], bin_name: str, lite: bool) -> dict:
+    root = isolated_root(drop, state_dir)
+    return {
+        "root":   root,
+        "socket": root / "daemon.sock",
+        "binary": drop["path"] / bin_name,
+        "mode":   "lite" if lite else DEFAULT_MODE,
+    }
+
+
+def run_drop(drop: dict, extra_args: list, state_dir: Optional[str],
+             bin_name: str = DEFAULT_BIN, lite: bool = False):
+    plan = isolated_plan(drop, state_dir, bin_name, lite)
+    binary = plan["binary"]
     if not binary.exists():
         print(f"error: binary not found: {binary}", file=sys.stderr)
         sys.exit(1)
+    if not MTSH.exists():
+        print(f"error: mtest.sh not found: {MTSH}", file=sys.stderr)
+        sys.exit(1)
     commit = short_commit(drop["commit"])
-    state_msg = f"  state: {resolved_state}" if resolved_state else "  state: (default ~/.prime)"
-    print(f"▶  {drop['name']}  commit={commit}{state_msg}")
-    os.execve(str(binary), [bin_name] + extra_args, env)
+    print(f"▶  {drop['name']}  commit={commit}")
+    print(f"  isolated root: {plan['root']}")
+    print(f"  socket:        {plan['socket']}")
+    print(f"  auth mode:     {plan['mode']}")
+    cmd = [str(MTSH), "run", f"--{plan['mode']}", str(binary)]
+    if extra_args:
+        cmd += ["--"] + extra_args
+    os.environ["MTEST_DIR"] = str(plan["root"])
+    os.execv(str(MTSH), cmd)
 
 
 # ---------------------------------------------------------------------------
@@ -233,7 +246,7 @@ HINT_LIST = "↑↓ move  Enter=run  i=info  q=quit"
 HINT_INFO = "↑↓/PgUp/PgDn/Home/End scroll  Esc/q=back"
 
 
-def run_curses_ui(drops: list, state_dir: Optional[str], bin_name: str = DEFAULT_BIN):
+def run_curses_ui(drops: list, state_dir: Optional[str], bin_name: str = DEFAULT_BIN, lite: bool = False):
     if not drops:
         print("No drops found.")
         return
@@ -328,7 +341,7 @@ def run_curses_ui(drops: list, state_dir: Optional[str], bin_name: str = DEFAULT
                 sel = (sel + 1) % n
             elif ch in (ord('\n'), ord('\r'), curses.KEY_ENTER):
                 curses.endwin()
-                run_drop(drops[sel], [], state_dir, bin_name)
+                run_drop(drops[sel], [], state_dir, bin_name, lite)
                 return
             elif ch == ord('i'):
                 show_info(drops[sel])
@@ -373,13 +386,35 @@ def run_selftest():
                     f'echo "BIN={bname}"\n'
                     'echo "PATH_HEAD=$(echo $PATH | cut -d: -f1)"\n'
                     'echo "ARGS=$@"\n'
+                    'echo "AGENT_DIR=${PRIME_AGENT_CODING_AGENT_DIR:-unset}"\n'
+                    'echo "SOCK=${PRIME_AGENT_DAEMON_SOCKET:-unset}"\n'
                 )
                 fake.chmod(fake.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+        # fake daemon: binds the socket, records its env, sleeps (never the live daemon)
+        fake_daemon = Path(tmp) / "fake-daemon.py"
+        fake_daemon.write_text(
+            "#!/usr/bin/env python3\n"
+            "import os, socket, sys, time\n"
+            "sock = sys.argv[sys.argv.index('--daemon-socket') + 1]\n"
+            "s = socket.socket(socket.AF_UNIX)\n"
+            "s.bind(sock)\n"
+            "s.listen(1)\n"
+            "keys = ['PRIME_AGENT_CODING_AGENT_DIR', 'PRIME_AGENT_DAEMON_SOCKET',\n"
+            "        'PRIME_AGENT_INTERNAL_DAEMON_WORKER_SCRIPT', 'HOME']\n"
+            "with open(sock + '.env', 'w') as f:\n"
+            "    for k in keys:\n"
+            "        f.write(k + '=' + os.environ.get(k, '') + chr(10))\n"
+            "print('faux-daemon ready', flush=True)\n"
+            "time.sleep(300)\n"
+        )
+        fake_daemon.chmod(0o755)
 
         (rdir / "next").symlink_to("bob-builder")
         (rdir / "current").symlink_to("alice-wonder")
 
-        env    = {**os.environ, "PA_RELEASES_DIR": str(rdir)}
+        tmpstate = Path(tmp) / "state-alice"
+        env    = {**os.environ, "PA_RELEASES_DIR": str(rdir), "MTEST_DAEMON": str(fake_daemon)}
         script = Path(__file__).resolve()
 
         def run(*a, **kw):
@@ -387,6 +422,10 @@ def run_selftest():
                 [sys.executable, str(script)] + list(a),
                 env=env, capture_output=True, text=True, **kw
             )
+
+        def run_isolated(*a):
+            # isolated launch through mtest.sh: fake daemon, lite mode, throwaway root
+            return run("--lite", "--state", str(tmpstate), *a)
 
         # 1. list order
         r = run("--list")
@@ -445,23 +484,46 @@ def run_selftest():
         assert "alice-wonder" in r.stdout, f"state path: {r.stdout}"
         print("  PASS: --state auto contains drop name")
 
+        # 5a. default dry-run is isolated: per-drop root + private socket, no live ~/.prime
+        r = run("alice-wonder", "--dry-run-state")
+        assert r.returncode == 0, f"dry-run-state: {r.stderr}"
+        assert "root:   /mnt/data/releases/cfg/prime/alice-wonder" in r.stdout, r.stdout
+        assert "socket: /mnt/data/releases/cfg/prime/alice-wonder/daemon.sock" in r.stdout, r.stdout
+        assert "mode:   live-auth" in r.stdout, r.stdout
+        live_prime = str(Path.home() / ".prime")
+        assert live_prime not in r.stdout, f"live ~/.prime referenced: {r.stdout}"
+        print("  PASS: default dry-run is isolated (root + socket, no live ~/.prime)")
+
         # 6. non-TTY no-arg prints list
         r = run()
         assert r.returncode == 0, f"non-TTY: {r.stderr}"
         assert "alice" in r.stdout or "bob" in r.stdout
         print("  PASS: non-TTY no-arg prints list")
 
-        # 7. args passed through
-        r = run("alice-wonder", "--", "--headless", "-p", "hi")
-        assert "ARGS=--headless -p hi" in r.stdout, f"arg passthrough: {r.stdout!r}"
-        print("  PASS: args passed through to binary")
+        # 7. isolated launch: args passed through, isolated env reaches the binary
+        r = run_isolated("alice-wonder", "--", "--headless", "-p", "hi")
+        assert r.returncode == 0, f"isolated run: {r.stderr}"
+        assert "--headless -p hi" in r.stdout, f"arg passthrough: {r.stdout!r}"
+        assert f"AGENT_DIR={tmpstate}/agent" in r.stdout, f"isolated agent dir: {r.stdout!r}"
+        assert f"SOCK={tmpstate}/daemon.sock" in r.stdout, f"isolated socket: {r.stdout!r}"
+        print("  PASS: isolated launch, args passed through, private agent dir + socket")
+
+        # 7a. the private daemon saw the isolated env, not the live one
+        daemon_env = (tmpstate / "daemon.sock.env").read_text()
+        assert f"PRIME_AGENT_CODING_AGENT_DIR={tmpstate}/agent" in daemon_env, daemon_env
+        assert f"PRIME_AGENT_DAEMON_SOCKET={tmpstate}/daemon.sock" in daemon_env, daemon_env
+        assert f"HOME={tmpstate}/home" in daemon_env, daemon_env
+        assert "PRIME_AGENT_INTERNAL_DAEMON_WORKER_SCRIPT=" in daemon_env, daemon_env
+        live_prime = str(Path.home() / ".prime")
+        assert live_prime not in daemon_env, f"daemon saw live ~/.prime: {daemon_env}"
+        print("  PASS: private daemon env isolated (agent dir, socket, HOME, faux worker)")
 
         # 8. default binary is pa-merida; --bin picks another
-        r = run("alice-wonder")
+        r = run_isolated("alice-wonder")
         assert "BIN=pa-merida" in r.stdout, f"default bin: {r.stdout!r} {r.stderr!r}"
-        r = run("--bin", "prime-agent", "alice-wonder")
+        r = run_isolated("--bin", "prime-agent", "alice-wonder")
         assert "BIN=prime-agent" in r.stdout, f"--bin: {r.stdout!r} {r.stderr!r}"
-        r = run("--bin", "nope", "alice-wonder")
+        r = run_isolated("--bin", "nope", "alice-wonder")
         assert r.returncode == 1 and "binary not found" in r.stderr, f"missing bin: {r.returncode} {r.stderr!r}"
         print("  PASS: default bin pa-merida, --bin prime-agent, missing bin errors")
 
@@ -488,7 +550,8 @@ def main():
     p.add_argument("name",   nargs="?",           help="Drop name, 'next', or 'current'")
     p.add_argument("--list", action="store_true", help="Print table and exit")
     p.add_argument("--info", metavar="NAME",      help="Print BUILD.txt for a drop and exit")
-    p.add_argument("--state", metavar="DIR",      help="State dir; 'auto' = /mnt/data/releases/cfg/prime/<name>/")
+    p.add_argument("--state", metavar="DIR",      help="Isolated root override; 'auto' or omitted = per-drop /mnt/data/releases/cfg/prime/<name>/")
+    p.add_argument("--lite",  action="store_true", help="Run with the faux model instead of live auth")
     p.add_argument("--all",  action="store_true", help="Include timestamp-named drops")
     p.add_argument("--bin",  default=DEFAULT_BIN, metavar="NAME", help=f"Binary in the drop to run (default {DEFAULT_BIN})")
     p.add_argument("--selftest", action="store_true", help="Run self-test and exit")
@@ -538,17 +601,20 @@ def main():
                 print("  closest: " + ", ".join(closest), file=sys.stderr)
             sys.exit(2)
         if dry_run_state:
-            _, resolved = build_env(drop, args.state)
-            print(resolved or "(default)")
+            plan = isolated_plan(drop, args.state, args.bin, args.lite)
+            print(f"root:   {plan['root']}")
+            print(f"socket: {plan['socket']}")
+            print(f"mode:   {plan['mode']}")
+            print(f"binary: {plan['binary']}")
             sys.exit(0)
-        run_drop(drop, extra, args.state, args.bin)
+        run_drop(drop, extra, args.state, args.bin, args.lite)
         return
 
     # Interactive TTY mode
     if not drops:
         print("No drops found in", rdir)
         sys.exit(1)
-    run_curses_ui(drops, args.state, args.bin)
+    run_curses_ui(drops, args.state, args.bin, args.lite)
 
 
 if __name__ == "__main__":
