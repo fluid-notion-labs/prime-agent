@@ -7,8 +7,17 @@
 #   acquire [--no-default]        claim a free slot; prints its dir; fails when all are taken
 #   release <slot>                free a slot (removes its owner file)
 #   reset <slot>                  rm -rf the slot and reflink-copy base into it
-#   refresh-base <worktree>       rebuild base from that worktree, detached, log in <worktree>/tmp/
-#   cargo <slot> -- <cargo args>  run cargo under the slot flock, clean env, -j4
+#   refresh-base <worktree>       rebuild base from that worktree, detached, log in
+#                                 <worktree>/tmp/; build jobs follow the build mode
+#   cargo <slot> -- <cargo args>  run cargo under the slot flock, clean env, build jobs per mode
+#   mode [full|polite]            print the build mode, or persist it (writes $TARGET_SLOT_HOME/build-mode)
+#
+# Build modes (polite = the build queue's "shared" mode, full = "full-on"):
+# polite (DEFAULT) caps cargo at CARGO_BUILD_JOBS (default 6, leaving cores for the
+# desktop - sounds, audio); full omits the cap so cargo uses every core.
+# Resolution order: TARGET_SLOT_MODE env, then the $TARGET_SLOT_HOME/build-mode
+# file, then polite. An invalid mode is an error. The polite cap itself:
+# TARGET_SLOT_POLITE_JOBS env, then $TARGET_SLOT_HOME/build-jobs, then 6.
 #
 # Multi-repo: ROOT = <TARGET_SLOT_HOME default /mnt/data/cargo-target>/<repo>, where
 # <repo> is the basename of `git remote get-url origin` in the cwd minus .git
@@ -53,6 +62,59 @@ LOCKDIR="$(dirname "$ROOT")"
 PREFIX="$(basename "$ROOT")"
 CPU_LOCKDIR="$HOME_DIR"
 MAX_BUILDS="${TARGET_SLOT_MAX_BUILDS:-2}"
+MODE_FILE="$HOME_DIR/build-mode"
+JOBS_FILE="$HOME_DIR/build-jobs"
+POLITE_JOBS_DEFAULT=6
+
+# Resolve the polite-mode jobs cap: TARGET_SLOT_POLITE_JOBS env, then the
+# $TARGET_SLOT_HOME/build-jobs file, then 6 (macpro: 8 cores, leave 2 for the
+# desktop). mbpro (8 cores, 7.8 GB RAM, shared box): its wrapper sets
+# TARGET_SLOT_POLITE_JOBS=2; never run -j4 there while the user is on the box.
+resolve_polite_jobs() {
+  local j="${TARGET_SLOT_POLITE_JOBS:-}"
+  if [ -z "$j" ] && [ -f "$JOBS_FILE" ]; then
+    j="$(head -n1 "$JOBS_FILE" | tr -d '[:space:]')"
+  fi
+  if [ -z "$j" ]; then
+    j="$POLITE_JOBS_DEFAULT"
+  fi
+  case "$j" in
+    ''|*[!0-9]*) echo "ERROR: invalid polite jobs cap '$j' (want a positive integer)" >&2; exit 1 ;;
+    0) echo "ERROR: polite jobs cap must be at least 1" >&2; exit 1 ;;
+    *) echo "$j" ;;
+  esac
+}
+
+# Resolve the build mode: env override, then the persisted mode file, then polite.
+resolve_mode() {
+  local m="${TARGET_SLOT_MODE:-}"
+  if [ -z "$m" ] && [ -f "$MODE_FILE" ]; then
+    m="$(head -n1 "$MODE_FILE" | tr -d '[:space:]')"
+  fi
+  case "$m" in
+    full|polite) echo "$m" ;;
+    "") echo polite ;;
+    *) echo "ERROR: invalid build mode '$m' (want full|polite)" >&2; exit 1 ;;
+  esac
+}
+
+cmd_mode() {
+  case "${1:-}" in
+    "")
+      resolve_mode
+      ;;
+    full|polite)
+      [ "$#" -eq 1 ] || { echo "ERROR: usage: target-slot mode [full|polite]" >&2; return 1; }
+      mkdir -p "$HOME_DIR"
+      echo "$1" > "$MODE_FILE"
+      echo "build mode set to $1"
+      ;;
+    *)
+      echo "ERROR: usage: target-slot mode [full|polite]" >&2
+      return 1
+      ;;
+  esac
+}
 
 slot_dir() { echo "$ROOT/slot-$1"; }
 lock_file() { echo "$LOCKDIR/$PREFIX-slot-$1.lock"; }
@@ -166,11 +228,16 @@ cmd_refresh_base() {
   [ -d "$wt" ] || { echo "ERROR: $wt is not a directory" >&2; return 1; }
   mkdir -p "$ROOT" "$wt/tmp"
   local log="$wt/tmp/refresh-base.log"
+  local mode; mode="$(resolve_mode)"
+  local build_args="build --workspace"
+  if [ "$mode" = polite ]; then
+    build_args="$build_args -j$(resolve_polite_jobs)"
+  fi
   local inner
   inner="$(declare -f cpu_acquire)
 CPU_LOCKDIR='$CPU_LOCKDIR' MAX_BUILDS='$MAX_BUILDS'
 cpu_acquire
-flock '$LOCKDIR/$PREFIX-base.lock' env -i HOME='$HOME' PATH='$PATH' CARGO_HOME='$HOME/.cargo' RUSTUP_HOME='$HOME/.rustup' CARGO_TARGET_DIR='$BASE' cargo build --workspace -j4"
+flock '$LOCKDIR/$PREFIX-base.lock' env -i HOME='$HOME' PATH='$PATH' CARGO_HOME='$HOME/.cargo' RUSTUP_HOME='$HOME/.rustup' CARGO_TARGET_DIR='$BASE' cargo $build_args"
   nohup bash -c "$inner" >"$log" 2>&1 &
   echo "refresh-base started (pid $!); log: $log"
 }
@@ -183,10 +250,15 @@ cmd_cargo() {
   local dir; dir="$(slot_dir "$n")"
   [ -d "$dir" ] || { echo "ERROR: slot-$n missing; run: target-slot reset $n" >&2; return 1; }
   cpu_acquire
+  local mode; mode="$(resolve_mode)"
+  local jobs_env=()
+  if [ "$mode" = polite ]; then
+    jobs_env=(CARGO_BUILD_JOBS="$(resolve_polite_jobs)")
+  fi
   exec flock "$(lock_file "$n")" env -i \
     HOME="$HOME" PATH="$PATH" \
     CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup" \
-    CARGO_TARGET_DIR="$dir" CARGO_BUILD_JOBS=4 \
+    CARGO_TARGET_DIR="$dir" "${jobs_env[@]}" \
     cargo "$@"
 }
 
@@ -197,5 +269,6 @@ case "${1:-}" in
   reset) shift; cmd_reset "$@" ;;
   refresh-base) shift; cmd_refresh_base "$@" ;;
   cargo) shift; cmd_cargo "$@" ;;
-  *) echo "Usage: target-slot [--repo <name>] <status|acquire|release|reset|refresh-base|cargo>" >&2; exit 1 ;;
+  mode) shift; cmd_mode "$@" ;;
+  *) echo "Usage: target-slot [--repo <name>] <status|acquire|release|reset|refresh-base|cargo|mode>" >&2; exit 1 ;;
 esac

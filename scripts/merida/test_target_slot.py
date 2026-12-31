@@ -143,6 +143,108 @@ def main():
         cargo_missing = run(["cargo", "9", "--", "--version"], root)
         check("cargo fails clearly on missing slot", cargo_missing.returncode != 0, cargo_missing.stderr)
 
+        # --- build modes: polite default caps at 6 jobs, full omits the cap ---
+        mode_home = tmp / "modehome"
+        (mode_home / "testrepo" / "slot-1").mkdir(parents=True)
+        modebin = tmp / "modebin"
+        modebin.mkdir()
+        mode_cargo = modebin / "cargo"
+        mode_cargo.write_text('#!/usr/bin/env bash\necho "jobs=${CARGO_BUILD_JOBS:-unset}"\n')
+        mode_cargo.chmod(0o755)
+
+        def mode_call(args, extra=None):
+            return subprocess.run(
+                [str(SCRIPT), "--repo", "testrepo"] + args,
+                env=slot_env(home=mode_home, repo="testrepo", extra=extra),
+                capture_output=True, text=True, timeout=15)
+
+        mode_file = mode_home / "build-mode"
+        dflt = mode_call(["mode"])
+        check("default mode prints polite", dflt.returncode == 0 and dflt.stdout.strip() == "polite",
+              dflt.stdout + dflt.stderr)
+        polite_run = mode_call(["cargo", "1", "--", "version"],
+                               extra={"PATH": f"{modebin}:{os.environ['PATH']}"})
+        check("polite cargo caps at 6 jobs",
+              polite_run.returncode == 0 and "jobs=6" in polite_run.stdout,
+              polite_run.stdout + polite_run.stderr)
+        set_full = mode_call(["mode", "full"])
+        check("mode full succeeds", set_full.returncode == 0, set_full.stderr)
+        check("mode file written", mode_file.exists() and mode_file.read_text().strip() == "full")
+        read_full = mode_call(["mode"])
+        check("mode reads back full", read_full.returncode == 0 and read_full.stdout.strip() == "full",
+              read_full.stdout + read_full.stderr)
+        full_run = mode_call(["cargo", "1", "--", "version"],
+                             extra={"PATH": f"{modebin}:{os.environ['PATH']}"})
+        check("full cargo omits the jobs cap",
+              full_run.returncode == 0 and "jobs=unset" in full_run.stdout,
+              full_run.stdout + full_run.stderr)
+        back = mode_call(["mode", "polite"])
+        check("mode polite succeeds", back.returncode == 0, back.stderr)
+        read_back = mode_call(["mode"])
+        check("mode reads back polite", read_back.returncode == 0 and read_back.stdout.strip() == "polite",
+              read_back.stdout + read_back.stderr)
+        env_full = mode_call(["cargo", "1", "--", "version"],
+                             extra={"PATH": f"{modebin}:{os.environ['PATH']}",
+                                    "TARGET_SLOT_MODE": "full"})
+        check("TARGET_SLOT_MODE overrides the mode file",
+              env_full.returncode == 0 and "jobs=unset" in env_full.stdout,
+              env_full.stdout + env_full.stderr)
+        mode_call(["mode", "full"])
+        env_polite = mode_call(["mode"], extra={"TARGET_SLOT_MODE": "polite"})
+        check("TARGET_SLOT_MODE=polite overrides a full file",
+              env_polite.returncode == 0 and env_polite.stdout.strip() == "polite",
+              env_polite.stdout + env_polite.stderr)
+        bad = mode_call(["mode", "turbo"])
+        check("mode rejects an invalid mode", bad.returncode != 0, bad.stderr)
+
+        # --- polite jobs cap: build-jobs file, env override, invalid rejected ---
+        mode_call(["mode", "polite"])
+        jobs_file = mode_home / "build-jobs"
+        jobs_file.write_text("3\n")
+        file_jobs = mode_call(["cargo", "1", "--", "version"],
+                              extra={"PATH": f"{modebin}:{os.environ['PATH']}"})
+        check("build-jobs file caps at 3",
+              file_jobs.returncode == 0 and "jobs=3" in file_jobs.stdout,
+              file_jobs.stdout + file_jobs.stderr)
+        env_jobs = mode_call(["cargo", "1", "--", "version"],
+                             extra={"PATH": f"{modebin}:{os.environ['PATH']}",
+                                    "TARGET_SLOT_POLITE_JOBS": "2"})
+        check("TARGET_SLOT_POLITE_JOBS overrides the jobs file",
+              env_jobs.returncode == 0 and "jobs=2" in env_jobs.stdout,
+              env_jobs.stdout + env_jobs.stderr)
+        bad_jobs = mode_call(["cargo", "1", "--", "version"],
+                             extra={"PATH": f"{modebin}:{os.environ['PATH']}",
+                                    "TARGET_SLOT_POLITE_JOBS": "lots"})
+        check("invalid jobs cap is rejected", bad_jobs.returncode != 0, bad_jobs.stderr)
+        jobs_file.unlink()
+
+        # --- refresh-base respects the build mode and jobs cap ---
+        rb_bin = tmp / "rbbin"
+        rb_bin.mkdir()
+        rb_log = tmp / "rb-args.log"
+        rb_cargo = rb_bin / "cargo"
+        rb_cargo.write_text(f'#!/usr/bin/env bash\necho "cargo-args: $*" >> {rb_log}\n')
+        rb_cargo.chmod(0o755)
+        rb_work = tmp / "rbwork"
+        rb_work.mkdir()
+
+        def refresh_run(extra=None):
+            rb_log.unlink(missing_ok=True)
+            env = slot_env(home=mode_home, repo="testrepo",
+                           extra={"PATH": f"{rb_bin}:{os.environ['PATH']}", **(extra or {})})
+            res = subprocess.run([str(SCRIPT), "--repo", "testrepo", "refresh-base", str(rb_work)],
+                                 env=env, capture_output=True, text=True, timeout=15)
+            check("refresh-base starts", res.returncode == 0, res.stderr)
+            return wait_for(rb_log, timeout=30)
+
+        polite_rb = refresh_run()
+        check("polite refresh-base caps at -j6", "-j6" in polite_rb, polite_rb)
+        full_rb = refresh_run({"TARGET_SLOT_MODE": "full"})
+        check("full refresh-base has no -j cap", "-j" not in full_rb.split("cargo-args:")[1],
+              full_rb)
+        jobs_rb = refresh_run({"TARGET_SLOT_POLITE_JOBS": "2"})
+        check("refresh-base honors the jobs cap override", "-j2" in jobs_rb, jobs_rb)
+
         # --- multi-repo: repo name from origin url, --repo and env overrides ---
         home = tmp / "home"
         detect = tmp / "detect"
