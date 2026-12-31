@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, FontWeight, IntoElement,
-    KeyDownEvent, Render, Role, ScrollHandle, SharedString, Window, div, point, px, rgb,
+    div, point, px, rgb, AnyElement, ClickEvent, Context, EventEmitter, FocusHandle, Focusable,
+    FontWeight, IntoElement, KeyDownEvent, Render, Role, ScrollHandle, SharedString, Window,
 };
 
 use crate::model::{self, Block, Doc, Inline};
@@ -45,6 +45,9 @@ pub struct MdView {
 
 /// Style flags carried down while flattening inlines.
 #[derive(Clone, Copy, Default)]
+// The four flags are independent, simultaneously-settable style states; an enum cannot
+// represent their combinations and bitflags would add a dependency for a private struct.
+#[allow(clippy::struct_excessive_bools)]
 struct Marks {
     bold: bool,
     italic: bool,
@@ -187,6 +190,9 @@ impl MdView {
             .collect()
     }
 
+    // One match over the Block variants, each arm self-contained; splitting into
+    // per-arm helpers would add single-caller methods only to satisfy the line lint.
+    #[allow(clippy::too_many_lines)]
     fn render_block(
         &self,
         ix: usize,
