@@ -224,6 +224,13 @@ for bin in prime-agent pa-daemon pa-merida; do
   fi
 done
 
+# BUILD.txt next to the installed binaries so pa-merida's
+# BuildInfo::load_next_to_exe() shows the real build name instead of 'dev'.
+if [ -f "$RELEASE_DIR/BUILD.txt" ]; then
+  echo "Installing BUILD.txt..."
+  dry cp -p "$RELEASE_DIR/BUILD.txt" "$BIN_DIR/BUILD.txt"
+fi
+
 # runtime (keep as-is, only for local builds)
 if [ -z "$CHANNEL" ]; then
   echo "Installing prime-agent-runtime..."

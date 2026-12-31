@@ -46,17 +46,17 @@ impl BuildInfo {
     }
 }
 
-/// Parse the `# name:`, `# commit:` and `# version:` lines of a `BUILD.txt`.
-/// `None` when there is no non-empty name line. Other lines are ignored.
+/// Parse the `name:`, `commit:` and `version:` lines of a `BUILD.txt`. The
+/// leading `#` is optional: real drops write both `# name: x` (cut-release.sh)
+/// and `name: x` (build-relnext-dist.sh). `None` when there is no non-empty
+/// name line. Other lines are ignored.
 #[must_use]
 pub fn parse_build_name(contents: &str) -> Option<BuildInfo> {
     let field = |key: &str| {
         contents.lines().find_map(|line| {
-            let value = line
-                .trim()
-                .strip_prefix('#')?
-                .trim_start()
-                .strip_prefix(key)?;
+            let line = line.trim();
+            let line = line.strip_prefix('#').unwrap_or(line).trim_start();
+            let value = line.strip_prefix(key)?;
             let value = value.strip_prefix(':')?.trim();
             (!value.is_empty()).then(|| value.to_owned())
         })
@@ -89,6 +89,16 @@ mod tests {
     fn missing_or_empty_name_is_none() {
         assert_eq!(parse_build_name("# version: 1\nabc  pa-merida\n"), None);
         assert_eq!(parse_build_name("# name:   \n"), None);
+    }
+
+    #[test]
+    fn real_drop_format_without_hash_parses() {
+        // build-relnext-dist.sh writes `name: solar-alabama` with no '#'.
+        let text = "name: solar-alabama\nbranch: main (clean)\nbuilt_at: 2026-12-31\n";
+        let info = parse_build_name(text).expect("name");
+        assert_eq!(info.name, "solar-alabama");
+        assert_eq!(info.commit, None);
+        assert_eq!(info.version, None);
     }
 
     #[test]

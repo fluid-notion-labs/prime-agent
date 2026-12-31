@@ -254,6 +254,30 @@ fn status_bar_shows_the_build_name(cx: &mut TestAppContext) {
     );
 }
 
+#[gpui::test]
+fn status_bar_shows_the_current_session_when_connected(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    // No session shown while disconnected.
+    assert!(
+        !nodes(cx).iter().any(|n| n.label.starts_with("session:")),
+        "session shown while disconnected"
+    );
+    app.state.update(cx, |state, _| {
+        state.set_status(ConnectionStatus::Connected {
+            session: "01a2c9b6-26be-74d1-9f02-f4b0c8752a76".to_owned(),
+        });
+    });
+    cx.run_until_parked();
+    let nodes = nodes(cx);
+    // Status summary carries the short id; the session node the full one.
+    let expected_status = "Status: Connected, build: dev, session: 01a2c9b6";
+    assert!(find(&nodes, "Status", expected_status).is_some(), "tree: {nodes:#?}");
+    assert!(
+        find(&nodes, "Label", "01a2c9b6-26be-74d1-9f02-f4b0c8752a76").is_some(),
+        "tree: {nodes:#?}"
+    );
+}
+
 /// The pump's own dispatch path (`dispatch_actions`), as used with dev-relay.
 #[gpui::test]
 fn relay_click_opens_the_settings_menu(cx: &mut TestAppContext) {

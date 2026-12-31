@@ -1,4 +1,4 @@
-//! Top thin bar: connection state indicator and daemon socket path.
+//! Top thin bar: connection state, current session, build name and model.
 
 use gpui::prelude::*;
 use gpui::{div, px, relative, rgb, Context, Entity, EventEmitter, Render, Role, Window};
@@ -62,11 +62,22 @@ impl Render for StatusBar {
         let builder_down = state.builder_down();
         let model_label = state.model().map(CurrentModel::label);
         let color = status_color(&status);
+        let session = match &status {
+            ConnectionStatus::Connected { session } => Some(session.clone()),
+            ConnectionStatus::Connecting | ConnectionStatus::Disconnected => None,
+        };
 
         let status_text = status_label(&status);
         // Socket path hidden from the bar (S0 facets decision): the a11y label
-        // keeps connection state + build only. Model is a separate label node.
-        let bar_label = format!("Status: {status_text}, {build_label}");
+        // keeps connection state + build (+ current session when connected).
+        // Model is a separate label node.
+        let bar_label = match &session {
+            Some(sid) => {
+                let short_id: String = sid.chars().take(8).collect();
+                format!("Status: {status_text}, {build_label}, session: {short_id}")
+            }
+            None => format!("Status: {status_text}, {build_label}"),
+        };
 
         // Build left side children
         let mut left_children: Vec<gpui::AnyElement> = vec![
@@ -127,6 +138,19 @@ impl Render for StatusBar {
                 .child(build_label)
                 .into_any_element(),
         );
+
+        // Current session: short id visible, full id in the a11y label.
+        if let Some(session) = session {
+            let short_id: String = session.chars().take(8).collect();
+            left_children.push(
+                div()
+                    .id("session-label")
+                    .role(Role::Label)
+                    .aria_label(session.clone())
+                    .child(format!("session: {short_id}"))
+                    .into_any_element(),
+            );
+        }
 
         if builder_down {
             left_children.push(
