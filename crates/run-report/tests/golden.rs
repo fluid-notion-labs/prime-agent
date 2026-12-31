@@ -48,7 +48,7 @@ fn run_json_matches_golden_and_is_live_after_each_step() {
     assert_eq!(empty["steps"].as_array().unwrap().len(), 0);
 
     writer
-        .step(StepInput {
+        .step(&StepInput {
             name: "Type hello",
             keys: "h e l l o",
             expected: "composer shows hello",
@@ -63,10 +63,17 @@ fn run_json_matches_golden_and_is_live_after_each_step() {
     assert_eq!(after_one["steps"].as_array().unwrap().len(), 1);
 
     writer
-        .step(StepInput { name: "No pixels", note: "tree only", ..Default::default() })
+        .step(&StepInput {
+            name: "No pixels",
+            note: "tree only",
+            ..Default::default()
+        })
         .unwrap();
     assert_eq!(std::fs::read_to_string(&json_path).unwrap(), GOLDEN);
-    assert_eq!(std::fs::read(writer.dir().join("01-type-hello.png")).unwrap(), b"png");
+    assert_eq!(
+        std::fs::read(writer.dir().join("01-type-hello.png")).unwrap(),
+        b"png"
+    );
     std::fs::remove_dir_all(&base).unwrap();
 }
 
