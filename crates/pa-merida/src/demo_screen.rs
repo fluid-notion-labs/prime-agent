@@ -125,7 +125,7 @@ impl DemoScreen {
         #[cfg(feature = "bevy-3d")]
         if let Some(graph) = self.open_graph_3d() {
             let graph = graph.clone();
-            if key == "escape" && graph.update(cx, |graph, cx| graph.close_picker(cx)) {
+            if key == "escape" && graph.update(cx, Graph3dView::close_picker) {
                 cx.stop_propagation();
                 return;
             }

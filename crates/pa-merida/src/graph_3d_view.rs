@@ -10,9 +10,9 @@ use std::sync::Arc;
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    App, ClickEvent, Context, Entity, ImageSource, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, ObjectFit, Pixels, Point, Render, RenderImage, ScrollWheelEvent, SharedString,
-    Window, canvas, div, img, px, rgb,
+    canvas, div, img, px, rgb, App, ClickEvent, Context, Entity, ImageSource, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, Point, Render, RenderImage,
+    ScrollWheelEvent, SharedString, Window,
 };
 use serde_json::{Map, Value};
 
@@ -104,9 +104,8 @@ impl Graph3dView {
                     .collect(),
             ),
         ));
-        let (picker_title, picker_value) = match picker_file {
-            Some(file) => file,
-            None => unreachable!("the scene picker always has a TreeFile"),
+        let Some((picker_title, picker_value)) = picker_file else {
+            unreachable!("the scene picker always has a TreeFile")
         };
         let picker = cx.new(|cx| TreeView::new(&picker_title, picker_value, cx));
         cx.subscribe(&picker, |this, _, event: &TreeLeafSelected, cx| {
