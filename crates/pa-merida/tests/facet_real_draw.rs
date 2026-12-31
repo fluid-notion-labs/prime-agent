@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui::{AppContext, HeadlessAppContext, Keystroke, px, size};
+use gpui::{px, size, AppContext, HeadlessAppContext, Keystroke};
 use pa_merida::app_state::{AppMode, AppState, MessageSink, UiUpdate};
 use pa_merida::devforge::dead_seam;
 use pa_merida::devforge_panel::DevforgePanel;
