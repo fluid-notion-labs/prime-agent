@@ -20,18 +20,18 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use pa_types::daemon::{DaemonCommand, DaemonResponse, ForkPosition, PromptInput};
-use serde_json::{Map, Value, json};
+use serde_json::{json, Map, Value};
 use tokio::sync::broadcast;
 
 use super::jsonrpc::{self, A2aError};
 use super::tasks::{ContextKey, SubscribeError, Tasks};
 use super::types::{
-    ForkSessionParams, GetSessionParams, ListSessionsParams, ListTasksParams, PartsError, Role,
-    SendMessageRequest, StreamResponse, Task, TaskQuery, TaskState, prompt_text,
+    prompt_text, ForkSessionParams, GetSessionParams, ListSessionsParams, ListTasksParams,
+    PartsError, Role, SendMessageRequest, StreamResponse, Task, TaskQuery, TaskState,
 };
 use crate::acp::daemon::{
-    DaemonLink, LinkFrame, acquire_session_input_pause, attach_daemon_session,
-    create_daemon_session, release_session_input_pause, stop_session_work, summary_str,
+    acquire_session_input_pause, attach_daemon_session, create_daemon_session,
+    release_session_input_pause, stop_session_work, summary_str, DaemonLink, LinkFrame,
 };
 
 pub struct A2aOptions {
@@ -1084,7 +1084,7 @@ pub async fn run_daemon_attached_a2a_mode(options: A2aOptions) -> anyhow::Result
 
 #[cfg(unix)]
 async fn shutdown_signal() {
-    use tokio::signal::unix::{SignalKind, signal};
+    use tokio::signal::unix::{signal, SignalKind};
     match signal(SignalKind::terminate()) {
         Ok(mut terminate) => tokio::select! {
             _ = tokio::signal::ctrl_c() => {}
