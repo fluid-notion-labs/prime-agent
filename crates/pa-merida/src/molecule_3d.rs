@@ -5,7 +5,7 @@
 //! ball-and-stick display; colours follow CPK conventions. No extra precision
 //! is implied.
 
-use crate::graph_3d::{NodeStyle, Scene3d, normalize_positions};
+use crate::graph_3d::{DEFAULT_EDGE_RADIUS, NodeShape, NodeStyle, Scene3d, normalize_positions};
 
 const ATOM_RADIUS_SCALE: f32 = 0.25;
 
@@ -63,10 +63,12 @@ impl Molecule {
             .map(|atom| NodeStyle {
                 radius: atom.element.radius() * scale * ATOM_RADIUS_SCALE,
                 color: atom.element.color(),
+                shape: NodeShape::Sphere,
             })
             .collect();
         Scene3d {
             positions,
+            edge_radii: vec![DEFAULT_EDGE_RADIUS; self.bonds.len()],
             edges: self.bonds.to_vec(),
             node_styles,
         }

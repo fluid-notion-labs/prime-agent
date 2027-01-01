@@ -26,10 +26,11 @@ use bevy::{
     window::{ExitCondition, WindowPlugin},
 };
 
-use crate::graph_3d::{CameraState, NodeStyle, Scene3d};
+use crate::graph_3d::{CameraState, NodeShape, NodeStyle, Scene3d, DEFAULT_EDGE_RADIUS};
 use crate::view_surface::{Bitmap, Renderer, Slot, ViewKey, ViewSurface};
 
-const EDGE_RADIUS: f32 = 0.008;
+/// Disc height as a fraction of its radius.
+const DISC_THICKNESS: f32 = 0.12;
 /// Frames drawn after the first scene is installed. Later requests reuse the app.
 const WARMUP_FRAMES: usize = 3;
 /// Frames pumped before giving up on one screenshot readback.
@@ -371,7 +372,8 @@ fn render_scene(
 
 #[derive(Resource)]
 struct GraphAssets {
-    node_mesh: Handle<Mesh>,
+    sphere_mesh: Handle<Mesh>,
+    disc_mesh: Handle<Mesh>,
     edge_mesh: Handle<Mesh>,
     node_materials: HashMap<[u8; 3], Handle<StandardMaterial>>,
     edge_material: Handle<StandardMaterial>,
@@ -398,12 +400,14 @@ fn spawn_scene(
     camera_state: CameraState,
 ) {
     if world.get_resource::<GraphSceneState>().is_none() {
-        let node_mesh = world
-            .resource_mut::<Assets<Mesh>>()
-            .add(Sphere::new(1.0).mesh().uv(24, 16));
-        let edge_mesh = world
-            .resource_mut::<Assets<Mesh>>()
-            .add(Cylinder::new(EDGE_RADIUS, 1.0));
+        let (sphere_mesh, disc_mesh, edge_mesh) = {
+            let mut meshes = world.resource_mut::<Assets<Mesh>>();
+            (
+                meshes.add(Sphere::new(1.0).mesh().uv(24, 16)),
+                meshes.add(Cylinder::new(1.0, DISC_THICKNESS)),
+                meshes.add(Cylinder::new(DEFAULT_EDGE_RADIUS, 1.0)),
+            )
+        };
         let default_style = NodeStyle::default();
         let (node_material, edge_material) = {
             let mut materials = world.resource_mut::<Assets<StandardMaterial>>();
@@ -424,7 +428,8 @@ fn spawn_scene(
             (node_material, edge_material)
         };
         world.insert_resource(GraphAssets {
-            node_mesh,
+            sphere_mesh,
+            disc_mesh,
             edge_mesh,
             node_materials: HashMap::from([(default_style.color, node_material)]),
             edge_material,
@@ -468,10 +473,11 @@ fn spawn_scene(
         for entity in old_nodes.into_iter().chain(old_edges) {
             assert!(world.despawn(entity), "graph entity already despawned");
         }
-        let (node_mesh, edge_mesh, edge_material) = {
+        let (sphere_mesh, disc_mesh, edge_mesh, edge_material) = {
             let assets = world.resource::<GraphAssets>();
             (
-                assets.node_mesh.clone(),
+                assets.sphere_mesh.clone(),
+                assets.disc_mesh.clone(),
                 assets.edge_mesh.clone(),
                 assets.edge_material.clone(),
             )
@@ -506,10 +512,14 @@ fn spawn_scene(
                     material
                 }
             };
+            let node_mesh = match style.shape {
+                NodeShape::Sphere => sphere_mesh.clone(),
+                NodeShape::Disc => disc_mesh.clone(),
+            };
             nodes.push(
                 world
                     .spawn((
-                        Mesh3d(node_mesh.clone()),
+                        Mesh3d(node_mesh),
                         MeshMaterial3d(node_material),
                         Transform::from_translation(Vec3::from(*position))
                             .with_scale(Vec3::splat(style.radius)),
@@ -518,7 +528,7 @@ fn spawn_scene(
             );
         }
         let mut edges = Vec::with_capacity(scene.edges.len());
-        for &(a, b) in &scene.edges {
+        for (&(a, b), &radius) in scene.edges.iter().zip(&scene.edge_radii) {
             let (from, to) = (
                 Vec3::from(scene.positions[a]),
                 Vec3::from(scene.positions[b]),
@@ -534,7 +544,11 @@ fn spawn_scene(
                         MeshMaterial3d(edge_material.clone()),
                         Transform::from_translation((from + to) / 2.0)
                             .with_rotation(Quat::from_rotation_arc(Vec3::Y, (to - from) / length))
-                            .with_scale(Vec3::new(1.0, length, 1.0)),
+                            .with_scale(Vec3::new(
+                                radius / DEFAULT_EDGE_RADIUS,
+                                length,
+                                radius / DEFAULT_EDGE_RADIUS,
+                            )),
                     ))
                     .id(),
             );
@@ -1286,6 +1300,7 @@ mod tests {
         let scene = |node_count| Scene3d {
             positions: vec![[0.0; 3]; node_count],
             edges: (1..node_count).map(|index| (index - 1, index)).collect(),
+            edge_radii: vec![DEFAULT_EDGE_RADIUS; node_count.saturating_sub(1)],
             node_styles: vec![NodeStyle::default(); node_count],
         };
         let view = GraphView3d::new(scene(2), 64 << 20, Arc::new(|| {}));

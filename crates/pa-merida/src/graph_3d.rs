@@ -9,11 +9,23 @@ use std::hash::{Hash, Hasher};
 use crate::spring_graph::Graph;
 use crate::spring_layout_3d::spring_layout_3d;
 
+/// Radius of a scene edge drawn without a per-edge override, in scene units.
+pub(crate) const DEFAULT_EDGE_RADIUS: f32 = 0.008;
+
+/// Mesh kind for one scene node.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum NodeShape {
+    Sphere,
+    /// A flat horizontal disc whose face looks up: a leaf surface.
+    Disc,
+}
+
 /// Visual style for one scene node. Colours are sRGB bytes; radii use scene units.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct NodeStyle {
     pub(crate) radius: f32,
     pub(crate) color: [u8; 3],
+    pub(crate) shape: NodeShape,
 }
 
 impl Default for NodeStyle {
@@ -21,6 +33,7 @@ impl Default for NodeStyle {
         Self {
             radius: 0.04,
             color: [138, 181, 250],
+            shape: NodeShape::Sphere,
         }
     }
 }
@@ -110,6 +123,8 @@ pub struct Scene3d {
     /// One position per graph node, all within distance 1 of the origin.
     pub positions: Vec<[f32; 3]>,
     pub edges: Vec<(usize, usize)>,
+    /// One radius per edge, in the same order as `edges`.
+    pub(crate) edge_radii: Vec<f32>,
     /// One style per position, in the same order.
     pub(crate) node_styles: Vec<NodeStyle>,
 }
@@ -156,6 +171,7 @@ impl Scene3d {
         let node_styles = vec![NodeStyle::default(); graph.nodes.len()];
         Self {
             positions,
+            edge_radii: vec![DEFAULT_EDGE_RADIUS; edges.len()],
             edges,
             node_styles,
         }
@@ -173,6 +189,10 @@ impl Scene3d {
         for style in &self.node_styles {
             style.radius.to_bits().hash(&mut hasher);
             style.color.hash(&mut hasher);
+            style.shape.hash(&mut hasher);
+        }
+        for radius in &self.edge_radii {
+            radius.to_bits().hash(&mut hasher);
         }
         self.edges.hash(&mut hasher);
         hasher.finish()
