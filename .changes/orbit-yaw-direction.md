@@ -1,0 +1,1 @@
+- Fixed the 3D view orbit turning the wrong way when dragging sideways.
