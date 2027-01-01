@@ -15,10 +15,10 @@ use std::time::Duration;
 use gpui::TestAppContext;
 use pa_merida::app_state::{MessageSink, TranscriptRow, UiUpdate};
 use pa_merida::session_tree_model::SessionTreeModel;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use timing::{
-    apply_rows, open_headless, timed_frame, timed_keystroke, timed_rows_event, transcript_rows,
-    HeadlessApp, Samples,
+    HeadlessApp, Samples, apply_rows, open_headless, timed_frame, timed_keystroke,
+    timed_rows_event, transcript_rows,
 };
 
 /// One user action paints within this budget. Calibrated on the virtualized
@@ -103,17 +103,18 @@ fn switching_into_the_session_tree_paints_within_budget(cx: &mut TestAppContext)
     // transcript once (a pre-existing render-all-rows cost) and the tree/detail
     // pay their first layout. Absorb both so the timed rounds measure
     // steady-state switching, the session-tree regression surface.
-    for _ in 0..2 {
-        let _ = timed_keystroke(cx, &app, "ctrl-shift-right");
+    for key in ["ctrl-shift-right", "ctrl-shift-left"] {
+        let _ = timed_keystroke(cx, &app, key);
     }
     sink.0.borrow_mut().clear();
     let mut samples = Samples::new("switch into tree");
-    // chat -> tree -> chat, four rounds. Time the switches into the tree.
+    // chat -> tree -> chat (right, then left: the facet cycle is
+    // chat, tree, rolling), four rounds. Time the switches into the tree.
     // The switch back to chat re-renders the long transcript (pre-existing,
     // tracked by facet_frame_timing), so it is not timed here.
     for _ in 0..4 {
         samples.push(timed_keystroke(cx, &app, "ctrl-shift-right"));
-        let _ = timed_keystroke(cx, &app, "ctrl-shift-right");
+        let _ = timed_keystroke(cx, &app, "ctrl-shift-left");
     }
     samples.assert_under(FRAME_BUDGET);
     // Each entry into the tree queues one fire-and-forget refresh; the switch
