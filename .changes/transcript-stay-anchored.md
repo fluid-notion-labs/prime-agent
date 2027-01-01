@@ -1,0 +1,1 @@
+- Merida's chat transcript now keeps following new text while you are at the bottom, and stays put when you have scrolled up.

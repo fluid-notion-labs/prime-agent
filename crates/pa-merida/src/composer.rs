@@ -396,7 +396,7 @@ impl Composer {
             "end" => {
                 if ctrl {
                     let list = self.state.read(cx).transcript_list().clone();
-                    list.scroll_to_end();
+                    list.set_follow_mode(gpui::FollowMode::Tail);
                     cx.notify();
                 } else {
                     self.draft.move_line_end(shift);

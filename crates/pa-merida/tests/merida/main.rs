@@ -15,3 +15,4 @@ mod session_view_timing;
 mod startup_timing;
 mod stories;
 mod timing;
+mod transcript_anchor;

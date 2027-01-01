@@ -4,7 +4,7 @@
 use gpui::prelude::*;
 use std::rc::Rc;
 
-use gpui::{AnyElement, Context, Entity, Render, Role, Window, div, list, px, relative, rgb};
+use gpui::{div, list, px, relative, rgb, AnyElement, Context, Entity, Render, Role, Window};
 
 use crate::app_state::{AppState, TranscriptRow, ViewFilter};
 use crate::facet_trace;
@@ -93,12 +93,15 @@ impl Render for TranscriptView {
                     .cloned()
                     .collect(),
             );
+            let anchored = list_state.is_following_tail();
             let top = list_state.logical_scroll_top();
             list_state.reset(self.rows.len());
-            list_state.scroll_to(gpui::ListOffset {
-                item_ix: top.item_ix.min(self.rows.len()),
-                ..top
-            });
+            if !anchored {
+                list_state.scroll_to(gpui::ListOffset {
+                    item_ix: top.item_ix.min(self.rows.len()),
+                    ..top
+                });
+            }
             self.synced = Some(current);
             tracing::debug!(
                 target: "pa_merida::timing",
