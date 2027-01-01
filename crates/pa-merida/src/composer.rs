@@ -505,17 +505,18 @@ impl Composer {
         // of line the caret is a highlighted blank.
         let spans = block_caret(spans);
 
-        let mut line = div()
-            .id(format!("line-{index}"))
-            .flex()
-            .flex_row()
-            .min_h(px(20.0));
+        // A block box, not a flex row: a row sizes its text child to the longest
+        // line and never wraps it.
+        let mut line = div().id(format!("line-{index}")).w_full().min_h(px(20.0));
         if let Some((text, runs)) = styled(&spans, font) {
             line = line.child(StyledText::new(text).with_runs(runs));
         }
         line
     }
 }
+
+/// The field grows with wrapped lines up to this height, then scrolls.
+const COMPOSER_MAX_HEIGHT: f32 = 240.0;
 
 /// Give the end-of-line caret (an empty span) a blank character to paint.
 fn block_caret(mut spans: Vec<Span>) -> Vec<Span> {
@@ -592,7 +593,10 @@ impl Render for Composer {
                 )
                 .cursor_text()
                 .min_h(px(40.0))
+                .max_h(px(COMPOSER_MAX_HEIGHT))
+                .overflow_y_scroll()
                 .w_full()
+                .min_w_0()
                 .flex()
                 .flex_col()
                 .justify_center()
