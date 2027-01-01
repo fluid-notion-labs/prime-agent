@@ -1481,6 +1481,12 @@ fn treemap_group(cx: &mut VisualTestContext) -> String {
         .label
 }
 
+/// The treemap demo scans the working directory; pin it to this crate so the
+/// cells do not depend on where the test runner was started.
+fn enter_crate_dir() {
+    std::env::set_current_dir(env!("CARGO_MANIFEST_DIR")).expect("enter crate dir");
+}
+
 fn has_cell(cx: &mut VisualTestContext, name: &str) -> bool {
     nodes(cx)
         .iter()
@@ -1489,6 +1495,7 @@ fn has_cell(cx: &mut VisualTestContext, name: &str) -> bool {
 
 #[gpui::test]
 fn treemap_cells_are_named_nodes_and_enter_drills_in_and_escape_zooms_out(cx: &mut TestAppContext) {
+    enter_crate_dir();
     let (app, cx) = open(cx);
     cx.simulate_keystrokes("ctrl-alt-d");
     click(cx, "Button", "2D");
@@ -1510,8 +1517,8 @@ fn treemap_cells_are_named_nodes_and_enter_drills_in_and_escape_zooms_out(cx: &m
         "{}",
         treemap_group(cx)
     );
-    assert_eq!(tree_path(&app, cx), "/tests/a11y_headless.rs");
-    assert!(has_cell(cx, "a11y_headless.rs") && !has_cell(cx, "src"));
+    assert_eq!(tree_path(&app, cx), "/tests/merida");
+    assert!(has_cell(cx, "merida") && !has_cell(cx, "src"));
     cx.simulate_keystrokes("s");
     assert!(
         treemap_group(cx).ends_with("slice-dice"),
@@ -1535,6 +1542,7 @@ fn treemap_cells_are_named_nodes_and_enter_drills_in_and_escape_zooms_out(cx: &m
 fn clicking_a_treemap_cell_selects_its_tree_item_and_a_second_click_drills_in(
     cx: &mut TestAppContext,
 ) {
+    enter_crate_dir();
     let (app, cx) = open(cx);
     cx.simulate_keystrokes("ctrl-alt-d");
     click(cx, "Button", "2D");
