@@ -209,6 +209,13 @@ lto = "thin"
 codegen-units = 4
 debug = "line-tables-only"
 
+# Fast iteration with release optimization: no crate-graph LTO. Measured on
+# mbpro (touch pa-cli main.rs, rebuild): lto=thin 235s, this profile 2.7s.
+# Not for shipped binaries (they use [profile.release]).
+[profile.release-fast]
+inherits = "release"
+lto = "off"
+
 # Local and mbpro binaries that need no decoder sidecar. Unlike
 # [profile.release], this strips at link.
 [profile.dist]
