@@ -10,15 +10,15 @@ use std::sync::Arc;
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    canvas, div, img, px, rgb, App, ClickEvent, Context, Entity, ImageSource, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, Point, Render, RenderImage,
-    ScrollWheelEvent, SharedString, Window,
+    App, ClickEvent, Context, Entity, ImageSource, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, ObjectFit, Pixels, Point, Render, RenderImage, ScrollWheelEvent, SharedString,
+    Window, canvas, div, img, px, rgb,
 };
 use serde_json::{Map, Value};
 
 use crate::bevy_3d::GraphView3d;
 use crate::demos::TreeFile;
-use crate::graph_3d::Scene3d;
+use crate::graph_3d::{CameraMode, FlyMove, Scene3d};
 use crate::molecule_3d::MOLECULES;
 use crate::plant_graph::plant_scene;
 use crate::spring_graph::{Edge, EdgeKind, Graph, GraphNode};
@@ -231,6 +231,30 @@ impl Graph3dView {
     pub fn step_yaw(&mut self, cx: &mut Context<Self>) {
         self.graph.step_yaw();
         cx.notify();
+    }
+
+    pub(crate) fn toggle_camera_mode(&mut self, cx: &mut Context<Self>) {
+        self.graph.toggle_camera_mode();
+        cx.notify();
+    }
+
+    /// Applies a fly-mode key (`w a s d q e`). Returns whether the key moved the camera.
+    pub(crate) fn fly_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        let movement = match key {
+            "w" => FlyMove::Forward,
+            "s" => FlyMove::Back,
+            "a" => FlyMove::Left,
+            "d" => FlyMove::Right,
+            "e" => FlyMove::Up,
+            "q" => FlyMove::Down,
+            _ => return false,
+        };
+        if self.graph.camera().mode != CameraMode::Fly {
+            return false;
+        }
+        self.graph.fly(movement);
+        cx.notify();
+        true
     }
 
     fn clear_image(&mut self, window: &mut Window, cx: &mut App) {

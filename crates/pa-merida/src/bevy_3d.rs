@@ -17,16 +17,18 @@ use bevy::{
     camera::RenderTarget,
     prelude::*,
     render::{
+        RenderPlugin,
         pipelined_rendering::PipelinedRenderingPlugin,
         render_resource::{PollType, TextureFormat},
         renderer::RenderDevice,
         view::screenshot::{Screenshot, ScreenshotCaptured},
-        RenderPlugin,
     },
     window::{ExitCondition, WindowPlugin},
 };
 
-use crate::graph_3d::{CameraState, NodeShape, NodeStyle, Scene3d, DEFAULT_EDGE_RADIUS};
+use crate::graph_3d::{
+    CameraMode, CameraState, DEFAULT_EDGE_RADIUS, FlyMove, NodeShape, NodeStyle, Scene3d,
+};
 use crate::view_surface::{Bitmap, Renderer, Slot, ViewKey, ViewSurface};
 
 /// Disc height as a fraction of its radius.
@@ -563,7 +565,7 @@ fn spawn_scene(
     let eye = Vec3::from(camera_state.eye());
     world.entity_mut(camera).insert((
         RenderTarget::Image(target.into()),
-        Transform::from_translation(eye).looking_at(Vec3::ZERO, Vec3::Y),
+        Transform::from_translation(eye).looking_at(Vec3::from(camera_state.target()), Vec3::Y),
     ));
 }
 
@@ -664,12 +666,33 @@ impl GraphView3d {
         self.inner().camera.step_yaw();
     }
 
+    /// Drag input: orbits in orbit mode, turns the view in fly mode.
     pub(crate) fn orbit(&self, delta_x: f32, delta_y: f32) {
-        self.inner().camera.orbit(delta_x, delta_y);
+        let mut inner = self.inner();
+        match inner.camera.mode {
+            CameraMode::Orbit => inner.camera.orbit(delta_x, delta_y),
+            CameraMode::Fly => inner.camera.look(delta_x, delta_y),
+        }
     }
 
+    /// Scroll input: zooms in orbit mode, ignored in fly mode.
     pub(crate) fn zoom(&self, delta_y: f32) {
-        self.inner().camera.zoom(delta_y);
+        let mut inner = self.inner();
+        if inner.camera.mode == CameraMode::Orbit {
+            inner.camera.zoom(delta_y);
+        }
+    }
+
+    pub(crate) fn toggle_camera_mode(&self) {
+        self.inner().camera.toggle_mode();
+    }
+
+    /// Moves the fly camera; ignored in orbit mode.
+    pub(crate) fn fly(&self, movement: FlyMove) {
+        let mut inner = self.inner();
+        if inner.camera.mode == CameraMode::Fly {
+            inner.camera.fly(movement);
+        }
     }
 
     /// Non-blocking. Starts a render only when this view key is not cached.
