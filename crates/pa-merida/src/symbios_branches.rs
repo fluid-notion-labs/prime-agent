@@ -34,6 +34,11 @@ pub fn branch_skeleton(
         elasticity,
         ..TurtleConfig::default()
     };
+    Ok(interpret_branches(&mut system, config))
+}
+
+/// Interprets a derived system with the standard turtle alphabet into one node per distinct point and one edge per segment.
+pub fn interpret_branches(system: &mut System, config: TurtleConfig) -> BranchSkeleton {
     let interpreter = TurtleInterpreter::new(config).with_standard_symbols(&mut system.interner);
     let skeleton = interpreter.build_skeleton(&system.state);
 
@@ -60,7 +65,7 @@ pub fn branch_skeleton(
             previous = Some(id);
         }
     }
-    Ok(branches)
+    branches
 }
 
 #[cfg(test)]

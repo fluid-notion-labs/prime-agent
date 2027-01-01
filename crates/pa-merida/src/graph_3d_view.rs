@@ -22,6 +22,8 @@ use crate::graph_3d::Scene3d;
 use crate::molecule_3d::MOLECULES;
 use crate::plant_graph::plant_scene;
 use crate::spring_graph::{Edge, EdgeKind, Graph, GraphNode};
+#[cfg(feature = "symbios")]
+use crate::symbios_demo::tree_scene;
 use crate::theme;
 use crate::tree_view::{TreeLeafSelected, TreeView};
 use crate::view_surface::{Bitmap, Slot};
@@ -33,6 +35,8 @@ const DEMO_NODE_NAMES: [&str; 6] = ["origin", "layout", "scene", "render", "bitm
 enum SceneChoice {
     Graph,
     Plant,
+    #[cfg(feature = "symbios")]
+    Symbios,
     Molecule(usize),
 }
 
@@ -67,6 +71,8 @@ fn scene_for(choice: SceneChoice, graph: &Graph) -> Scene3d {
     match choice {
         SceneChoice::Graph => Scene3d::from_graph(graph),
         SceneChoice::Plant => plant_scene(),
+        #[cfg(feature = "symbios")]
+        SceneChoice::Symbios => tree_scene(),
         SceneChoice::Molecule(index) => MOLECULES[index].scene(),
     }
 }
@@ -92,6 +98,12 @@ impl Graph3dView {
     /// The plant graph demo: opens on the plant scene; the picker still lists the other scenes.
     pub fn plant(cx: &mut Context<Self>) -> Self {
         Self::with_scene(demo_graph(), SceneChoice::Plant, cx)
+    }
+
+    /// The symbios tree demo: opens on the L-system tree scene.
+    #[cfg(feature = "symbios")]
+    pub fn symbios(cx: &mut Context<Self>) -> Self {
+        Self::with_scene(demo_graph(), SceneChoice::Symbios, cx)
     }
 
     fn with_scene(graph: Graph, choice: SceneChoice, cx: &mut Context<Self>) -> Self {
@@ -195,6 +207,8 @@ impl Graph3dView {
     pub(crate) fn cycle_scene(&mut self, cx: &mut Context<Self>) {
         let next = match self.choice {
             SceneChoice::Graph | SceneChoice::Plant => SceneChoice::Molecule(0),
+            #[cfg(feature = "symbios")]
+            SceneChoice::Symbios => SceneChoice::Molecule(0),
             SceneChoice::Molecule(index) => {
                 if index + 1 < MOLECULES.len() {
                     SceneChoice::Molecule(index + 1)
@@ -299,6 +313,8 @@ impl Render for Graph3dView {
         let scene_label = match self.choice {
             SceneChoice::Graph => "graph 3d".to_owned(),
             SceneChoice::Plant => "plant graph".to_owned(),
+            #[cfg(feature = "symbios")]
+            SceneChoice::Symbios => "symbios tree".to_owned(),
             SceneChoice::Molecule(index) => {
                 let name = MOLECULES[index].name;
                 format!("molecule 3d: {name}")

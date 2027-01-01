@@ -1123,6 +1123,22 @@ fn plant_graph_demo_opens_with_its_label_without_a_gpu(cx: &mut TestAppContext) 
     );
 }
 
+#[cfg(feature = "symbios")]
+#[gpui::test]
+fn symbios_demo_opens_with_its_label_without_a_gpu(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    cx.simulate_keystrokes("ctrl-alt-d");
+    click(cx, "Button", "3D");
+    click(cx, "Button", "symbios");
+    assert_eq!(open_demo(&app, cx), Some(DemoId::Symbios));
+    let all = nodes(cx);
+    assert!(
+        all.iter()
+            .any(|node| node.role == "Image" && node.label.starts_with("symbios tree: ")),
+        "symbios node: {all:#?}"
+    );
+}
+
 #[cfg(feature = "bevy-3d")]
 #[gpui::test]
 fn graph_3d_scene_picker_opens_selects_and_closes_without_a_gpu(cx: &mut TestAppContext) {

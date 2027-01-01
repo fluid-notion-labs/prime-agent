@@ -25,6 +25,8 @@ pub enum DemoId {
     Graph3d,
     #[cfg(feature = "bevy-3d")]
     PlantGraph,
+    #[cfg(feature = "symbios")]
+    Symbios,
     Others,
 }
 
@@ -89,6 +91,13 @@ pub const DEMOS: &[DemoDef] = &[
         kind: Kind::ThreeD,
         build: build_plant_graph,
     },
+    #[cfg(feature = "symbios")]
+    DemoDef {
+        id: DemoId::Symbios,
+        label: "symbios",
+        kind: Kind::ThreeD,
+        build: build_symbios,
+    },
     DemoDef {
         id: DemoId::Others,
         label: "others",
@@ -107,6 +116,19 @@ impl DemoId {
 
     pub fn build(self, file: &TreeFile, cx: &mut App) -> DemoView {
         (self.def().build)(file, cx)
+    }
+
+    /// Whether the demo is a `Graph3dView` with its scene picker.
+    #[cfg(feature = "bevy-3d")]
+    pub fn is_graph_3d_scene(self) -> bool {
+        match self {
+            Self::Graph3d | Self::PlantGraph => true,
+            #[cfg(feature = "symbios")]
+            Self::Symbios => true,
+            Self::Text | Self::Tree | Self::Spring | Self::Treemap | Self::Chart | Self::Others => {
+                false
+            }
+        }
     }
 }
 
@@ -133,7 +155,7 @@ pub enum DemoView {
     /// A bevy scene with a pop-out text scene picker.
     #[cfg(feature = "bevy-3d")]
     Graph3d(Entity<Graph3dView>),
-    /// The same view opened on the plant scene.
+    /// The same view opened on a fixed scene: the plant graph or the symbios tree.
     #[cfg(feature = "bevy-3d")]
     PlantGraph(Entity<Graph3dView>),
 }
@@ -188,6 +210,11 @@ fn build_graph_3d(_file: &TreeFile, cx: &mut App) -> DemoView {
 #[cfg(feature = "bevy-3d")]
 fn build_plant_graph(_file: &TreeFile, cx: &mut App) -> DemoView {
     DemoView::PlantGraph(cx.new(Graph3dView::plant))
+}
+
+#[cfg(feature = "symbios")]
+fn build_symbios(_file: &TreeFile, cx: &mut App) -> DemoView {
+    DemoView::PlantGraph(cx.new(Graph3dView::symbios))
 }
 
 fn build_others(_file: &TreeFile, cx: &mut App) -> DemoView {
