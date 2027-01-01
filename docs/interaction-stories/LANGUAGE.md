@@ -1,6 +1,6 @@
 # Merida Interaction Story Language
 
-**Status of this document**: ported from `feat/merida-stubd` and adjusted for the current stack (`pa-merida` with `StatusBar`, `SidebarView`, `TranscriptView`, `Composer`, `SettingsMenu`, `ViewPicker`, `TasksPanel`). Sections 6.3 and 6.4 (cucumber-rs hooks and a `pa-merida-tests` crate) were never built and are kept only as history. The runner that exists today is the headless gpui test `crates/pa-merida/tests/a11y_headless.rs` plus the stub daemon `pa-merida-stubd`. No story file has been run by a story runner yet.
+**Status of this document**: ported from `feat/merida-stubd` and adjusted for the current stack (`pa-merida` with `StatusBar`, `SidebarView`, `TranscriptView`, `Composer`, `SettingsMenu`, `ViewPicker`, `TasksPanel`). Sections 6.3 and 6.4 (cucumber-rs hooks and a `pa-merida-tests` crate) were never built and are kept only as history. The runner that exists today is the headless gpui test `crates/pa-merida/tests/merida/a11y_headless.rs` plus the stub daemon `pa-merida-stubd`. No story file has been run by a story runner yet.
 
 A BDD-flavoured description language for testing merida through its accessibility tree and daemon event stream. Files use **Markdown with Gherkin** (MDG) format: `.feature.md` extension, renders as plain Markdown, executable by the runner.
 

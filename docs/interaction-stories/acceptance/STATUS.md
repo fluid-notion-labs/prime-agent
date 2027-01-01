@@ -1,6 +1,6 @@
 # Story status
 
-Run: `cargo test -p pa-merida --test stories -- --nocapture` (filter with `STORY=<text>`). Last run: 47 passed, 0 failed, 17 skipped, plus 75 lib tests passing. The runner is `crates/pa-merida/tests/stories.rs`. Fixtures are in `crates/pa-merida/fixtures/stubd/`.
+Run: `cargo test -p pa-merida --test merida stories:: -- --nocapture` (filter with `STORY=<text>`). Last run: 47 passed, 0 failed, 17 skipped, plus 75 lib tests passing. The runner is `crates/pa-merida/tests/merida/stories.rs`. Fixtures are in `crates/pa-merida/fixtures/stubd/`.
 
 | story | passed | skipped | skip reason (tag) |
 |---|---|---|---|

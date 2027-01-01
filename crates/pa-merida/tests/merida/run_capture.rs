@@ -3,7 +3,7 @@
 //! (see the `run-report` crate). Skips cleanly when no GPU adapter exists.
 //!
 //! Output dir: `$RUN_DIR`, default `<repo>/tmp/runs`.
-//!   `cargo test -p pa-merida --test run_capture -- --nocapture`
+//!   `cargo test -p pa-merida --test merida run_capture:: -- --nocapture`
 #![cfg(debug_assertions)]
 
 use std::path::PathBuf;

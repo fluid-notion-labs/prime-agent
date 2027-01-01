@@ -214,3 +214,15 @@ debug = "line-tables-only"
 [profile.dist]
 inherits = "release"
 strip = true
+
+# Cheap compile-and-run profile for tests on small machines (mbpro, 7.8 GB RAM):
+# no LTO, no debuginfo, light optimization, 16 codegen units. Not for timings
+# (use --release) and never for shipped binaries. Its artifacts live in
+# target/test-fast, so the first build compiles dependencies once.
+#   cargo test --profile test-fast -p pa-merida -j2
+[profile.test-fast]
+inherits = "release"
+lto = "off"
+debug = 0
+opt-level = 1
+codegen-units = 16

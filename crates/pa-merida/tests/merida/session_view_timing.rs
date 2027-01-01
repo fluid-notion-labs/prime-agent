@@ -6,7 +6,7 @@
 //! facet is open. Requires the session-tree UiUpdate API, so it only runs at
 //! commits that have it (968c195a0 and later).
 
-mod timing;
+use crate::timing;
 
 use std::cell::RefCell;
 use std::rc::Rc;
