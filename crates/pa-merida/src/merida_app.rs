@@ -8,6 +8,9 @@ use pa_telemetry::{
     MeridaPlantGraphDemoOpened, MeridaRollingSummariesOpened, TelemetryClient,
 };
 
+#[cfg(feature = "symbios")]
+use pa_telemetry::MeridaSymbiosDemoOpened;
+
 use crate::app_state::{AppMode, AppState, MessageSink};
 use crate::composer::Composer;
 use crate::demo_bar::{BarEvent, DemoBar};
@@ -354,7 +357,7 @@ impl MeridaApp {
 
     #[cfg(feature = "bevy-3d")]
     fn track_demo_opened(&mut self, id: DemoId, cx: &gpui::App) {
-        if !matches!(id, DemoId::Graph3d | DemoId::PlantGraph) {
+        if !id.is_graph_3d_scene() {
             return;
         }
         let Some(client) = self.telemetry.clone() else {
@@ -371,6 +374,11 @@ impl MeridaApp {
         let Ok(node_count) = u64::try_from(node_count) else {
             return;
         };
+        #[cfg(feature = "symbios")]
+        if id == DemoId::Symbios {
+            MeridaSymbiosDemoOpened { node_count }.track(&client);
+            return;
+        }
         if id == DemoId::PlantGraph {
             MeridaPlantGraphDemoOpened { node_count }.track(&client);
         } else {
@@ -410,7 +418,7 @@ impl MeridaApp {
         }
         self.set_demo_open(true, window, cx);
         #[cfg(feature = "bevy-3d")]
-        if matches!(id, DemoId::Graph3d | DemoId::PlantGraph) && !self.scene_picker_observed {
+        if id.is_graph_3d_scene() && !self.scene_picker_observed {
             let picker = self
                 .demo
                 .as_ref()

@@ -61,7 +61,7 @@ pub use event::TelemetryEvent;
 pub use events::{
     AgentInstallationStage, AgentStartupStage, MeridaDrivenPanelOpened, MeridaGraph3dDemoOpened,
     MeridaGraph3dScenePickerUsed, MeridaPlantGraphDemoOpened, MeridaRollingSummariesOpened,
-    OnboardingStage, RunTrigger, ToolCategory, UpdateHomebrewRefusal,
+    MeridaSymbiosDemoOpened, OnboardingStage, RunTrigger, ToolCategory, UpdateHomebrewRefusal,
 };
 pub use install_id::{existing_install_id, install_id};
 pub use platform::{SCHEMA_VERSION, base_properties};

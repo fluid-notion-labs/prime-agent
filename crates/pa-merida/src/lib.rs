@@ -56,6 +56,8 @@ pub mod stall_watch;
 pub mod status_bar;
 #[cfg(feature = "symbios")]
 pub mod symbios_branches;
+#[cfg(feature = "symbios")]
+mod symbios_demo;
 pub mod task_item;
 pub mod tasks_panel;
 mod text_scale;
