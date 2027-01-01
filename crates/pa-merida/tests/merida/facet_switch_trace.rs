@@ -6,7 +6,7 @@
 //! with `PA_MERIDA_TRACE_FACET=1`. The 3D demo covers the gpui side only: the
 //! bevy renderer needs a GPU adapter and is exercised by `graph_3d_wgpu`.
 
-mod timing;
+use crate::timing;
 
 use std::time::{Duration, Instant};
 

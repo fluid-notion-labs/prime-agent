@@ -3,7 +3,7 @@
 //! Recorded for diagnosis only: the numbers go to `PA_MERIDA_TIMING_DIR`, no
 //! budget is asserted.
 
-mod timing;
+use crate::timing;
 
 use std::time::Instant;
 

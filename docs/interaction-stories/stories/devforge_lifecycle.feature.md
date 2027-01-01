@@ -2,7 +2,7 @@
 
 `@needs-step`
 
-The devforge panel is fed by a bridge to the devforge daemon. The story runner builds its panel with a dead seam and cannot inject devforge events or read the commands the panel queues. Each scenario here is covered by a headless test in `crates/pa-merida/tests/a11y_headless.rs` (named in the note), which injects `DevforgeEvent`s into the panel and reads `cmd_rx` from `dead_seam`. The runner reports these scenarios SKIPPED, never passed.
+The devforge panel is fed by a bridge to the devforge daemon. The story runner builds its panel with a dead seam and cannot inject devforge events or read the commands the panel queues. Each scenario here is covered by a headless test in `crates/pa-merida/tests/merida/a11y_headless.rs` (named in the note), which injects `DevforgeEvent`s into the panel and reads `cmd_rx` from `dead_seam`. The runner reports these scenarios SKIPPED, never passed.
 
 **Status**: needs-runner
 **Source**: DF stories in `tmp/x/devforge-lifecycle-stories.md` (DF-03, DF-06, DF-07, DF-08, DF-10, DF-12). DF-12 is checked by every scenario that names a control by role and name.

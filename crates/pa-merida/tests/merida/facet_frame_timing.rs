@@ -6,7 +6,7 @@
 //! facet cycling, streaming-style row events, and typing are timed. Each
 //! measured action must paint within the budget on the next frame.
 
-mod timing;
+use crate::timing;
 
 use std::time::Duration;
 

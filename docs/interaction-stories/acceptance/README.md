@@ -1,6 +1,6 @@
 # Merida acceptance stories
 
-End-to-end user workflows for merida (the `pa-merida` desktop chat app), written in the story grammar of `../LANGUAGE.md`. Each file has a header table with id, priority, needs, status, and the wire events it depends on. Nothing here has been run by a story runner. The runner that exists is the headless gpui test `crates/pa-merida/tests/a11y_headless.rs` plus the stub daemon `pa-merida-stubd` (`crates/pa-merida/src/bin/stubd.rs`, fixtures in `crates/pa-merida/fixtures/stubd/`).
+End-to-end user workflows for merida (the `pa-merida` desktop chat app), written in the story grammar of `../LANGUAGE.md`. Each file has a header table with id, priority, needs, status, and the wire events it depends on. Nothing here has been run by a story runner. The runner that exists is the headless gpui test `crates/pa-merida/tests/merida/a11y_headless.rs` plus the stub daemon `pa-merida-stubd` (`crates/pa-merida/src/bin/stubd.rs`, fixtures in `crates/pa-merida/fixtures/stubd/`).
 
 Status values: `written` (steps match current UI names), `needs-runner` (steps are fine, a fixture or runner piece is missing), `needs-code` (merida lacks the behavior).
 
