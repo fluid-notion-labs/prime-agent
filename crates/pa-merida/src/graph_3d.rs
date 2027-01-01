@@ -72,7 +72,7 @@ impl Default for CameraState {
 #[cfg(feature = "bevy-3d")]
 impl CameraState {
     pub(crate) fn orbit(&mut self, delta_x: f32, delta_y: f32) {
-        self.yaw = (self.yaw + delta_x * 0.004).rem_euclid(TAU);
+        self.yaw = (self.yaw - delta_x * 0.004).rem_euclid(TAU);
         self.pitch = (self.pitch + delta_y * 0.003).clamp(-PITCH_LIMIT, PITCH_LIMIT);
     }
 
@@ -228,7 +228,11 @@ mod tests {
         let mut camera = CameraState::default();
         let initial = camera;
         camera.orbit(30.0, 40.0);
-        assert!((camera.yaw - 0.12).abs() < 1e-5);
+        assert!((camera.yaw - (TAU - 0.12)).abs() < 1e-5);
+        assert!(
+            camera.eye()[0] < 0.0,
+            "dragging right moves the camera left"
+        );
         assert!((camera.pitch - (initial.pitch + 0.12)).abs() < 1e-5);
         assert_eq!(camera.distance, initial.distance);
 
