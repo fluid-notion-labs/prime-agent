@@ -226,3 +226,5 @@ lto = "off"
 debug = 0
 opt-level = 1
 codegen-units = 16
+debug-assertions = true
+incremental = true
