@@ -11,7 +11,7 @@ use crate::model_chooser::{ChooserState, ModelEntry};
 use crate::rolling_model::RollingModel;
 use crate::session_tree_model::{FlatRow, SessionListRequest, SessionRef, SessionTreeModel};
 use crate::task_item::TaskItem;
-use gpui::{px, ListAlignment, ListOffset, ListState};
+use gpui::{px, FollowMode, ListAlignment, ListState};
 
 /// Wire status of the daemon connection.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,6 +23,14 @@ pub enum ConnectionStatus {
     Connecting,
     /// Established; carries the session id the daemon assigned.
     Connected { session: String },
+}
+
+/// A transcript list that starts anchored at the bottom: the list keeps following new rows until
+/// the user scrolls up, and resumes once they scroll back to the end.
+fn new_transcript_list() -> ListState {
+    let list = ListState::new(0, ListAlignment::Top, px(400.0));
+    list.set_follow_mode(FollowMode::Tail);
+    list
 }
 
 /// One row in the transcript.
@@ -318,7 +326,7 @@ impl AppState {
             send_error: None,
             builder_down: false,
             busy: false,
-            transcript_list: ListState::new(0, ListAlignment::Top, px(400.0)),
+            transcript_list: new_transcript_list(),
             transcript_revision: 0,
             session_tree: SessionTreeModel::mock(),
             session_list_generation: 0,
@@ -368,7 +376,7 @@ impl AppState {
             self.send_error = None;
             self.rolling = RollingModel::default();
             self.transcript_revision += 1;
-            self.transcript_list.scroll_to(ListOffset::default());
+            self.transcript_list.set_follow_mode(FollowMode::Tail);
         }
     }
 
