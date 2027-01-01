@@ -812,6 +812,13 @@ const MERIDA_GRAPH_3D_DEMO_OPENED: EventRule = EventRule {
     properties: &[("node_count", required(count()))],
 };
 
+/// Adoption of the merida plant graph demo; only the sample's node count.
+const MERIDA_PLANT_GRAPH_DEMO_OPENED: EventRule = EventRule {
+    name: "merida plant graph demo opened",
+    since: 2,
+    properties: &[("node_count", required(count()))],
+};
+
 const MERIDA_SCENE_KINDS: &[&str] = &["graph", "molecule"];
 
 /// Adoption of the merida 3D scene picker; only the broad scene kind.
@@ -1344,6 +1351,7 @@ pub fn catalog() -> Vec<&'static EventRule> {
         &AUTOCOMPACT_MODEL_THRESHOLD_APPLIED,
         &MEMORY_PROMPT_RENDERED,
         &MERIDA_GRAPH_3D_DEMO_OPENED,
+        &MERIDA_PLANT_GRAPH_DEMO_OPENED,
         &MERIDA_GRAPH_3D_SCENE_PICKER_USED,
         &MERIDA_DRIVEN_PANEL_OPENED,
         &MERIDA_ROLLING_SUMMARIES_OPENED,

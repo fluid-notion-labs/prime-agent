@@ -1110,6 +1110,21 @@ fn graph_3d_demo_steps_yaw_and_cycles_scenes_without_a_gpu(cx: &mut TestAppConte
 
 #[cfg(feature = "bevy-3d")]
 #[gpui::test]
+fn plant_graph_demo_opens_with_its_label_without_a_gpu(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    cx.simulate_keystrokes("ctrl-alt-d");
+    click(cx, "Button", "3D");
+    click(cx, "Button", "plant graph");
+    assert_eq!(open_demo(&app, cx), Some(DemoId::PlantGraph));
+    let all = nodes(cx);
+    assert!(
+        find(&all, "Image", "plant graph: 12 nodes, 11 edges, yaw 0").is_some(),
+        "plant graph node: {all:#?}"
+    );
+}
+
+#[cfg(feature = "bevy-3d")]
+#[gpui::test]
 fn graph_3d_scene_picker_opens_selects_and_closes_without_a_gpu(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     cx.simulate_keystrokes("ctrl-alt-d");

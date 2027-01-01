@@ -20,6 +20,7 @@ use crate::bevy_3d::GraphView3d;
 use crate::demos::TreeFile;
 use crate::graph_3d::Scene3d;
 use crate::molecule_3d::MOLECULES;
+use crate::plant_graph::plant_scene;
 use crate::spring_graph::{Edge, EdgeKind, Graph, GraphNode};
 use crate::theme;
 use crate::tree_view::{TreeLeafSelected, TreeView};
@@ -31,6 +32,7 @@ const DEMO_NODE_NAMES: [&str; 6] = ["origin", "layout", "scene", "render", "bitm
 #[derive(Clone, Copy)]
 enum SceneChoice {
     Graph,
+    Plant,
     Molecule(usize),
 }
 
@@ -64,6 +66,7 @@ pub fn demo_graph() -> Graph {
 fn scene_for(choice: SceneChoice, graph: &Graph) -> Scene3d {
     match choice {
         SceneChoice::Graph => Scene3d::from_graph(graph),
+        SceneChoice::Plant => plant_scene(),
         SceneChoice::Molecule(index) => MOLECULES[index].scene(),
     }
 }
@@ -83,7 +86,15 @@ pub struct Graph3dView {
 
 impl Graph3dView {
     pub fn new(graph: Graph, cx: &mut Context<Self>) -> Self {
-        let choice = SceneChoice::Graph;
+        Self::with_scene(graph, SceneChoice::Graph, cx)
+    }
+
+    /// The plant graph demo: opens on the plant scene; the picker still lists the other scenes.
+    pub fn plant(cx: &mut Context<Self>) -> Self {
+        Self::with_scene(demo_graph(), SceneChoice::Plant, cx)
+    }
+
+    fn with_scene(graph: Graph, choice: SceneChoice, cx: &mut Context<Self>) -> Self {
         let scene = scene_for(choice, &graph);
         let mut groups: BTreeMap<&str, Map<String, Value>> = BTreeMap::new();
         groups
@@ -183,7 +194,7 @@ impl Graph3dView {
     /// Cycle through the graph and registered molecules without rebuilding the renderer.
     pub(crate) fn cycle_scene(&mut self, cx: &mut Context<Self>) {
         let next = match self.choice {
-            SceneChoice::Graph => SceneChoice::Molecule(0),
+            SceneChoice::Graph | SceneChoice::Plant => SceneChoice::Molecule(0),
             SceneChoice::Molecule(index) => {
                 if index + 1 < MOLECULES.len() {
                     SceneChoice::Molecule(index + 1)
@@ -287,6 +298,7 @@ impl Render for Graph3dView {
         let edge_count = self.graph.edge_count();
         let scene_label = match self.choice {
             SceneChoice::Graph => "graph 3d".to_owned(),
+            SceneChoice::Plant => "plant graph".to_owned(),
             SceneChoice::Molecule(index) => {
                 let name = MOLECULES[index].name;
                 format!("molecule 3d: {name}")

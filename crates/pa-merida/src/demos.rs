@@ -23,6 +23,8 @@ pub enum DemoId {
     Chart,
     #[cfg(feature = "bevy-3d")]
     Graph3d,
+    #[cfg(feature = "bevy-3d")]
+    PlantGraph,
     Others,
 }
 
@@ -80,6 +82,13 @@ pub const DEMOS: &[DemoDef] = &[
         kind: Kind::ThreeD,
         build: build_graph_3d,
     },
+    #[cfg(feature = "bevy-3d")]
+    DemoDef {
+        id: DemoId::PlantGraph,
+        label: "plant graph",
+        kind: Kind::ThreeD,
+        build: build_plant_graph,
+    },
     DemoDef {
         id: DemoId::Others,
         label: "others",
@@ -124,6 +133,9 @@ pub enum DemoView {
     /// A bevy scene with a pop-out text scene picker.
     #[cfg(feature = "bevy-3d")]
     Graph3d(Entity<Graph3dView>),
+    /// The same view opened on the plant scene.
+    #[cfg(feature = "bevy-3d")]
+    PlantGraph(Entity<Graph3dView>),
 }
 
 impl DemoView {
@@ -134,7 +146,7 @@ impl DemoView {
             Self::Treemap(treemap) => treemap.read(cx).tree().clone(),
             Self::Chart(chart) => chart.read(cx).tree().clone(),
             #[cfg(feature = "bevy-3d")]
-            Self::Graph3d(graph) => graph.read(cx).tree().clone(),
+            Self::Graph3d(graph) | Self::PlantGraph(graph) => graph.read(cx).tree().clone(),
         }
     }
 }
@@ -171,6 +183,11 @@ fn build_chart(_file: &TreeFile, cx: &mut App) -> DemoView {
 #[cfg(feature = "bevy-3d")]
 fn build_graph_3d(_file: &TreeFile, cx: &mut App) -> DemoView {
     DemoView::Graph3d(cx.new(|cx| Graph3dView::new(demo_graph(), cx)))
+}
+
+#[cfg(feature = "bevy-3d")]
+fn build_plant_graph(_file: &TreeFile, cx: &mut App) -> DemoView {
+    DemoView::PlantGraph(cx.new(Graph3dView::plant))
 }
 
 fn build_others(_file: &TreeFile, cx: &mut App) -> DemoView {
