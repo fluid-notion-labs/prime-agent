@@ -1840,6 +1840,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "bevy_symbios"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bade12dfd6899338677bca5464d427393dc3898c167d336944699891a8663c80"
+dependencies = [
+ "bevy",
+ "bevy_symbios_texture",
+ "serde",
+ "symbios",
+ "symbios-turtle-3d",
+]
+
+[[package]]
+name = "bevy_symbios_texture"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c5c8c91f1c25bb0e40f35bd576c42979c1af70d66de708e31775cd3a091cf7ac"
+dependencies = [
+ "bevy",
+ "noise",
+ "rand 0.9.5",
+ "rayon",
+ "serde",
+ "symbios-genetics",
+ "symbios-texture",
+]
+
+[[package]]
 name = "bevy_tasks"
 version = "0.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6665,6 +6693,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2bf50223579dc7cdcfb3bfcacf7069ff68243f8c363f62ffa99cf000a6b9c451"
 
 [[package]]
+name = "noise"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6da45c8333f2e152fc665d78a380be060eb84fad8ca4c9f7ac8ca29216cff0cc"
+dependencies = [
+ "num-traits",
+ "rand 0.8.8",
+ "rand_xorshift 0.3.0",
+]
+
+[[package]]
 name = "nom"
 version = "7.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7530,6 +7569,7 @@ version = "0.10.8"
 dependencies = [
  "anyhow",
  "bevy",
+ "bevy_symbios",
  "chronicle-tree",
  "devforge-core",
  "gpui-kit",
@@ -7544,6 +7584,8 @@ dependencies = [
  "run-report",
  "serde",
  "serde_json",
+ "symbios",
+ "symbios-turtle-3d",
  "tempfile",
  "tokio",
  "tracing",
@@ -8183,7 +8225,7 @@ dependencies = [
  "num-traits",
  "proptest-macro",
  "rand 0.10.3",
- "rand_xorshift",
+ "rand_xorshift 0.5.0",
  "regex-syntax",
  "rusty-fork",
  "tempfile",
@@ -8279,7 +8321,7 @@ dependencies = [
  "getrandom 0.4.3",
  "lru-slab",
  "rand 0.10.3",
- "rand_pcg",
+ "rand_pcg 0.10.3",
  "ring",
  "rustc-hash 2.1.4",
  "rustls",
@@ -8426,11 +8468,30 @@ dependencies = [
 
 [[package]]
 name = "rand_pcg"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b48ac3f7ffaab7fac4d2376632268aa5f89abdb55f7ebf8f4d11fffccb2320f7"
+dependencies = [
+ "rand_core 0.9.5",
+ "serde",
+]
+
+[[package]]
+name = "rand_pcg"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eb95882a1e14462c69aea9984bb261293ccfe6022ef8de0eda18bd5afb0052df"
 dependencies = [
  "rand_core 0.10.1",
+]
+
+[[package]]
+name = "rand_xorshift"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d25bf25ec5ae4a3f1b92f929810509a2f53d7dca2f50b794ff57e3face536c8f"
+dependencies = [
+ "rand_core 0.6.4",
 ]
 
 [[package]]
@@ -10040,6 +10101,56 @@ dependencies = [
  "skrifa 0.44.0",
  "yazi",
  "zeno",
+]
+
+[[package]]
+name = "symbios"
+version = "1.5.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "49c6c4883ccffa4a02acd0cef69787b8fe88e2ee94d740db808caff8cf7ae398"
+dependencies = [
+ "nom 8.0.0",
+ "rand 0.9.5",
+ "rand_pcg 0.9.0",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "symbios-genetics"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e0b794fe7be33e7bc3de0b3230edad73d38dd2fc95be147fe4c2a85ee4f5ab9f"
+dependencies = [
+ "rand 0.9.5",
+ "rand_pcg 0.9.0",
+ "rayon",
+ "serde",
+]
+
+[[package]]
+name = "symbios-texture"
+version = "0.8.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b5682a4496e8c249fd1d2787211d7027ca47d7020561f3027869b2c951620c12"
+dependencies = [
+ "noise",
+ "rand 0.9.5",
+ "rayon",
+ "serde",
+ "serde_json",
+ "symbios-genetics",
+]
+
+[[package]]
+name = "symbios-turtle-3d"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3e1a35a61dbed54865c4113190d2c8c0cbdb2cc12d2f62773125b9b049ff65b7"
+dependencies = [
+ "glam",
+ "serde",
+ "symbios",
 ]
 
 [[package]]
