@@ -1,0 +1,1 @@
+- Fixed the merida message box scrolling sideways on long lines; it now wraps and grows, then scrolls vertically.

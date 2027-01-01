@@ -834,6 +834,35 @@ fn painted_caret_moves_with_the_cursor_and_hides_when_unfocused(cx: &mut TestApp
     );
 }
 
+/// A long line wraps inside the field: the caret stays within the window and
+/// lands below the first line instead of far off to the right.
+#[gpui::test]
+fn a_long_composer_line_wraps_instead_of_scrolling_sideways(cx: &mut TestAppContext) {
+    let (_app, cx) = open(cx);
+    let caret: gpui::Background = gpui::rgb(0xd8_d8_df).into();
+    cx.simulate_input(&"word ".repeat(200));
+    cx.run_until_parked();
+    let (caret_bounds, width, scale) = cx.update(|window, _| {
+        let bounds: Vec<_> = window
+            .painted_quads()
+            .iter()
+            .filter(|quad| quad.background == caret)
+            .map(|quad| quad.bounds)
+            .collect();
+        (
+            bounds,
+            f32::from(window.viewport_size().width),
+            window.scale_factor(),
+        )
+    });
+    assert_eq!(caret_bounds.len(), 1, "one caret: {caret_bounds:?}");
+    let right = caret_bounds[0].origin.x.0 / scale;
+    assert!(
+        right <= width,
+        "caret x {right} is past the window width {width}: the line scrolled sideways"
+    );
+}
+
 // ---- demo screen (ctrl-alt-d, hosts the demo the bar picked, text-only) ----
 
 fn tree_path(app: &App, cx: &mut VisualTestContext) -> String {
