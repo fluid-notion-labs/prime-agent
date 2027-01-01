@@ -227,6 +227,21 @@ impl MeridaGraph3dDemoOpened {
     }
 }
 
+/// `merida plant graph demo opened`: adoption of the plant graph demo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MeridaPlantGraphDemoOpened {
+    pub node_count: u64,
+}
+
+impl MeridaPlantGraphDemoOpened {
+    /// Record the opening on the shared lifecycle telemetry client.
+    pub fn track(&self, client: &TelemetryClient) {
+        let mut properties = Properties::new();
+        properties.set("node_count", Value::from(self.node_count));
+        client.track("merida plant graph demo opened", properties);
+    }
+}
+
 /// `merida graph 3d scene picker used`: adoption of the 3D scene picker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MeridaGraph3dScenePickerUsed {

@@ -5,7 +5,7 @@ use gpui::{div, px, rgb, Entity, Focusable, KeyDownEvent, Render, Window};
 #[cfg(feature = "bevy-3d")]
 use pa_telemetry::{
     MeridaDrivenPanelOpened, MeridaGraph3dDemoOpened, MeridaGraph3dScenePickerUsed,
-    MeridaRollingSummariesOpened, TelemetryClient,
+    MeridaPlantGraphDemoOpened, MeridaRollingSummariesOpened, TelemetryClient,
 };
 
 use crate::app_state::{AppMode, AppState, MessageSink};
@@ -67,7 +67,7 @@ pub struct MeridaApp {
     #[cfg(feature = "bevy-3d")]
     telemetry: Option<TelemetryClient>,
     #[cfg(feature = "bevy-3d")]
-    pending_graph_3d_open: bool,
+    pending_demo_open: Option<DemoId>,
     #[cfg(feature = "bevy-3d")]
     pending_driven_panel_open: bool,
     #[cfg(feature = "bevy-3d")]
@@ -334,15 +334,14 @@ impl MeridaApp {
     #[cfg(feature = "bevy-3d")]
     pub fn set_telemetry(&mut self, client: TelemetryClient, cx: &gpui::App) {
         self.telemetry = Some(client);
-        if self.pending_graph_3d_open {
-            self.pending_graph_3d_open = false;
-            let graph_3d_open = self.demo_open
+        if let Some(pending) = self.pending_demo_open.take() {
+            let still_open = self.demo_open
                 && self
                     .demo
                     .as_ref()
-                    .is_some_and(|demo| demo.read(cx).open() == DemoId::Graph3d);
-            if graph_3d_open {
-                self.track_demo_opened(DemoId::Graph3d, cx);
+                    .is_some_and(|demo| demo.read(cx).open() == pending);
+            if still_open {
+                self.track_demo_opened(pending, cx);
             }
         }
         if self.pending_driven_panel_open {
@@ -355,11 +354,11 @@ impl MeridaApp {
 
     #[cfg(feature = "bevy-3d")]
     fn track_demo_opened(&mut self, id: DemoId, cx: &gpui::App) {
-        if id != DemoId::Graph3d {
+        if !matches!(id, DemoId::Graph3d | DemoId::PlantGraph) {
             return;
         }
         let Some(client) = self.telemetry.clone() else {
-            self.pending_graph_3d_open = true;
+            self.pending_demo_open = Some(id);
             return;
         };
         let Some(node_count) = self
@@ -372,7 +371,11 @@ impl MeridaApp {
         let Ok(node_count) = u64::try_from(node_count) else {
             return;
         };
-        MeridaGraph3dDemoOpened { node_count }.track(&client);
+        if id == DemoId::PlantGraph {
+            MeridaPlantGraphDemoOpened { node_count }.track(&client);
+        } else {
+            MeridaGraph3dDemoOpened { node_count }.track(&client);
+        }
     }
 
     fn new_demo(
@@ -407,7 +410,7 @@ impl MeridaApp {
         }
         self.set_demo_open(true, window, cx);
         #[cfg(feature = "bevy-3d")]
-        if id == DemoId::Graph3d && !self.scene_picker_observed {
+        if matches!(id, DemoId::Graph3d | DemoId::PlantGraph) && !self.scene_picker_observed {
             let picker = self
                 .demo
                 .as_ref()
@@ -624,7 +627,7 @@ impl MeridaApp {
             #[cfg(feature = "bevy-3d")]
             telemetry: None,
             #[cfg(feature = "bevy-3d")]
-            pending_graph_3d_open: false,
+            pending_demo_open: None,
             #[cfg(feature = "bevy-3d")]
             pending_driven_panel_open: false,
             #[cfg(feature = "bevy-3d")]

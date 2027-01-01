@@ -58,7 +58,7 @@ impl DemoScreen {
     #[cfg(feature = "bevy-3d")]
     fn open_graph_3d(&self) -> Option<&Entity<Graph3dView>> {
         match self.view(self.open) {
-            Some(DemoView::Graph3d(graph)) => Some(graph),
+            Some(DemoView::Graph3d(graph) | DemoView::PlantGraph(graph)) => Some(graph),
             Some(
                 DemoView::Tree(_) | DemoView::Spring(_) | DemoView::Treemap(_) | DemoView::Chart(_),
             )
@@ -105,7 +105,9 @@ impl DemoScreen {
                 &ev.keystroke.key,
             ) {
                 if binding.action == Action::StepGraph3dYaw {
-                    if let Some(DemoView::Graph3d(graph)) = self.view(self.open) {
+                    if let Some(DemoView::Graph3d(graph) | DemoView::PlantGraph(graph)) =
+                        self.view(self.open)
+                    {
                         let graph = graph.clone();
                         graph.update(cx, Graph3dView::step_yaw);
                         cx.stop_propagation();
@@ -166,14 +168,16 @@ impl Render for DemoScreen {
             DemoView::Treemap(treemap) => treemap.clone().into_any_element(),
             DemoView::Chart(chart) => chart.clone().into_any_element(),
             #[cfg(feature = "bevy-3d")]
-            DemoView::Graph3d(graph) => graph.clone().into_any_element(),
+            DemoView::Graph3d(graph) | DemoView::PlantGraph(graph) => {
+                graph.clone().into_any_element()
+            }
         };
         let show_header = match self.view(self.open).expect("the open demo is built") {
             DemoView::Tree(_) | DemoView::Spring(_) | DemoView::Treemap(_) | DemoView::Chart(_) => {
                 true
             }
             #[cfg(feature = "bevy-3d")]
-            DemoView::Graph3d(_) => false,
+            DemoView::Graph3d(_) | DemoView::PlantGraph(_) => false,
         };
         let tree = self.active_tree(cx);
         let title: SharedString = tree.read(cx).title().to_owned().into();
