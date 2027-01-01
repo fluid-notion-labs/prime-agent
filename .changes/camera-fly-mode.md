@@ -1,0 +1,1 @@
+- Added a fly camera to the 3D view: press `r` to switch between orbit and fly, move with `w` `a` `s` `d` (`q` down, `e` up) and drag to look.

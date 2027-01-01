@@ -5,15 +5,15 @@
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    div, px, rgb, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Render,
-    SharedString, Window,
+    Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Render, SharedString,
+    Window, div, px, rgb,
 };
 
 use crate::demos::{DemoId, DemoView, TreeFile};
 #[cfg(feature = "bevy-3d")]
 use crate::graph_3d_view::Graph3dView;
 #[cfg(feature = "bevy-3d")]
-use crate::keymap::{lookup, Action};
+use crate::keymap::{Action, lookup};
 use crate::theme;
 use crate::tree_view::TreeView;
 use crate::treemap_view::TreemapView;
@@ -125,8 +125,19 @@ impl DemoScreen {
             return;
         }
         #[cfg(feature = "bevy-3d")]
+        if let Some(graph) = self.open_graph_3d().filter(|_| key == "r") {
+            let graph = graph.clone();
+            graph.update(cx, Graph3dView::toggle_camera_mode);
+            cx.stop_propagation();
+            return;
+        }
+        #[cfg(feature = "bevy-3d")]
         if let Some(graph) = self.open_graph_3d() {
             let graph = graph.clone();
+            if graph.update(cx, |graph, cx| graph.fly_key(key, cx)) {
+                cx.stop_propagation();
+                return;
+            }
             if key == "escape" && graph.update(cx, Graph3dView::close_picker) {
                 cx.stop_propagation();
                 return;
