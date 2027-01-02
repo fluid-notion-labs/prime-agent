@@ -1,7 +1,7 @@
 //! pa-merida: GPUI desktop client for prime-agent.
 //!
 //! One window, two modes:
-//! - **Chat** (default): project sidebar left, daemon-facing column right.
+//! - **Chat** (default): daemon-facing column.
 //! - **Tasklist** (ctrl-t): full-screen task view replacing the main content.
 //!
 //! The [`AppState`] owns the current mode; [`Composer`] forwards ctrl-t to it
@@ -17,8 +17,6 @@ use pa_merida::build_info::BuildInfo;
 use pa_merida::md_view::MdView;
 use pa_merida::merida_app::MeridaApp;
 use pa_merida::paths;
-use pa_merida::project_tree::LocalChronicle;
-use pa_merida::sidebar::SidebarView;
 use pa_merida::wiring;
 
 /// Parse `--project <path>` from argv; default to the current working directory.
@@ -204,12 +202,6 @@ fn main() {
                         );
                         std::process::exit(1);
                     });
-                    let sidebar_db = paths::sidebar_db_path(&merida_state);
-                    let sidebar = cx.new(|cx| {
-                        let store = LocalChronicle::open_or_seed(&sidebar_db)
-                            .expect("opening or seeding the sidebar db");
-                        SidebarView::new(&store, cx).expect("building the project sidebar")
-                    });
 
                     let tree = tree_arg();
                     cx.new(|cx| {
@@ -227,7 +219,7 @@ fn main() {
                             }
                         })
                         .detach();
-                        let mut app = MeridaApp::new(state, sidebar, Box::new(sink), window, cx);
+                        let mut app = MeridaApp::new(state, Box::new(sink), window, cx);
                         if let Some((path, value)) = tree {
                             app.load_tree(&path, value, window, cx);
                         }

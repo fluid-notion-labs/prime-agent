@@ -10,7 +10,6 @@ use std::time::{Duration, Instant};
 use gpui::{px, size, AppContext, HeadlessAppContext, Keystroke};
 use pa_merida::app_state::{AppMode, AppState, MessageSink, UiUpdate};
 use pa_merida::merida_app::MeridaApp;
-use pa_merida::sidebar::SidebarView;
 
 struct QuietSink;
 impl MessageSink for QuietSink {
@@ -46,12 +45,7 @@ fn facet_switches_draw_every_frame_on_the_gpu() {
     let window = cx
         .open_window(size(px(1280.0), px(800.0)), {
             let state = state.clone();
-            move |window, cx| {
-                cx.new(|cx| {
-                    let sidebar = cx.new(|cx| SidebarView::from_forest(&[], cx));
-                    MeridaApp::new(state, sidebar, Box::new(QuietSink), window, cx)
-                })
-            }
+            move |window, cx| cx.new(|cx| MeridaApp::new(state, Box::new(QuietSink), window, cx))
         })
         .expect("open window");
     let handle = window.into();

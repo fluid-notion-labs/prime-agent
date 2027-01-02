@@ -8,7 +8,6 @@ use gpui::{AppContext, Entity, TestAppContext, VisualTestContext};
 use pa_merida::app_state::{AppMode, AppState, ConnectionStatus, TranscriptRow, UiUpdate};
 use pa_merida::dev_relay::{RelayAction, RelayActionKind, relay_action_to_request};
 use pa_merida::merida_app::MeridaApp;
-use pa_merida::sidebar::SidebarView;
 use serde_json::Value;
 
 struct App {
@@ -92,10 +91,7 @@ fn open_with_stub<'a>(
     let state = cx.new(|_| AppState::new("/test/daemon.sock"));
     let window = cx.add_window({
         let state = state.clone();
-        move |window, cx| {
-            let sidebar = cx.new(|cx| SidebarView::from_forest(&[], cx));
-            MeridaApp::new(state, sidebar, Box::new(sink), window, cx)
-        }
+        move |window, cx| MeridaApp::new(state, Box::new(sink), window, cx)
     });
     let cx = VisualTestContext::from_window(*window, cx).into_mut();
     cx.run_until_parked();

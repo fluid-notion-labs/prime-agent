@@ -13,7 +13,6 @@ use gpui::{accesskit, AppContext, Entity, TestAppContext, VisualTestContext, Win
 use pa_merida::app_state::{AppState, UiUpdate};
 use pa_merida::dev_relay::{relay_action_to_request, RelayAction, RelayActionKind};
 use pa_merida::merida_app::MeridaApp;
-use pa_merida::sidebar::SidebarView;
 use serde_json::Value;
 
 // ---------------------------------------------------------------- story parsing
@@ -493,10 +492,7 @@ fn open_world<'a>(
     let sink: Box<dyn pa_merida::app_state::MessageSink> = Box::new(sink);
     let window = cx.add_window({
         let state = state.clone();
-        move |window, cx| {
-            let sidebar = cx.new(|cx| SidebarView::from_forest(&[], cx));
-            MeridaApp::new(state, sidebar, sink, window, cx)
-        }
+        move |window, cx| MeridaApp::new(state, sink, window, cx)
     });
     let cx = VisualTestContext::from_window(*window, cx).into_mut();
     cx.run_until_parked();

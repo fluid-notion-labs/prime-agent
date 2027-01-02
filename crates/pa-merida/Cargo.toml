@@ -39,7 +39,6 @@ gpui = { package = "gpui-unofficial", git = "https://github.com/fluid-notion-lab
 gpui_platform = { package = "gpui-platform-gpui-unofficial", git = "https://github.com/fluid-notion-labs/gpui-unofficial", rev = "ab1ed4dd35a1e980372e3eccd9df4a011062b959" }
 # gpui-kit (same rev as pa-gpui-good)
 gpui-kit = { git = "https://github.com/fluid-notion-labs/gpui-kit", rev = "2950f4e9978923bfa484f8700b5d2d9e45db7ba7" }
-chronicle-tree = { workspace = true }
 bevy = { version = "0.20", optional = true, default-features = false, features = ["3d_bevy_render", "default_app", "multi_threaded"] }
 
 symbios = { version = "1.5", optional = true }

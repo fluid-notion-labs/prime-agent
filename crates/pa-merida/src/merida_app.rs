@@ -26,7 +26,6 @@ use crate::paths;
 use crate::rolling_view::RollingSummariesView;
 use crate::session_tree::{SessionRowClicked, SessionTreeView};
 use crate::settings_menu::SettingsMenu;
-use crate::sidebar::SidebarView;
 use crate::status_bar::{ModelTitleClicked, StatusBar};
 use crate::tasks_panel::TasksPanel;
 use crate::transcript_view::TranscriptView;
@@ -37,14 +36,10 @@ use crate::view_picker::ViewPicker;
 const BG: u32 = 0x10_10_14;
 const TEXT: u32 = 0xd8_d8_df;
 const TEXT_DIM: u32 = 0x9a_9a_a5;
-/// Width of the whole left column (project forest),
-/// matching `sidebar::SIDEBAR_WIDTH`.
-const SIDEBAR_WIDTH: f32 = 240.0;
 
 #[allow(clippy::struct_excessive_bools)] // independent open/pending UI flags, not one state machine
 pub struct MeridaApp {
     state: Entity<AppState>,
-    sidebar: Entity<SidebarView>,
     status_bar: Entity<StatusBar>,
     transcript: Entity<TranscriptView>,
     composer: Entity<Composer>,
@@ -143,13 +138,6 @@ impl Render for MeridaApp {
                         .flex()
                         .bg(rgb(BG))
                         .text_color(rgb(TEXT))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .w(px(SIDEBAR_WIDTH))
-                                .child(div().flex_1().min_h_0().child(self.sidebar.clone())),
-                        )
                         .child(right_col)
                 }
                 AppMode::Tasklist => {
@@ -560,7 +548,6 @@ impl MeridaApp {
     /// through `sink`, and focus the composer.
     pub fn new(
         state: Entity<AppState>,
-        sidebar: Entity<SidebarView>,
         sink: Box<dyn MessageSink>,
         window: &mut Window,
         cx: &mut gpui::Context<Self>,
@@ -610,7 +597,6 @@ impl MeridaApp {
         cx.set_cursor_hide_mode(gpui::CursorHideMode::Never);
         Self {
             state,
-            sidebar,
             status_bar,
             transcript,
             composer,

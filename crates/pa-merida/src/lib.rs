@@ -39,13 +39,11 @@ pub mod paths;
 pub mod plant_forces;
 #[cfg(feature = "bevy-3d")]
 mod plant_graph;
-pub mod project_tree;
 pub mod rolling_model;
 pub mod rolling_view;
 pub mod session_tree;
 pub mod session_tree_model;
 pub mod settings_menu;
-pub mod sidebar;
 pub mod spring_graph;
 pub mod spring_layout;
 pub mod spring_layout_3d;
