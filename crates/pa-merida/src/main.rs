@@ -14,8 +14,6 @@ use pa_daemon::socket::resolve_daemon_socket_path;
 
 use pa_merida::app_state::{AppState, UiUpdate};
 use pa_merida::build_info::BuildInfo;
-use pa_merida::devforge;
-use pa_merida::devforge_panel::DevforgePanel;
 use pa_merida::md_view::MdView;
 use pa_merida::merida_app::MeridaApp;
 use pa_merida::paths;
@@ -135,27 +133,12 @@ fn main() {
                         }));
                         telemetry_rx
                     };
-                    let (devforge_handle, mut devforge_events, devforge_seam) =
-                        devforge::launch(&runtime_handle, merida_root);
-                    let (sink, mut ui_rx) =
-                        wiring::launch(&runtime_handle, socket_path.clone(), devforge_seam);
+                    let (sink, mut ui_rx) = wiring::launch(&runtime_handle, socket_path.clone());
                     let state = cx.new(|_| {
                         let mut state = AppState::new(socket_path.display().to_string());
                         state.set_build(BuildInfo::load_next_to_exe());
                         state
                     });
-
-                    let devforge = cx.new(|_| DevforgePanel::new(devforge_handle.clone()));
-                    let pump_devforge = devforge.clone();
-                    cx.spawn(async move |cx| {
-                        while let Some(event) = devforge_events.recv().await {
-                            pump_devforge.update(cx, |panel, cx| {
-                                panel.apply(event);
-                                cx.notify();
-                            });
-                        }
-                    })
-                    .detach();
 
                     let pump_state = state.clone();
                     cx.spawn(async move |cx| {
@@ -244,8 +227,7 @@ fn main() {
                             }
                         })
                         .detach();
-                        let mut app =
-                            MeridaApp::new(state, devforge, sidebar, Box::new(sink), window, cx);
+                        let mut app = MeridaApp::new(state, sidebar, Box::new(sink), window, cx);
                         if let Some((path, value)) = tree {
                             app.load_tree(&path, value, window, cx);
                         }

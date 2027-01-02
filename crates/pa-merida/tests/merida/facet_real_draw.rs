@@ -9,8 +9,6 @@ use std::time::{Duration, Instant};
 
 use gpui::{px, size, AppContext, HeadlessAppContext, Keystroke};
 use pa_merida::app_state::{AppMode, AppState, MessageSink, UiUpdate};
-use pa_merida::devforge::dead_seam;
-use pa_merida::devforge_panel::DevforgePanel;
 use pa_merida::merida_app::MeridaApp;
 use pa_merida::sidebar::SidebarView;
 
@@ -35,7 +33,6 @@ fn facet_switches_draw_every_frame_on_the_gpu() {
         Arc::new(()),
         gpui_platform::current_headless_renderer,
     );
-    let (seam, _notices, _commands) = dead_seam();
     cx.update(|app| {
         gpui_kit::init(app);
         gpui_kit::component::Theme::change(gpui_kit::component::ThemeMode::Dark, None, app);
@@ -51,9 +48,8 @@ fn facet_switches_draw_every_frame_on_the_gpu() {
             let state = state.clone();
             move |window, cx| {
                 cx.new(|cx| {
-                    let devforge = cx.new(|_| DevforgePanel::new(seam.handle.clone()));
                     let sidebar = cx.new(|cx| SidebarView::from_forest(&[], cx));
-                    MeridaApp::new(state, devforge, sidebar, Box::new(QuietSink), window, cx)
+                    MeridaApp::new(state, sidebar, Box::new(QuietSink), window, cx)
                 })
             }
         })

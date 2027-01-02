@@ -16,8 +16,6 @@ pub mod demo_screen;
 pub mod demos;
 #[cfg(any(debug_assertions, feature = "dev-relay"))]
 pub mod dev_relay;
-pub mod devforge;
-pub mod devforge_panel;
 #[allow(dead_code)]
 mod diagram;
 pub mod driven_panel;

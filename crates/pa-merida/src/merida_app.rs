@@ -16,7 +16,6 @@ use crate::composer::Composer;
 use crate::demo_bar::{BarEvent, DemoBar};
 use crate::demo_screen::{CloseDemo, DemoScreen};
 use crate::demos::{DemoId, TreeFile};
-use crate::devforge_panel::DevforgePanel;
 use crate::driven_panel::{CloseDrivenPanel, DrivenPanel};
 use crate::facet_indicator::{strip_visible, FacetIndicator};
 use crate::facet_trace;
@@ -38,14 +37,13 @@ use crate::view_picker::ViewPicker;
 const BG: u32 = 0x10_10_14;
 const TEXT: u32 = 0xd8_d8_df;
 const TEXT_DIM: u32 = 0x9a_9a_a5;
-/// Width of the whole left column (devforge panel + project forest),
+/// Width of the whole left column (project forest),
 /// matching `sidebar::SIDEBAR_WIDTH`.
 const SIDEBAR_WIDTH: f32 = 240.0;
 
 #[allow(clippy::struct_excessive_bools)] // independent open/pending UI flags, not one state machine
 pub struct MeridaApp {
     state: Entity<AppState>,
-    devforge: Entity<DevforgePanel>,
     sidebar: Entity<SidebarView>,
     status_bar: Entity<StatusBar>,
     transcript: Entity<TranscriptView>,
@@ -150,7 +148,6 @@ impl Render for MeridaApp {
                                 .flex()
                                 .flex_col()
                                 .w(px(SIDEBAR_WIDTH))
-                                .child(self.devforge.clone())
                                 .child(div().flex_1().min_h_0().child(self.sidebar.clone())),
                         )
                         .child(right_col)
@@ -563,7 +560,6 @@ impl MeridaApp {
     /// through `sink`, and focus the composer.
     pub fn new(
         state: Entity<AppState>,
-        devforge: Entity<DevforgePanel>,
         sidebar: Entity<SidebarView>,
         sink: Box<dyn MessageSink>,
         window: &mut Window,
@@ -614,7 +610,6 @@ impl MeridaApp {
         cx.set_cursor_hide_mode(gpui::CursorHideMode::Never);
         Self {
             state,
-            devforge,
             sidebar,
             status_bar,
             transcript,

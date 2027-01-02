@@ -13,8 +13,6 @@ use std::sync::Arc;
 use gpui::{px, size, AnyWindowHandle, AppContext, HeadlessAppContext, Keystroke, WindowHandle};
 use pa_merida::app_state::MessageSink;
 use pa_merida::app_state::{AppMode, AppState, UiUpdate};
-use pa_merida::devforge::dead_seam;
-use pa_merida::devforge_panel::DevforgePanel;
 use pa_merida::merida_app::MeridaApp;
 use pa_merida::sidebar::SidebarView;
 use run_report::{RunMeta, RunWriter, StepInput, StepResult};
@@ -54,7 +52,6 @@ impl Capture {
             gpui_kit::init(app);
             gpui_kit::component::Theme::change(gpui_kit::component::ThemeMode::Dark, None, app);
         });
-        let (seam, _notices, _commands) = dead_seam();
         let state = cx.update(|app| app.new(|_| AppState::new("/test/daemon.sock")));
         cx.update(|app| {
             state.update(app, |state, _| {
@@ -64,11 +61,8 @@ impl Capture {
         let window = cx
             .open_window(size(px(900.), px(600.)), |window, app| {
                 let state = state.clone();
-                let devforge = app.new(|_| DevforgePanel::new(seam.handle.clone()));
                 let sidebar = app.new(|cx| SidebarView::from_forest(&[], cx));
-                app.new(|cx| {
-                    MeridaApp::new(state, devforge, sidebar, Box::new(NullSink), window, cx)
-                })
+                app.new(|cx| MeridaApp::new(state, sidebar, Box::new(NullSink), window, cx))
             })
             .expect("open window");
         cx.run_until_parked();
