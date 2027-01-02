@@ -24,8 +24,7 @@ members = [
 # but cap the query poll to 250ms (late real-terminal replies still get a chance).
 [patch.crates-io]
 crossterm = { path = "vendor/crossterm" }
-
-# pa-merida consumes the vendored gpui fork closure (same provenance as
+# pa-mobile (only) still consumes the old vendored gpui fork closure (same provenance as
 # fluid-notion-labs/gpui-bevy-convention). The fork republishes its internal crates on
 # crates.io with -gpui-unofficial suffixes; pin every one to the same
 # vendored tree so the graph can never mix vendored and published copies
@@ -60,6 +59,33 @@ ztracing-macro-gpui-unofficial = { git = "https://github.com/fluid-notion-labs/g
 # stanza only intercepts crates.io-sourced deps. Mirror the vendored paths
 # under the git URL too (same recipe as fluid-notion-labs/gpui-bevy-convention) so the
 # graph never mixes vendored and git copies of the fork crates.
+
+# pa-merida runs on upstream gpui 0.3.0 (crates.io) plus four small patches that are
+# not upstream yet (public Window::dispatch_a11y_action, Window::force_a11y_active,
+# Window::needs_draw, input-handler release at shutdown). They live on branch
+# feat/a11y-dispatch-needs-draw-0.3 of fluid-notion-labs/gpui-unofficial, cut from the
+# upstream v0.3.0 tag; the rev below is that branch tip. The whole gpui workspace is
+# patched (not only `gpui`) so gpui-kit, which depends on crates.io gpui =0.3.0, and
+# pa-merida resolve one copy of every gpui crate. Drop this block once the patches land upstream.
+gpui = { git = "https://github.com/fluid-notion-labs/gpui-unofficial", rev = "6b24fc23eb85cd7ca26390b0005a2c3130ab0c67" }
+gpui-macros = { git = "https://github.com/fluid-notion-labs/gpui-unofficial", rev = "6b24fc23eb85cd7ca26390b0005a2c3130ab0c67" }
+gpui_platform = { git = "https://github.com/fluid-notion-labs/gpui-unofficial", rev = "6b24fc23eb85cd7ca26390b0005a2c3130ab0c67" }
+gpui_platform_apple = { git = "https://github.com/fluid-notion-labs/gpui-unofficial", rev = "6b24fc23eb85cd7ca26390b0005a2c3130ab0c67" }
+gpui_platform_ios = { git = "https://github.com/fluid-notion-labs/gpui-unofficial", rev = "6b24fc23eb85cd7ca26390b0005a2c3130ab0c67" }
+gpui_platform_linux = { git = "https://github.com/fluid-notion-labs/gpui-unofficial", rev = "6b24fc23eb85cd7ca26390b0005a2c3130ab0c67" }
+gpui_platform_macos = { git = "https://github.com/fluid-notion-labs/gpui-unofficial", rev = "6b24fc23eb85cd7ca26390b0005a2c3130ab0c67" }
+gpui_platform_web = { git = "https://github.com/fluid-notion-labs/gpui-unofficial", rev = "6b24fc23eb85cd7ca26390b0005a2c3130ab0c67" }
+gpui_platform_windows = { git = "https://github.com/fluid-notion-labs/gpui-unofficial", rev = "6b24fc23eb85cd7ca26390b0005a2c3130ab0c67" }
+gpui_renderer_d3d11 = { git = "https://github.com/fluid-notion-labs/gpui-unofficial", rev = "6b24fc23eb85cd7ca26390b0005a2c3130ab0c67" }
+gpui_renderer_wgpu = { git = "https://github.com/fluid-notion-labs/gpui-unofficial", rev = "6b24fc23eb85cd7ca26390b0005a2c3130ab0c67" }
+gpui_scheduler = { git = "https://github.com/fluid-notion-labs/gpui-unofficial", rev = "6b24fc23eb85cd7ca26390b0005a2c3130ab0c67" }
+gpui_shared_string = { git = "https://github.com/fluid-notion-labs/gpui-unofficial", rev = "6b24fc23eb85cd7ca26390b0005a2c3130ab0c67" }
+gpui_util = { git = "https://github.com/fluid-notion-labs/gpui-unofficial", rev = "6b24fc23eb85cd7ca26390b0005a2c3130ab0c67" }
+gpui_http_client = { git = "https://github.com/fluid-notion-labs/gpui-unofficial", rev = "6b24fc23eb85cd7ca26390b0005a2c3130ab0c67" }
+gpui_refineable = { git = "https://github.com/fluid-notion-labs/gpui-unofficial", rev = "6b24fc23eb85cd7ca26390b0005a2c3130ab0c67" }
+gpui_derive_refineable = { git = "https://github.com/fluid-notion-labs/gpui-unofficial", rev = "6b24fc23eb85cd7ca26390b0005a2c3130ab0c67" }
+gpui_sum_tree = { git = "https://github.com/fluid-notion-labs/gpui-unofficial", rev = "6b24fc23eb85cd7ca26390b0005a2c3130ab0c67" }
+gpui_bench_metrics = { git = "https://github.com/fluid-notion-labs/gpui-unofficial", rev = "6b24fc23eb85cd7ca26390b0005a2c3130ab0c67" }
 
 [workspace.package]
 version = "0.10.8"

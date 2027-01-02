@@ -81,7 +81,7 @@ fn main() {
 
     let app = move |cx: &mut App| {
         if let Some(path) = md_file_arg() {
-            cx.open_window(WindowOptions::default(), move |window, cx| {
+            let window_task = cx.open_window(WindowOptions::default(), move |window, cx| {
                 let view = cx.new(|cx| {
                     MdView::from_file(&path, cx).unwrap_or_else(|e| {
                         eprintln!("pa-merida: cannot read {}: {e}", path.display());
@@ -91,9 +91,12 @@ fn main() {
                 let handle = view.focus_handle(cx);
                 window.focus(&handle, cx);
                 view
+            });
+            cx.spawn(async move |cx| {
+                window_task.await.expect("pa-merida: failed to open window");
+                cx.update(|cx| cx.activate(true));
             })
-            .expect("pa-merida: failed to open window");
-            cx.activate(true);
+            .detach();
             return;
         }
         gpui_kit::init(cx);
@@ -102,137 +105,142 @@ fn main() {
             origin: Point::default(),
             size: size(px(900.0), px(640.0)),
         };
-        let window_handle = cx
-            .open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    ..Default::default()
-                },
-                |window, cx| {
-                    let merida_root = project_root();
-                    #[cfg(feature = "bevy-3d")]
-                    let mut telemetry_rx = {
-                        let (telemetry_tx, telemetry_rx) = tokio::sync::mpsc::unbounded_channel();
-                        let telemetry_root = merida_root.clone();
-                        // Settings and install-id disk work stays off the paint thread.
-                        drop(runtime_handle.spawn_blocking(move || {
-                            let Some(agent_dir) = pa_types::platform::dirs::agent_dir() else {
-                                eprintln!("pa-merida: telemetry disabled: agent dir unavailable");
-                                return;
-                            };
-                            let settings = pa_core::settings::SettingsManager::create(
-                                &telemetry_root,
-                                &agent_dir,
-                            );
-                            let client = pa_core::session_engine::telemetry::build_client(
-                                &settings, &agent_dir,
-                            );
-                            let _ = telemetry_tx.send(client);
-                        }));
-                        telemetry_rx
-                    };
-                    let (sink, mut ui_rx) = wiring::launch(&runtime_handle, socket_path.clone());
-                    let state = cx.new(|_| {
-                        let mut state = AppState::new(socket_path.display().to_string());
-                        state.set_build(BuildInfo::load_next_to_exe());
-                        state
-                    });
+        let runtime_handle = runtime_handle.clone();
+        let socket_path = socket_path.clone();
+        let window_task = cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                ..Default::default()
+            },
+            move |window, cx| {
+                let merida_root = project_root();
+                #[cfg(feature = "bevy-3d")]
+                let mut telemetry_rx = {
+                    let (telemetry_tx, telemetry_rx) = tokio::sync::mpsc::unbounded_channel();
+                    let telemetry_root = merida_root.clone();
+                    // Settings and install-id disk work stays off the paint thread.
+                    drop(runtime_handle.spawn_blocking(move || {
+                        let Some(agent_dir) = pa_types::platform::dirs::agent_dir() else {
+                            eprintln!("pa-merida: telemetry disabled: agent dir unavailable");
+                            return;
+                        };
+                        let settings =
+                            pa_core::settings::SettingsManager::create(&telemetry_root, &agent_dir);
+                        let client =
+                            pa_core::session_engine::telemetry::build_client(&settings, &agent_dir);
+                        let _ = telemetry_tx.send(client);
+                    }));
+                    telemetry_rx
+                };
+                let (sink, mut ui_rx) = wiring::launch(&runtime_handle, socket_path.clone());
+                let state = cx.new(|_| {
+                    let mut state = AppState::new(socket_path.display().to_string());
+                    state.set_build(BuildInfo::load_next_to_exe());
+                    state
+                });
 
-                    let pump_state = state.clone();
-                    cx.spawn(async move |cx| {
-                        while let Some(update) = ui_rx.recv().await {
-                            let backlog = ui_rx.len();
-                            let inner = match &update {
-                                UiUpdate::Scoped { update, .. } => &**update,
-                                other => other,
-                            };
-                            let kind = inner.kind();
-                            let rows = match inner {
-                                UiUpdate::Rows(rows) => Some(rows.len()),
-                                _ => None,
-                            };
-                            let started = std::time::Instant::now();
-                            pump_state.update(cx, |state, cx| {
-                                let _entered = pa_merida::stall_watch::enter("apply_update");
-                                state.apply_update(update, &mut || {
-                                    pa_merida::timing::notified();
-                                    cx.notify();
-                                });
-                            });
-                            tracing::debug!(
-                                target: "pa_merida::pump",
-                                backlog,
-                                kind,
-                                rows,
-                                elapsed_us = started.elapsed().as_micros() as u64,
-                                "apply_update"
-                            );
-                        }
-                    })
-                    .detach();
-
-                    let builder_flag = paths::builder_down_flag_path();
-                    let builder_state = state.clone();
-                    cx.spawn(async move |cx| loop {
-                        let flag = builder_flag.clone();
-                        let down = cx
-                            .background_executor()
-                            .spawn(async move { flag.exists() })
-                            .await;
-                        builder_state.update(cx, |state, cx| {
-                            if state.builder_down() != down {
-                                state.set_builder_down(down);
+                let pump_state = state.clone();
+                cx.spawn(async move |cx| {
+                    while let Some(update) = ui_rx.recv().await {
+                        let backlog = ui_rx.len();
+                        let inner = match &update {
+                            UiUpdate::Scoped { update, .. } => &**update,
+                            other => other,
+                        };
+                        let kind = inner.kind();
+                        let rows = match inner {
+                            UiUpdate::Rows(rows) => Some(rows.len()),
+                            _ => None,
+                        };
+                        let started = std::time::Instant::now();
+                        pump_state.update(cx, |state, cx| {
+                            let _entered = pa_merida::stall_watch::enter("apply_update");
+                            state.apply_update(update, &mut || {
+                                pa_merida::timing::notified();
                                 cx.notify();
-                            }
+                            });
                         });
-                        cx.background_executor()
-                            .timer(std::time::Duration::from_secs(5))
-                            .await;
+                        tracing::debug!(
+                            target: "pa_merida::pump",
+                            backlog,
+                            kind,
+                            rows,
+                            elapsed_us = started.elapsed().as_micros() as u64,
+                            "apply_update"
+                        );
+                    }
+                })
+                .detach();
+
+                let builder_flag = paths::builder_down_flag_path();
+                let builder_state = state.clone();
+                cx.spawn(async move |cx| loop {
+                    let flag = builder_flag.clone();
+                    let down = cx
+                        .background_executor()
+                        .spawn(async move { flag.exists() })
+                        .await;
+                    builder_state.update(cx, |state, cx| {
+                        if state.builder_down() != down {
+                            state.set_builder_down(down);
+                            cx.notify();
+                        }
+                    });
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_secs(5))
+                        .await;
+                })
+                .detach();
+
+                let merida_state = paths::merida_state_dir().unwrap_or_else(|e| {
+                    eprintln!("pa-merida: {e}");
+                    std::process::exit(1);
+                });
+                std::fs::create_dir_all(&merida_state).unwrap_or_else(|e| {
+                    eprintln!(
+                        "pa-merida: cannot create state dir {}: {e}",
+                        merida_state.display()
+                    );
+                    std::process::exit(1);
+                });
+
+                let tree = tree_arg();
+                cx.new(|cx| {
+                    #[cfg(feature = "bevy-3d")]
+                    cx.spawn(async move |view, cx| {
+                        while let Some(client) = telemetry_rx.recv().await {
+                            if view
+                                .update(cx, |app: &mut MeridaApp, cx| {
+                                    app.set_telemetry(client, cx);
+                                })
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
                     })
                     .detach();
-
-                    let merida_state = paths::merida_state_dir().unwrap_or_else(|e| {
-                        eprintln!("pa-merida: {e}");
-                        std::process::exit(1);
-                    });
-                    std::fs::create_dir_all(&merida_state).unwrap_or_else(|e| {
-                        eprintln!(
-                            "pa-merida: cannot create state dir {}: {e}",
-                            merida_state.display()
-                        );
-                        std::process::exit(1);
-                    });
-
-                    let tree = tree_arg();
-                    cx.new(|cx| {
-                        #[cfg(feature = "bevy-3d")]
-                        cx.spawn(async move |view, cx| {
-                            while let Some(client) = telemetry_rx.recv().await {
-                                if view
-                                    .update(cx, |app: &mut MeridaApp, cx| {
-                                        app.set_telemetry(client, cx);
-                                    })
-                                    .is_err()
-                                {
-                                    break;
-                                }
-                            }
-                        })
-                        .detach();
-                        let mut app = MeridaApp::new(state, Box::new(sink), window, cx);
-                        if let Some((path, value)) = tree {
-                            app.load_tree(&path, value, window, cx);
-                        }
-                        app
-                    })
-                },
-            )
-            .expect("pa-merida: failed to open window");
-        #[cfg(any(debug_assertions, feature = "dev-relay"))]
-        pa_merida::dev_relay::spawn_pump(cx, window_handle);
-        pa_merida::stall_watch::start(cx);
-        println!("pa-merida ready");
-        cx.activate(true);
+                    let mut app = MeridaApp::new(state, Box::new(sink), window, cx);
+                    if let Some((path, value)) = tree {
+                        app.load_tree(&path, value, window, cx);
+                    }
+                    app
+                })
+            },
+        );
+        cx.spawn(async move |cx| {
+            let window_handle = window_task.await.expect("pa-merida: failed to open window");
+            cx.update(|cx| {
+                #[cfg(any(debug_assertions, feature = "dev-relay"))]
+                pa_merida::dev_relay::spawn_pump(cx, window_handle);
+                #[cfg(not(any(debug_assertions, feature = "dev-relay")))]
+                let _ = window_handle;
+                pa_merida::stall_watch::start(cx);
+                println!("pa-merida ready");
+                cx.activate(true);
+            });
+        })
+        .detach();
     };
     application().with_assets(gpui_kit::assets::Assets).run(app);
 }

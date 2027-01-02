@@ -11,7 +11,7 @@ use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
     App, ClickEvent, Context, Entity, ImageSource, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, ObjectFit, Pixels, Point, Render, RenderImage, ScrollWheelEvent, SharedString,
+    MouseUpEvent, ObjectFit, Pixels, Point, Render, RenderImage, ScrollEvent, SharedString,
     Window, canvas, div, img, px, rgb,
 };
 use serde_json::{Map, Value};
@@ -457,7 +457,7 @@ impl Render for Graph3dView {
                 this.graph.orbit(delta_x, delta_y);
                 cx.notify();
             }))
-            .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, _, cx| {
+            .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
                 let delta = event.delta.pixel_delta(px(20.0));
                 let delta_y = f32::from(delta.y);
                 if delta_y == 0.0 {
