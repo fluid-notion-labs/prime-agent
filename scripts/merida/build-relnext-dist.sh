@@ -1,14 +1,17 @@
 #!/bin/bash
 # build-relnext-dist.sh - build release/next dist binaries on mbpro and copy them out of the slot.
 #
-# Flow: checkout origin/release/next -> acquire a target-slot -> build --profile dist ->
+# Flow: checkout origin/release/next -> acquire a target-slot -> build --profile release-fast ->
 #       copy+strip prime-agent / pa-merida / pa-daemon to ~/out/relnext-<shortsha>/ (BEFORE the
 #       slot is freed, so the next build cannot overwrite them) -> write BUILD.txt -> release slot.
 #
 # Run it standalone, or queue it:  build-queue.py add 5 relnext-dist -- bash ~/build-relnext-dist.sh
 # The queue runner runs jobs one at a time, so with the single build slot builds queue naturally.
 #
-# Env overrides: BQ_REPO (worktree, default ~/Projects/buildbot/repos/prime-agent-relnext),
+# The release cadence builds with release-fast (no LTO). BQ_PROFILE=dist builds the stable posture.
+#
+# Env overrides: BQ_PROFILE (release-fast or dist, default release-fast),
+#                BQ_REPO (worktree, default ~/Projects/buildbot/repos/prime-agent-relnext),
 #                BQ_OUT  (artifact root, default ~/out).
 set -uo pipefail
 export PATH="$HOME/bin:$PATH"
@@ -18,6 +21,7 @@ echo "start $(date)" > "$LOG"
 
 REPO="${BQ_REPO:-$HOME/Projects/buildbot/repos/prime-agent-relnext}"
 OUT_ROOT="${BQ_OUT:-$HOME/out}"
+PROFILE="${BQ_PROFILE:-release-fast}"
 
 cd "$REPO" || { echo "no worktree: $REPO" >> "$LOG"; exit 9; }
 git checkout --quiet --detach origin/release/next 2>>"$LOG" || true
@@ -28,8 +32,10 @@ slot="$(target-slot acquire 2>>"$LOG")" || { echo "acquire failed (all slots tak
 echo "slot=$slot sha=$SHA" >> "$LOG"
 n="${slot##*-}"
 
-target-slot cargo "$n" -- build --profile dist --locked \
-  -p pa-cli --bin prime-agent -p pa-merida -p pa-daemon >> "$LOG" 2>&1
+# Every binary is named: one --bin filter applies to all -p packages and silently skips the rest.
+target-slot cargo "$n" -- build --profile "$PROFILE" --locked \
+  -p pa-cli -p pa-merida -p pa-daemon \
+  --bin prime-agent --bin pa-merida --bin pa-daemon >> "$LOG" 2>&1
 code=$?
 echo "exit=$code $(date)" >> "$LOG"
 
@@ -39,10 +45,10 @@ if [ "$code" -eq 0 ]; then
   mkdir -p "$OUT"
   copied=0
   for bin in prime-agent pa-merida pa-daemon; do
-    if [ -f "$slot/dist/$bin" ]; then
-      cp "$slot/dist/$bin" "$OUT/" && strip "$OUT/$bin" 2>/dev/null && copied=$((copied+1))
+    if [ -f "$slot/$PROFILE/$bin" ]; then
+      cp "$slot/$PROFILE/$bin" "$OUT/" && strip "$OUT/$bin" 2>/dev/null && copied=$((copied+1))
     else
-      echo "WARN: missing binary in slot dist: $bin" >> "$LOG"
+      echo "WARN: missing binary in slot $PROFILE: $bin" >> "$LOG"
     fi
   done
   {
@@ -51,7 +57,8 @@ if [ "$code" -eq 0 ]; then
     echo "branch=release/next"
     echo "built_at=$(date -Iseconds)"
     echo "host=$(hostname)"
-    echo "profile=dist"
+    echo "profile: $(grep -h 'Finished' "$LOG" | tail -1)"
+    echo "profile_name=$PROFILE"
     echo "binaries_copied=$copied"
   } > "$OUT/BUILD.txt"
   echo "artifacts -> $OUT ($copied binaries)" >> "$LOG"

@@ -242,6 +242,7 @@ mbpro-alert-test:
 build-queue-test:
 	python3 scripts/merida/test_build_queue.py
 	bash -n scripts/merida/build-relnext-dist.sh
+	python3 scripts/merida/test_build_relnext.py
 
 .PHONY: ftree ftree-check ftree-gates target-slots-test mb-build-watch-test seeded-env-test seeded-env mb-run-test mbpro-alert-test build-queue-test
 
