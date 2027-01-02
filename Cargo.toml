@@ -24,6 +24,10 @@ members = [
 # but cap the query poll to 250ms (late real-terminal replies still get a chance).
 [patch.crates-io]
 crossterm = { path = "vendor/crossterm" }
+# bevy_symbios 0.12 / bevy_symbios_texture 0.14 need crates.io bevy ^0.20 (wgpu 30) and symbios-turtle-3d needs glam 0.33; forks move them to bevy git main (wgpu 31) and glam 0.34.
+symbios-turtle-3d = { git = "https://github.com/fluid-notion-labs/symbios-turtle-3d", rev = "32d52c867a9cb5767c551b3b22bae298e1137ba9" }
+bevy_symbios = { git = "https://github.com/fluid-notion-labs/bevy_symbios", rev = "3460559291ef75ffea61e160e1b2bf9d739581f6" }
+bevy_symbios_texture = { git = "https://github.com/fluid-notion-labs/bevy_symbios_texture", rev = "c081d5c6566ef0a92481b7173f833825f20290d9" }
 # pa-mobile (only) still consumes the old vendored gpui fork closure (same provenance as
 # fluid-notion-labs/gpui-bevy-convention). The fork republishes its internal crates on
 # crates.io with -gpui-unofficial suffixes; pin every one to the same
