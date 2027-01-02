@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 description = "The factory machine directory format: loader, type checker, validator, and compiler."
 
+[lib]
+doctest = false
+
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
