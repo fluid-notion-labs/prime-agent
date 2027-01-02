@@ -46,7 +46,7 @@ pub struct SwitchReport {
 
 impl SwitchReport {
     /// Everything not in a named render: key dispatch, layout, paint, and
-    /// the renders no phase covers (session tree, sidebar).
+    /// the renders no phase covers (session tree).
     #[must_use]
     pub fn unattributed(&self) -> Duration {
         let named: Duration = self.phases.iter().map(|(_, time)| *time).sum();

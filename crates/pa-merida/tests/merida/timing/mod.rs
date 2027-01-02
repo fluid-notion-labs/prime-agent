@@ -16,7 +16,6 @@ use std::time::{Duration, Instant};
 use gpui::{AppContext, Entity, Keystroke, TestAppContext, VisualTestContext, WindowHandle};
 use pa_merida::app_state::{AppState, MessageSink, TranscriptRow, UiUpdate};
 use pa_merida::merida_app::MeridaApp;
-use pa_merida::sidebar::SidebarView;
 
 /// The opened app: root window handle plus the shared state entity.
 pub struct HeadlessApp {
@@ -39,10 +38,7 @@ pub fn open_headless(
     });
     let window = cx.add_window({
         let state = state.clone();
-        move |window, cx| {
-            let sidebar = cx.new(|cx| SidebarView::from_forest(&[], cx));
-            MeridaApp::new(state, sidebar, sink, window, cx)
-        }
+        move |window, cx| MeridaApp::new(state, sink, window, cx)
     });
     let cx = VisualTestContext::from_window(*window, cx).into_mut();
     cx.run_until_parked();

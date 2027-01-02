@@ -8,7 +8,7 @@
 | status | needs-runner (real daemon) |
 | wire events | `session_snapshot_chunk` with `messages` on attach, then `session_event` frames |
 
-The transcript lives in the daemon session, not in merida. On restart merida attaches again and fills the transcript from the snapshot. Merida keeps its own sidebar database in its state dir (`paths.rs`); the demo project is seeded once. Local state not kept: the composer draft, the view filter, and the open panel.
+The transcript lives in the daemon session, not in merida. On restart merida attaches again and fills the transcript from the snapshot. Local state not kept: the composer draft, the view filter, and the open panel.
 
 ## Scenario: Restart restores the conversation
 
@@ -30,16 +30,6 @@ The transcript lives in the daemon session, not in merida. On restart merida att
 * Then the label "Connected" exists within 10s
 * And the label "Thinking" exists within 5s if the daemon turn is still running (suspect: busy comes only from the next `agent_start`, so it may be missing until then)
 * And the reply finishes and shows in the transcript
-
-## Scenario: The sidebar is not re-seeded
-
-`@needs-step`
-
-Needs a runner step that points merida at a state dir holding a sidebar database, and a restart step.
-
-* Given the sidebar database already exists in the merida state dir
-* When I start merida
-* Then the tree "sidebar" shows the same rows as before
 
 ## Scenario: Restart after the daemon was restarted
 

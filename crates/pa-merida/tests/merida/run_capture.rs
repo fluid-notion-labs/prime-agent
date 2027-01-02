@@ -14,7 +14,6 @@ use gpui::{px, size, AnyWindowHandle, AppContext, HeadlessAppContext, Keystroke,
 use pa_merida::app_state::MessageSink;
 use pa_merida::app_state::{AppMode, AppState, UiUpdate};
 use pa_merida::merida_app::MeridaApp;
-use pa_merida::sidebar::SidebarView;
 use run_report::{RunMeta, RunWriter, StepInput, StepResult};
 
 struct NullSink;
@@ -61,8 +60,7 @@ impl Capture {
         let window = cx
             .open_window(size(px(900.), px(600.)), |window, app| {
                 let state = state.clone();
-                let sidebar = app.new(|cx| SidebarView::from_forest(&[], cx));
-                app.new(|cx| MeridaApp::new(state, sidebar, Box::new(NullSink), window, cx))
+                app.new(|cx| MeridaApp::new(state, Box::new(NullSink), window, cx))
             })
             .expect("open window");
         cx.run_until_parked();

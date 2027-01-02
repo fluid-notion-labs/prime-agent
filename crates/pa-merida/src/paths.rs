@@ -3,7 +3,7 @@
 //! All durable state lives under `<agent_dir>/merida/`; nothing is derived
 //! from `CARGO_MANIFEST_DIR`.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 
@@ -30,12 +30,6 @@ pub fn builder_down_flag_path() -> PathBuf {
     std::env::var_os("XDG_RUNTIME_DIR")
         .map_or_else(|| PathBuf::from("/tmp"), PathBuf::from)
         .join("mbpro-down")
-}
-
-/// The sidebar database path within `state_dir`.
-#[must_use]
-pub fn sidebar_db_path(state_dir: &Path) -> PathBuf {
-    state_dir.join("sidebar.db")
 }
 
 #[cfg(test)]

@@ -8,7 +8,6 @@ use gpui::{AppContext, TestAppContext, VisualTestContext};
 use pa_merida::app_state::{AppState, NoopSink, UiUpdate};
 use pa_merida::driven_panel::DrivenPanel;
 use pa_merida::merida_app::MeridaApp;
-use pa_merida::sidebar::SidebarView;
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
@@ -126,10 +125,7 @@ fn ctrl_alt_j_opens_the_driven_panel_and_escape_returns_to_chat(cx: &mut TestApp
     });
     let window = cx.add_window({
         let state = state.clone();
-        move |window, cx| {
-            let sidebar = cx.new(|cx| SidebarView::from_forest(&[], cx));
-            MeridaApp::new(state, sidebar, Box::new(NoopSink), window, cx)
-        }
+        move |window, cx| MeridaApp::new(state, Box::new(NoopSink), window, cx)
     });
     let cx = VisualTestContext::from_window(*window, cx).into_mut();
     cx.run_until_parked();

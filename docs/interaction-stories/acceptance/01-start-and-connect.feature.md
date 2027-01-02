@@ -8,7 +8,7 @@
 | status | written (stub-runnable; sidebar-sessions scenario is needs-code) |
 | wire events | none (no session events needed). Uses the `list` and `attach` replies, then the `Tasks` and `Ready` UI updates |
 
-The user starts merida. The status bar goes from Connecting to Connected, the build name is visible, and the sidebar is shown. The status bar node reads `Status: <state>, build: <name>` (the socket path is hidden from the bar per the S0 facets decision). Source builds show `build: dev`.
+The user starts merida. The status bar goes from Connecting to Connected, and the build name is visible. The status bar node reads `Status: <state>, build: <name>` (the socket path is hidden from the bar per the S0 facets decision). Source builds show `build: dev`.
 
 ## Background
 
@@ -34,11 +34,10 @@ The user starts merida. The status bar goes from Connecting to Connected, the bu
 
 The release build shows the release build name instead of `dev` (`build_info.rs`). Not verified here: how the release name is stamped.
 
-## Scenario: The sidebar and the chat are ready
+## Scenario: The chat is ready
 
 * When merida is Connected
-* Then the tree "sidebar" exists
-* And the list "Transcript" exists
+* Then the list "Transcript" exists
 * And the textbox "Message" exists
 * And no alert is visible
 

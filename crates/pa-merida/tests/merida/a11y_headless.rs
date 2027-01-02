@@ -21,7 +21,6 @@ use pa_merida::dev_relay::{
 };
 use pa_merida::keymap::{swap_ctrl_alt, Action, Binding, KeyTier, BINDINGS};
 use pa_merida::merida_app::MeridaApp;
-use pa_merida::sidebar::SidebarView;
 use serde_json::{json, Value};
 
 #[derive(Clone, Default)]
@@ -87,10 +86,7 @@ fn open_with_sink(
     });
     let window = cx.add_window({
         let state = state.clone();
-        move |window, cx| {
-            let sidebar = cx.new(|cx| SidebarView::from_forest(&[], cx));
-            MeridaApp::new(state, sidebar, sink, window, cx)
-        }
+        move |window, cx| MeridaApp::new(state, sink, window, cx)
     });
     let cx = VisualTestContext::from_window(*window, cx).into_mut();
     cx.run_until_parked();
@@ -321,12 +317,6 @@ fn ctrl_comma_opens_the_settings_menu(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     press(&app, cx, "ctrl-,");
     assert!(has(cx, "Menu", "settings-menu"), "tree: {:#?}", nodes(cx));
-}
-
-#[gpui::test]
-fn the_sidebar_is_a_named_tree(cx: &mut TestAppContext) {
-    let (_app, cx) = open(cx);
-    assert!(has(cx, "Tree", "sidebar"), "tree: {:#?}", nodes(cx));
 }
 
 #[gpui::test]
@@ -1780,10 +1770,7 @@ fn facet_keys_are_queued_during_loading(cx: &mut TestAppContext) {
     // NOTE: no UiUpdate::Ready — the UI is still loading.
     let window = cx.add_window({
         let state = state.clone();
-        move |window, cx| {
-            let sidebar = cx.new(|cx| SidebarView::from_forest(&[], cx));
-            MeridaApp::new(state, sidebar, Box::new(sink), window, cx)
-        }
+        move |window, cx| MeridaApp::new(state, Box::new(sink), window, cx)
     });
     let cx = VisualTestContext::from_window(*window, cx).into_mut();
     cx.run_until_parked();
