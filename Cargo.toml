@@ -214,6 +214,8 @@ debug = "line-tables-only"
 [profile.release-fast]
 inherits = "release"
 lto = "off"
+debug = 0
+incremental = true
 
 # Local and mbpro binaries that need no decoder sidecar. Unlike
 # [profile.release], this strips at link.
