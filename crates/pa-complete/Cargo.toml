@@ -5,5 +5,8 @@ edition.workspace = true
 license.workspace = true
 description = "Prefix and substring completion over asynchronously refreshed snapshots."
 
+[lib]
+doctest = false
+
 [lints]
 workspace = true
