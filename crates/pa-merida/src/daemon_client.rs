@@ -393,7 +393,11 @@ impl DaemonClient {
                     id: None,
                     active_session_id: active_session_id.to_owned(),
                     client_id: None,
-                    capabilities: None,
+                    capabilities: Some(
+                        ["attach_snapshot", "event_sequence", "chunked_snapshot"]
+                            .map(str::to_owned)
+                            .to_vec(),
+                    ),
                     resume_cursor: None,
                     telemetry_disabled: None,
                     recovery_config: None,

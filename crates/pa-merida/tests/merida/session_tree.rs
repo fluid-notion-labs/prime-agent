@@ -211,7 +211,9 @@ fn ctrl_enter_opens_sessions_and_rejects_stale_events(cx: &mut TestAppContext) {
         &mut stub,
         cx,
         "initial parent transcript",
-        |app, _, cx| transcript_has(app, cx, "parent live"),
+        |app, _, cx| {
+            transcript_has(app, cx, "parent history") && transcript_has(app, cx, "parent live")
+        },
     );
 
     cx.simulate_keystrokes("ctrl-shift-s");

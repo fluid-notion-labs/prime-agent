@@ -13,6 +13,9 @@
 //!     `get_state` with its `state`, and `set_model` with success (updating
 //!     the state's model) or the script's `set_model_error`.
 //!   - Answers `prompt` commands using prompt_replies in order (cycles on last).
+//!   - Like the real daemon, `attach` without the `chunked_snapshot` capability
+//!     returns the history in `data.snapshot.messages` and sends no
+//!     `session_snapshot_chunk` frames; with it, the chunks are streamed.
 //!   - After `attach`, plays events whose trigger == "after_attach".
 //!   - After each successful `prompt`, plays events whose trigger == "after_prompt".
 //!   - Every received command and sent event is logged to <log> as JSONL.
@@ -31,7 +34,7 @@
 //!   ]
 //! }
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
 
@@ -113,12 +116,11 @@ async fn main() -> anyhow::Result<()> {
             .map(|w| std::path::PathBuf::from(&w[1]))
     };
 
-    let script_path = get_arg("--script")
-        .ok_or_else(|| anyhow::anyhow!("--script <file> is required"))?;
-    let socket_path = get_arg("--socket")
-        .ok_or_else(|| anyhow::anyhow!("--socket <path> is required"))?;
-    let log_path = get_arg("--log")
-        .ok_or_else(|| anyhow::anyhow!("--log <path> is required"))?;
+    let script_path =
+        get_arg("--script").ok_or_else(|| anyhow::anyhow!("--script <file> is required"))?;
+    let socket_path =
+        get_arg("--socket").ok_or_else(|| anyhow::anyhow!("--socket <path> is required"))?;
+    let log_path = get_arg("--log").ok_or_else(|| anyhow::anyhow!("--log <path> is required"))?;
 
     let script_text = std::fs::read_to_string(&script_path)
         .map_err(|e| anyhow::anyhow!("Cannot read script {:?}: {e}", script_path))?;
@@ -148,7 +150,9 @@ async fn main() -> anyhow::Result<()> {
         "protocol": { "name": DAEMON_PROTOCOL_NAME, "version": DAEMON_PROTOCOL_VERSION }
     });
     send_frame(&mut writer, &hello).await?;
-    logger.write(json!({"direction":"sent","frame":hello})).await;
+    logger
+        .write(json!({"direction":"sent","frame":hello}))
+        .await;
 
     let attach_events: Vec<ScriptEvent> = script
         .events
@@ -166,7 +170,10 @@ async fn main() -> anyhow::Result<()> {
     let list_data = json!({ "sessions": script.sessions });
     let mut state = script.state.clone();
     let mut prompt_reply_idx: usize = 0;
-    let fallback_reply = PromptReply { success: true, error: None };
+    let fallback_reply = PromptReply {
+        success: true,
+        error: None,
+    };
     let prompt_replies = &script.prompt_replies;
 
     let mut line = String::new();
@@ -192,7 +199,9 @@ async fn main() -> anyhow::Result<()> {
             }
         };
 
-        logger.write(json!({"direction":"received","frame":envelope})).await;
+        logger
+            .write(json!({"direction":"received","frame":envelope}))
+            .await;
 
         let id = envelope.get("id").cloned().unwrap_or(Value::Null);
         let command_type = envelope
@@ -219,12 +228,16 @@ async fn main() -> anyhow::Result<()> {
                     .get(requested_id)
                     .map(String::as_str)
                     .unwrap_or(requested_id);
+                let mut data = json!({ "activeSessionId": active_id });
+                if !wants_chunked_snapshot(&envelope) {
+                    data["snapshot"] = json!({ "messages": snapshot_messages(script.attach_frames.get(requested_id)) });
+                }
                 json!({
                     "type": "response",
                     "id": id,
                     "command": "attach",
                     "success": true,
-                    "data": { "activeSessionId": active_id }
+                    "data": data
                 })
             }
             "get_session_messages" => {
@@ -339,7 +352,9 @@ async fn main() -> anyhow::Result<()> {
         };
 
         send_frame(&mut writer, &reply).await?;
-        logger.write(json!({"direction":"sent","frame":reply})).await;
+        logger
+            .write(json!({"direction":"sent","frame":reply}))
+            .await;
 
         if command_type == "attach" {
             let session_id = envelope
@@ -347,7 +362,11 @@ async fn main() -> anyhow::Result<()> {
                 .and_then(Value::as_str)
                 .unwrap_or_default();
             if let Some(frames) = script.attach_frames.get(session_id) {
+                let chunked = wants_chunked_snapshot(&envelope);
                 for frame in frames {
+                    if !chunked && is_snapshot_chunk(frame) {
+                        continue;
+                    }
                     send_frame(&mut writer, frame).await?;
                     logger
                         .write(json!({"direction":"sent","frame":frame}))
@@ -393,4 +412,26 @@ async fn play_events(
             .write(json!({"direction":"sent","frame":ev.frame}))
             .await;
     }
+}
+
+fn wants_chunked_snapshot(envelope: &Value) -> bool {
+    envelope
+        .pointer("/command/capabilities")
+        .and_then(Value::as_array)
+        .is_some_and(|caps| caps.iter().any(|cap| cap == "chunked_snapshot"))
+}
+
+fn is_snapshot_chunk(frame: &Value) -> bool {
+    frame.get("type").and_then(Value::as_str) == Some("session_snapshot_chunk")
+}
+
+fn snapshot_messages(frames: Option<&Vec<Value>>) -> Vec<Value> {
+    frames
+        .into_iter()
+        .flatten()
+        .filter(|frame| is_snapshot_chunk(frame))
+        .filter_map(|frame| frame.get("messages").and_then(Value::as_array))
+        .flatten()
+        .cloned()
+        .collect()
 }
