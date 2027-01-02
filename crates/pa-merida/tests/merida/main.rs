@@ -2,6 +2,7 @@
 //! Debug-only modules carry their own `#![cfg(debug_assertions)]`. Run one with `cargo test -p pa-merida --test merida <module>::`.
 
 mod a11y_headless;
+mod demo_load_timing;
 mod driven_panel;
 mod facet_frame_timing;
 mod facet_real_draw;

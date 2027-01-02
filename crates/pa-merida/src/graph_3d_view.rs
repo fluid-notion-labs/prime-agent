@@ -19,12 +19,14 @@ use serde_json::{Map, Value};
 use crate::bevy_3d::GraphView3d;
 use crate::demos::TreeFile;
 use crate::graph_3d::{CameraMode, FlyMove, Scene3d};
+use crate::load_trace::LoadTrace;
 use crate::molecule_3d::MOLECULES;
 use crate::plant_graph::plant_scene;
 use crate::spring_graph::{Edge, EdgeKind, Graph, GraphNode};
 #[cfg(feature = "symbios")]
 use crate::symbios_demo::tree_scene;
 use crate::theme;
+use crate::timing::timed;
 use crate::tree_view::{TreeLeafSelected, TreeView};
 use crate::view_surface::{Bitmap, Slot};
 
@@ -88,6 +90,7 @@ pub struct Graph3dView {
     measured: Rc<SharedCell<(f32, f32)>>,
     drag_position: Option<Point<Pixels>>,
     image_cache: Option<(Arc<Bitmap>, Arc<RenderImage>)>,
+    trace: Arc<LoadTrace>,
 }
 
 impl Graph3dView {
@@ -107,7 +110,9 @@ impl Graph3dView {
     }
 
     fn with_scene(graph: Graph, choice: SceneChoice, cx: &mut Context<Self>) -> Self {
+        let trace = LoadTrace::new("graph_3d");
         let scene = scene_for(choice, &graph);
+        trace.mark("scene_built");
         let mut groups: BTreeMap<&str, Map<String, Value>> = BTreeMap::new();
         groups
             .entry("graph")
@@ -132,6 +137,7 @@ impl Graph3dView {
             unreachable!("the scene picker always has a TreeFile")
         };
         let picker = cx.new(|cx| TreeView::new(&picker_title, picker_value, cx));
+        trace.mark("picker_built");
         cx.subscribe(&picker, |this, _, event: &TreeLeafSelected, cx| {
             let choice = if event.path == "/graph/graph 3d" {
                 Some(SceneChoice::Graph)
@@ -158,7 +164,9 @@ impl Graph3dView {
             }
         })
         .detach();
+        let ready_trace = trace.clone();
         let on_ready: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            ready_trace.mark("first_bitmap_delivered");
             let _ = ready_tx.send(());
         });
         cx.on_release(|view, cx| {
@@ -167,8 +175,10 @@ impl Graph3dView {
             }
         })
         .detach();
+        let renderer = GraphView3d::new(scene, CACHE_BUDGET_BYTES, on_ready.clone(), trace.clone());
+        trace.mark("view_built");
         Self {
-            graph: GraphView3d::new(scene, CACHE_BUDGET_BYTES, on_ready.clone()),
+            graph: renderer,
             source_graph: graph,
             choice,
             picker,
@@ -177,6 +187,7 @@ impl Graph3dView {
             measured: Rc::new(SharedCell::new((0.0, 0.0))),
             drag_position: None,
             image_cache: None,
+            trace,
         }
     }
 
@@ -274,9 +285,11 @@ impl Graph3dView {
                 return Some(image.clone());
             }
         }
+        let _decode = timed("graph_3d_image_decode");
         let buffer =
             image::RgbaImage::from_raw(bitmap.width, bitmap.height, bitmap.pixels.to_vec())?;
         let image = Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]));
+        self.trace.mark("first_image_decoded");
         self.clear_image(window, cx);
         self.image_cache = Some((bitmap.clone(), image.clone()));
         Some(image)
@@ -291,6 +304,7 @@ impl Graph3dView {
         cx: &mut App,
     ) -> gpui::AnyElement {
         if let Some(image) = self.image(bitmap, window, cx) {
+            self.trace.finish("first_image_in_frame");
             *status = status_message.into();
             img(ImageSource::Render(image))
                 .size_full()

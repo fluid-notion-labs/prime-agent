@@ -29,6 +29,7 @@ use bevy::{
 use crate::graph_3d::{
     CameraMode, CameraState, DEFAULT_EDGE_RADIUS, FlyMove, NodeShape, NodeStyle, Scene3d,
 };
+use crate::load_trace::LoadTrace;
 use crate::view_surface::{Bitmap, Renderer, Slot, ViewKey, ViewSurface};
 
 /// Disc height as a fraction of its radius.
@@ -57,18 +58,21 @@ enum RenderCommand {
 struct PersistentApp {
     commands: Sender<RenderCommand>,
     thread: Option<JoinHandle<()>>,
+    trace: Arc<LoadTrace>,
 }
 
 impl PersistentApp {
-    fn new() -> Self {
+    fn new(trace: Arc<LoadTrace>) -> Self {
         let (commands, requests) = mpsc::channel();
+        let render_trace = trace.clone();
         let thread = std::thread::Builder::new()
             .name("bevy-3d-render".to_string())
-            .spawn(move || render_thread(&requests))
+            .spawn(move || render_thread(&requests, render_trace))
             .expect("spawn bevy render thread");
         Self {
             commands,
             thread: Some(thread),
+            trace,
         }
     }
 
@@ -125,13 +129,14 @@ struct RenderState {
     next_request_id: u64,
     screenshot_tx: Sender<(u64, Image)>,
     screenshot_rx: Receiver<(u64, Image)>,
+    trace: Arc<LoadTrace>,
 }
 
 impl RenderState {
     // Result is the startup-error shape render_thread matches via catch_unwind
     // (Ok(Err(message)) reports a failed startup); keep it for that match.
     #[allow(clippy::unnecessary_wraps)]
-    fn new() -> Result<Self, String> {
+    fn new(trace: Arc<LoadTrace>) -> Result<Self, String> {
         let mut app = App::new();
         app.add_plugins(
             DefaultPlugins
@@ -147,11 +152,14 @@ impl RenderState {
                 .disable::<PipelinedRenderingPlugin>()
                 .disable::<bevy::log::LogPlugin>(),
         );
+        trace.mark("bevy_plugins_added");
         while app.plugins_state() == PluginsState::Adding {
             std::thread::yield_now();
         }
+        trace.mark("bevy_renderer_ready");
         app.finish();
         app.cleanup();
+        trace.mark("bevy_app_finished");
         let mut sub_apps = std::mem::take(app.sub_apps_mut());
         let target = sub_apps
             .main
@@ -172,6 +180,7 @@ impl RenderState {
             next_request_id: 0,
             screenshot_tx,
             screenshot_rx,
+            trace,
         })
     }
 
@@ -222,6 +231,7 @@ impl RenderState {
         let target = self.target.clone();
         let world = self.sub_apps.main.world_mut();
         update(world, target.clone());
+        self.trace.mark("scene_installed");
         let mut cameras = world.query::<(&RenderTarget, &mut Projection)>();
         for (render_target, mut projection) in cameras.iter_mut(world) {
             let RenderTarget::Image(image_target) = render_target else {
@@ -242,6 +252,7 @@ impl RenderState {
                 self.update()?;
             }
             self.warmed_up = true;
+            self.trace.mark("warmup_frames");
         }
         let screenshot_tx = self.screenshot_tx.clone();
         self.sub_apps
@@ -264,6 +275,7 @@ impl RenderState {
                         pixels.len(),
                     ));
                 }
+                self.trace.mark("first_frame_readback");
                 return Ok(Bitmap {
                     width,
                     height,
@@ -283,8 +295,9 @@ fn panic_message(panic: &(dyn Any + Send)) -> String {
         .unwrap_or_default()
 }
 
-fn render_thread(requests: &Receiver<RenderCommand>) {
-    let (mut state, startup_error) = match std::panic::catch_unwind(RenderState::new) {
+fn render_thread(requests: &Receiver<RenderCommand>, trace: Arc<LoadTrace>) {
+    let first_request = trace.clone();
+    let (mut state, startup_error) = match std::panic::catch_unwind(|| RenderState::new(trace)) {
         Ok(Ok(state)) => (Some(state), None),
         Ok(Err(message)) => (None, Some(message)),
         Err(panic) => (
@@ -299,6 +312,7 @@ fn render_thread(requests: &Receiver<RenderCommand>) {
         match command {
             RenderCommand::Shutdown => break,
             RenderCommand::Render(request) => {
+                first_request.mark("first_render_request");
                 let response = request.response.clone();
                 let Some(state) = state.as_mut() else {
                     let message = startup_error
@@ -622,13 +636,14 @@ impl GraphView3d {
         scene: Scene3d,
         budget_bytes: usize,
         on_ready: Arc<dyn Fn() + Send + Sync>,
+        trace: Arc<LoadTrace>,
     ) -> Self {
         Self {
             inner: Arc::new(Mutex::new(GraphView3dInner::new(
                 scene,
                 budget_bytes,
                 on_ready,
-                Arc::new(PersistentApp::new()),
+                Arc::new(PersistentApp::new(trace)),
             ))),
         }
     }
@@ -698,6 +713,7 @@ impl GraphView3d {
     /// Non-blocking. Starts a render only when this view key is not cached.
     pub(crate) fn slot(&self, width: u32, height: u32, dpi_milli: u32) -> Slot {
         let mut inner = self.inner();
+        inner.app.trace.mark("first_slot_request");
         let camera = inner.camera;
         let content_hash = camera.content_hash(inner.content_hash);
         let Ok(mut cameras) = inner.cameras.lock() else {
@@ -995,7 +1011,7 @@ mod tests {
         let _gpu = serialize_gpu();
         let started = Instant::now();
         let Some(bitmap) = or_skip(|| {
-            let app = PersistentApp::new();
+            let app = PersistentApp::new(LoadTrace::new("test"));
             app.render_with(SIZE.0, SIZE.1, 1000, spawn_primitives)
         }) else {
             return;
@@ -1146,7 +1162,7 @@ mod tests {
     #[test]
     fn perspective_square_stays_square_when_target_resizes() {
         let _gpu = serialize_gpu();
-        let app = PersistentApp::new();
+        let app = PersistentApp::new(LoadTrace::new("test"));
         for (index, (width, height)) in [(640, 480), (322, 482), (655, 320)].into_iter().enumerate()
         {
             let result = app.render_with(width, height, 1000, update_perspective_square);
@@ -1182,7 +1198,7 @@ mod tests {
     #[test]
     fn perspective_square_stays_square_at_scale_factor() {
         let _gpu = serialize_gpu();
-        let app = PersistentApp::new();
+        let app = PersistentApp::new(LoadTrace::new("test"));
         for (index, dpi_milli) in [1000, 2000].into_iter().enumerate() {
             let result = app.render_with(320, 240, dpi_milli, update_perspective_square);
             let bitmap = if index == 0 {
@@ -1225,6 +1241,7 @@ mod tests {
             Arc::new(move || {
                 let _ = tx.send(());
             }),
+            LoadTrace::new("test"),
         );
         assert_eq!(view.slot(SIZE.0, SIZE.1, 1000), Slot::Loading);
         rx.recv_timeout(Duration::from_secs(60))
@@ -1262,7 +1279,7 @@ mod tests {
         let _gpu = serialize_gpu();
         let scene = Scene3d::from_graph(&ring_with_chords(8));
         let started = Instant::now();
-        let app = PersistentApp::new();
+        let app = PersistentApp::new(LoadTrace::new("test"));
         let Some(first) =
             or_skip(|| render_scene(&app, &scene, CameraState::default(), SIZE.0, SIZE.1, 1000))
         else {
@@ -1301,6 +1318,7 @@ mod tests {
             Arc::new(move || {
                 let _ = tx.send(());
             }),
+            LoadTrace::new("test"),
         );
         for _ in 0..3 {
             view.step_yaw();
@@ -1326,7 +1344,7 @@ mod tests {
             edge_radii: vec![DEFAULT_EDGE_RADIUS; node_count.saturating_sub(1)],
             node_styles: vec![NodeStyle::default(); node_count],
         };
-        let view = GraphView3d::new(scene(2), 64 << 20, Arc::new(|| {}));
+        let view = GraphView3d::new(scene(2), 64 << 20, Arc::new(|| {}), LoadTrace::new("test"));
         let clone = view.clone();
         assert!(Arc::ptr_eq(&view.inner, &clone.inner));
         assert_eq!(
@@ -1359,7 +1377,7 @@ mod tests {
         let _gpu = serialize_gpu();
         let scene = Scene3d::from_graph(&ring_with_chords(8));
         let started = Instant::now();
-        let app = PersistentApp::new();
+        let app = PersistentApp::new(LoadTrace::new("test"));
         let Some(first) =
             or_skip(|| render_scene(&app, &scene, CameraState::default(), SIZE.0, SIZE.1, 1000))
         else {

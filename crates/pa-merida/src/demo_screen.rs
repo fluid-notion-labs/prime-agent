@@ -15,6 +15,7 @@ use crate::graph_3d_view::Graph3dView;
 #[cfg(feature = "bevy-3d")]
 use crate::keymap::{Action, lookup};
 use crate::theme;
+use crate::timing::timed;
 use crate::tree_view::TreeView;
 use crate::treemap_view::TreemapView;
 
@@ -81,6 +82,7 @@ impl DemoScreen {
 
     pub fn show(&mut self, id: DemoId, cx: &mut Context<Self>) {
         if self.view(id).is_none() {
+            let _build = timed("demo_build");
             let view = id.build(&self.file, cx);
             self.built.push((id, view));
         }

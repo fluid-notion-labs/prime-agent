@@ -30,6 +30,8 @@ pub mod graph_3d;
 pub mod graph_3d_view;
 pub mod help_view;
 pub mod keymap;
+#[cfg(feature = "bevy-3d")]
+mod load_trace;
 pub mod logging;
 pub mod md_view;
 pub mod merida_app;
