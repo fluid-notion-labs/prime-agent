@@ -310,10 +310,12 @@ impl MeridaApp {
         self.set_demo_open(true, window, cx);
     }
 
+    #[must_use]
     pub fn demo(&self) -> Option<&Entity<DemoScreen>> {
         self.demo.as_ref()
     }
 
+    #[must_use]
     pub fn demo_open(&self) -> bool {
         self.demo_open
     }

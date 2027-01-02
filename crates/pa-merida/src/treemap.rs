@@ -13,19 +13,23 @@ pub struct Rect {
 }
 
 impl Rect {
+    #[must_use]
     pub const fn new(x: f64, y: f64, w: f64, h: f64) -> Self {
         Self { x, y, w, h }
     }
 
+    #[must_use]
     pub fn area(&self) -> f64 {
         self.w * self.h
     }
 
+    #[must_use]
     pub fn center(&self) -> (f64, f64) {
         (self.x + self.w / 2.0, self.y + self.h / 2.0)
     }
 
     /// Shrunk by `d` on every side; collapses to a zero-size rect at the centre.
+    #[must_use]
     pub fn inset(&self, d: f64) -> Rect {
         let w = (self.w - 2.0 * d).max(0.0);
         let h = (self.h - 2.0 * d).max(0.0);
@@ -46,6 +50,7 @@ pub enum Axis {
 }
 
 impl Axis {
+    #[must_use]
     pub fn other(self) -> Axis {
         match self {
             Axis::X => Axis::Y,
@@ -107,6 +112,7 @@ fn areas(weights: &[f64], area: f64) -> Vec<f64> {
 }
 
 /// Squarified layout. Returns one rect per weight, in input order, tiling `rect` exactly.
+#[must_use]
 pub fn squarify(weights: &[f64], rect: Rect) -> Vec<Rect> {
     let n = weights.len();
     let mut out = vec![Rect::new(rect.x, rect.y, 0.0, 0.0); n];
@@ -171,6 +177,7 @@ pub fn squarify(weights: &[f64], rect: Rect) -> Vec<Rect> {
 }
 
 /// Slice-dice: items in input order along `axis`. One rect per weight, tiling `rect` exactly.
+#[must_use]
 pub fn slice_dice(weights: &[f64], rect: Rect, axis: Axis) -> Vec<Rect> {
     let area = areas(weights, rect.area());
     let n = weights.len();
@@ -211,6 +218,7 @@ fn dampened(weights: &[f64], d: f64) -> Vec<f64> {
 
 /// One level: the largest items that stay above `min_area` (at most `max_cells - 1`
 /// when something folds), the rest as one `+N` cell. Kept items come in input order.
+#[must_use]
 pub fn layout_level(weights: &[u64], rect: Rect, opts: &Options, axis: Axis) -> Vec<Placed> {
     let n = weights.len();
     if n == 0 {
@@ -347,6 +355,7 @@ pub enum Dir {
 }
 
 /// The rect closest to `rects[from]` in direction `dir`, judged by centres.
+#[must_use]
 pub fn neighbor(rects: &[Rect], from: usize, dir: Dir) -> Option<usize> {
     let (cx, cy) = rects.get(from)?.center();
     let mut best: Option<(f64, usize)> = None;

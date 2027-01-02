@@ -72,6 +72,8 @@ unnested_or_patterns = "warn"
 unreadable_literal = "warn"
 duration_suboptimal_units = "warn"
 map_unwrap_or = "warn"
+# New pedantic lint in 1.101: its fix rewrites `assert!(x.is_empty())` to `assert_eq!(x, [])`, which needs PartialEq + Debug on every type and reads worse; about 100 test sites.
+assert_is_empty = "allow"
 match_same_arms = "warn"
 single_match_else = "warn"
 needless_continue = "warn"

@@ -1,5 +1,5 @@
 //! The corpus verification battery: every generated file loads through the
-//! PRODUCT's own readers (pa-daemon SessionFile, pa-core parse, the RLM
+//! PRODUCT's own readers (pa-daemon `SessionFile`, pa-core parse, the RLM
 //! ledger replay), the tree is seed-deterministic, and the marker discipline
 //! holds. Kept small and fast: tiny corpora in temp dirs only.
 
@@ -98,9 +98,9 @@ fn the_same_seed_rebuilds_the_identical_tree() {
     }
     let first_files = normalized(relative_files(&first_root));
     let second_files = normalized(relative_files(&second_root));
-    let mut first_sorted = first_files.clone();
+    let mut first_sorted = first_files;
     first_sorted.sort();
-    let mut second_sorted = second_files.clone();
+    let mut second_sorted = second_files;
     second_sorted.sort();
     assert_eq!(first_sorted, second_sorted, "the file sets match");
 

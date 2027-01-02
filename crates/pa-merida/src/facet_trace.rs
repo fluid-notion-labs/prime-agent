@@ -147,10 +147,9 @@ fn frame_gap_us() -> u64 {
     thread_local! { static LAST_FRAME: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) }; }
     LAST_FRAME.with(|last| {
         let now = Instant::now();
-        let gap = last
-            .replace(Some(now))
-            .map_or(0, |prev| now.duration_since(prev).as_micros() as u64);
-        gap
+
+        last.replace(Some(now))
+            .map_or(0, |prev| now.duration_since(prev).as_micros() as u64)
     })
 }
 

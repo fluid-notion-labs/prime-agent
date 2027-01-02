@@ -102,7 +102,7 @@ fn main() {
             origin: Point::default(),
             size: size(px(900.0), px(640.0)),
         };
-        let window_handle = cx
+        let _window_handle = cx
             .open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -113,7 +113,7 @@ fn main() {
                     #[cfg(feature = "bevy-3d")]
                     let mut telemetry_rx = {
                         let (telemetry_tx, telemetry_rx) = tokio::sync::mpsc::unbounded_channel();
-                        let telemetry_root = merida_root.clone();
+                        let telemetry_root = merida_root;
                         // Settings and install-id disk work stays off the paint thread.
                         drop(runtime_handle.spawn_blocking(move || {
                             let Some(agent_dir) = pa_types::platform::dirs::agent_dir() else {

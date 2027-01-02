@@ -5,36 +5,36 @@
 //!
 //! Protocol:
 //!   - Binds to <socket>, accepts one client connection.
-//!   - Sends daemon_hello.
+//!   - Sends `daemon_hello`.
 //!   - Answers `list` with the sessions from the script.
-//!   - Answers `get_rlm_children` with the script's get_rlm_children data.
+//!   - Answers `get_rlm_children` with the script's `get_rlm_children` data.
 //!   - Answers `get_session_messages` from the script's per-session rows.
 //!   - Answers `get_available_models` with the script's `available_models`,
 //!     `get_state` with its `state`, and `set_model` with success (updating
 //!     the state's model) or the script's `set_model_error`.
-//!   - Answers `prompt` commands using prompt_replies in order (cycles on last).
+//!   - Answers `prompt` commands using `prompt_replies` in order (cycles on last).
 //!   - Like the real daemon, `attach` without the `chunked_snapshot` capability
 //!     returns the history in `data.snapshot.messages` and sends no
 //!     `session_snapshot_chunk` frames; with it, the chunks are streamed.
-//!   - After `attach`, plays events whose trigger == "after_attach".
-//!   - After each successful `prompt`, plays events whose trigger == "after_prompt".
+//!   - After `attach`, plays events whose trigger == "`after_attach`".
+//!   - After each successful `prompt`, plays events whose trigger == "`after_prompt`".
 //!   - Every received command and sent event is logged to <log> as JSONL.
 //!
 //! Script format (see fixtures/stubd/*.json):
 //! {
 //!   "sessions": [{"activeSessionId":"stub-sess-1", ...}],
-//!   "get_rlm_children": {"children":[], "eventSequence":0},
-//!   "session_messages": {"stub-sess-1": [{"index":0, "id":"row-1", "message":{...}}]},
-//!   "attach_frames": {"stub-sess-1": [{"type":"session_snapshot_chunk", ...}]},
-//!   "attach_ids": {"saved-alias": "canonical-active-id"},
-//!   "prompt_replies": [{"success":true|false, "error":"..."}],
+//!   "`get_rlm_children"`: {"children":[], "eventSequence":0},
+//!   "`session_messages"`: {"stub-sess-1": [{"index":0, "id":"row-1", "message":{...}}]},
+//!   "`attach_frames"`: {"stub-sess-1": [{"`type":"session_snapshot_chunk`", ...}]},
+//!   "`attach_ids"`: {"saved-alias": "canonical-active-id"},
+//!   "`prompt_replies"`: [{"success":true|false, "error":"..."}],
 //!   "events": [
-//!     {"trigger":"after_attach"|"after_prompt", "delay_ms":100,
+//!     {"`trigger":"after_attach"|"after_prompt`", "`delay_ms":100`,
 //!      "frame":{"type":"session_event","activeSessionId":"stub-sess-1","event":{...}}}
 //!   ]
 //! }
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
 
@@ -123,17 +123,17 @@ async fn main() -> anyhow::Result<()> {
     let log_path = get_arg("--log").ok_or_else(|| anyhow::anyhow!("--log <path> is required"))?;
 
     let script_text = std::fs::read_to_string(&script_path)
-        .map_err(|e| anyhow::anyhow!("Cannot read script {:?}: {e}", script_path))?;
+        .map_err(|e| anyhow::anyhow!("Cannot read script {script_path:?}: {e}"))?;
     let script: Script = serde_json::from_str(&script_text)
-        .map_err(|e| anyhow::anyhow!("Cannot parse script {:?}: {e}", script_path))?;
+        .map_err(|e| anyhow::anyhow!("Cannot parse script {script_path:?}: {e}"))?;
 
     // Remove stale socket.
     let _ = std::fs::remove_file(&socket_path);
 
     let listener = UnixListener::bind(&socket_path)
-        .map_err(|e| anyhow::anyhow!("bind {:?}: {e}", socket_path))?;
+        .map_err(|e| anyhow::anyhow!("bind {socket_path:?}: {e}"))?;
 
-    eprintln!("pa-merida-stubd: listening on {:?}", socket_path);
+    eprintln!("pa-merida-stubd: listening on {socket_path:?}");
     // Print "ready\n" to stdout so the runner knows it is up.
     println!("ready");
 
@@ -226,8 +226,7 @@ async fn main() -> anyhow::Result<()> {
                 let active_id = script
                     .attach_ids
                     .get(requested_id)
-                    .map(String::as_str)
-                    .unwrap_or(requested_id);
+                    .map_or(requested_id, String::as_str);
                 let mut data = json!({ "activeSessionId": active_id });
                 if !wants_chunked_snapshot(&envelope) {
                     data["snapshot"] = json!({ "messages": snapshot_messages(script.attach_frames.get(requested_id)) });
@@ -292,15 +291,16 @@ async fn main() -> anyhow::Result<()> {
                 "success": true,
                 "data": state
             }),
-            "set_model" => match &script.set_model_error {
-                Some(error) => json!({
-                    "type": "response",
-                    "id": id,
-                    "command": "set_model",
-                    "success": false,
-                    "error": error
-                }),
-                None => {
+            "set_model" => {
+                if let Some(error) = &script.set_model_error {
+                    json!({
+                        "type": "response",
+                        "id": id,
+                        "command": "set_model",
+                        "success": false,
+                        "error": error
+                    })
+                } else {
                     state["model"] = json!({
                         "provider": envelope.pointer("/command/provider"),
                         "id": envelope.pointer("/command/modelId"),
@@ -313,7 +313,7 @@ async fn main() -> anyhow::Result<()> {
                         "data": state["model"]
                     })
                 }
-            },
+            }
             "prompt" => {
                 let reply_def = if prompt_replies.is_empty() {
                     &fallback_reply

@@ -159,7 +159,7 @@ fn sentence(rng: &mut Rng, words: usize) -> String {
 }
 
 fn user_text(rng: &mut Rng) -> String {
-    (0..(1 + rng.below(3)))
+    (0..=rng.below(3))
         .map(|_| {
             let words = 6 + rng.below(12);
             let mut text = sentence(rng, words as usize);
@@ -174,7 +174,7 @@ fn user_text(rng: &mut Rng) -> String {
 
 fn assistant_text(rng: &mut Rng) -> String {
     let mut text = String::new();
-    for _ in 0..(1 + rng.below(3)) {
+    for _ in 0..=rng.below(3) {
         for _ in 0..(2 + rng.below(4)) {
             let words = 8 + rng.below(16);
             text.push_str(&sentence(rng, words as usize));
@@ -343,7 +343,7 @@ pub(crate) fn write_session_file(
             rows.push(
                 "compaction",
                 serde_json::to_value(CompactionEntry {
-                    summary: summary.clone(),
+                    summary,
                     first_kept_entry_id: format!("{:08x}", rows.counter),
                     tokens_before: 40_000 + rng.below(60_000),
                     details: None,

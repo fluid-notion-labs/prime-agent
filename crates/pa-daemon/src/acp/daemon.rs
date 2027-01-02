@@ -172,14 +172,13 @@ impl DaemonLink {
         let server_capabilities = hello
             .get("serverCapabilities")
             .and_then(Value::as_array)
-            .map(|capabilities| {
+            .map_or_default(|capabilities| {
                 capabilities
                     .iter()
                     .filter_map(Value::as_str)
                     .map(str::to_string)
                     .collect::<Vec<String>>()
-            })
-            .unwrap_or_default();
+            });
         Ok(DaemonLink {
             writer: line_tx,
             pending,

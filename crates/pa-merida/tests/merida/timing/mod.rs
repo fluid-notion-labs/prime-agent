@@ -142,11 +142,10 @@ impl Samples {
     /// Write `<dir>/<name>.json` with the samples in ms, the build profile and
     /// the commit. `dir` is `PA_MERIDA_TIMING_DIR`, else `tmp/runs/timing-local`.
     fn record(&self) {
-        let dir = std::env::var_os("PA_MERIDA_TIMING_DIR")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| {
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/runs/timing-local")
-            });
+        let dir = std::env::var_os("PA_MERIDA_TIMING_DIR").map_or_else(
+            || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/runs/timing-local"),
+            std::path::PathBuf::from,
+        );
         let commit = std::process::Command::new("git")
             .args(["rev-parse", "--short", "HEAD"])
             .output()

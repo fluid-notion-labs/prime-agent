@@ -30,6 +30,7 @@ pub enum TranscriptRow {
 }
 
 impl TranscriptRow {
+    #[must_use]
     pub fn key(&self) -> String {
         match self {
             Self::User { text } => format!("user:{text}"),
@@ -58,10 +59,12 @@ pub struct TranscriptModel {
 }
 
 impl TranscriptModel {
+    #[must_use]
     pub fn rows(&self) -> &[TranscriptRow] {
         &self.rows
     }
 
+    #[must_use]
     pub fn generation(&self) -> u64 {
         self.generation
     }
@@ -191,7 +194,7 @@ fn message_row(message: &Value) -> Option<TranscriptRow> {
                                 thinking.push_str(chunk);
                             }
                         }
-                        Some("toolUse") | Some("tool_use") => has_tool_calls = true,
+                        Some("toolUse" | "tool_use") => has_tool_calls = true,
                         _ => {}
                     }
                 }

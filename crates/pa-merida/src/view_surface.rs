@@ -162,12 +162,7 @@ pub(crate) struct HitTarget {
 }
 
 /// Id of the topmost (last listed) target under the screen point, if any.
-pub(crate) fn hit_test<'a>(
-    viewport: Viewport,
-    targets: &'a [HitTarget],
-    x: f32,
-    y: f32,
-) -> Option<&'a str> {
+pub(crate) fn hit_test(viewport: Viewport, targets: &[HitTarget], x: f32, y: f32) -> Option<&str> {
     let (cx, cy) = viewport.screen_to_content(x, y);
     targets
         .iter()

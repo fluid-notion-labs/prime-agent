@@ -2010,7 +2010,7 @@ mod tests {
             let expected = json!({
                 "role": "custom",
                 "customType": INBOX_NOTICE_CUSTOM_TYPE,
-                "content": text.clone(),
+                "content": text,
                 "display": true,
                 "details": {
                     "sender": INBOX_NOTICE_SENDER,

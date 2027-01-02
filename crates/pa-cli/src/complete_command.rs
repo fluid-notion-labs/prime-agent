@@ -69,7 +69,7 @@ pub fn run(args: &[String]) -> Result<i32, String> {
                 &cwd,
             ));
             let text: String = rows.iter().fold(String::new(), |mut out, row| {
-                let _ = write!(out, "{}\t{}\n", row.label, row.detail);
+                let _ = writeln!(out, "{}\t{}", row.label, row.detail);
                 out
             });
             // A closed pipe (the shell stopped reading) is not an error.

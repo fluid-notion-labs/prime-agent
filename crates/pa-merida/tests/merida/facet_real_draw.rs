@@ -39,7 +39,7 @@ fn facet_switches_draw_every_frame_on_the_gpu() {
     let state = cx.update(|app| app.new(|_| AppState::new("/test/daemon.sock")));
     cx.update(|app| {
         state.update(app, |state, _| {
-            state.apply_update(UiUpdate::Ready, &mut || {})
+            state.apply_update(UiUpdate::Ready, &mut || {});
         });
     });
     let window = cx
@@ -51,7 +51,7 @@ fn facet_switches_draw_every_frame_on_the_gpu() {
     let handle = window.into();
     cx.run_until_parked();
 
-    let mut draw_frame = |cx: &mut HeadlessAppContext| {
+    let draw_frame = |cx: &mut HeadlessAppContext| {
         let start = Instant::now();
         cx.update_window(handle, |_, window, _| window.refresh())
             .expect("refresh");

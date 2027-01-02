@@ -81,9 +81,10 @@ impl AppMode {
 }
 
 /// One entry in the view-filter picker.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ViewFilter {
     // --- Conversation ---
+    #[default]
     All,
     Chat,
     UserOnly,
@@ -105,14 +106,9 @@ pub enum ViewFilter {
     UsageCost,
 }
 
-impl Default for ViewFilter {
-    fn default() -> Self {
-        Self::All
-    }
-}
-
 impl ViewFilter {
     /// Human-readable label shown in the picker.
+    #[must_use]
     pub fn label(self) -> &'static str {
         match self {
             Self::All => "All messages",
@@ -134,6 +130,7 @@ impl ViewFilter {
     }
 
     /// Group label for the picker's visual grouping.
+    #[must_use]
     pub fn group(self) -> &'static str {
         match self {
             Self::All => "",
@@ -148,6 +145,7 @@ impl ViewFilter {
     }
 
     /// Whether `row` should be shown under this filter.
+    #[must_use]
     pub fn matches(self, row: &TranscriptRow) -> bool {
         match self {
             Self::All | Self::Protocol => true,
@@ -217,11 +215,13 @@ impl EarlyQueue {
     }
 
     /// Whether a mode is waiting.
+    #[must_use]
     pub fn has_queued(&self) -> bool {
         self.queued.is_some()
     }
 
     /// Label for the loading hint.
+    #[must_use]
     pub fn hint(&self) -> Option<&'static str> {
         match self.queued {
             Some(AppMode::Tasklist) => Some("loading, tasklist queued"),
@@ -334,7 +334,7 @@ impl AppState {
         }
     }
 
-    /// List state for the transcript — rendered by TranscriptView and scrolled by
+    /// List state for the transcript — rendered by `TranscriptView` and scrolled by
     /// key handlers in the Composer.
     #[must_use]
     pub fn transcript_list(&self) -> &ListState {
@@ -548,7 +548,7 @@ impl AppState {
         true
     }
 
-    /// Return to Chat mode from any overlay (Tasklist or ViewPicker).
+    /// Return to Chat mode from any overlay (Tasklist or `ViewPicker`).
     pub fn exit_mode(&mut self) -> bool {
         if self.mode == AppMode::Chat {
             return false;
@@ -584,7 +584,7 @@ impl AppState {
         self.view_filter
     }
 
-    /// Set the active view filter directly (called by picker_commit).
+    /// Set the active view filter directly (called by `picker_commit`).
     pub fn set_view_filter(&mut self, filter: ViewFilter) {
         self.view_filter = filter;
     }
@@ -635,6 +635,7 @@ impl AppState {
 
     /// Filtered variant list matching the current query (case-insensitive
     /// substring on label or group).
+    #[must_use]
     pub fn picker_filtered(&self) -> Vec<ViewFilter> {
         let q = self.picker_query.to_lowercase();
         ViewFilter::ALL

@@ -129,7 +129,8 @@ fn a_chunk_covering_a_prefix_leaves_the_gap() {
                     .map(|message| match message {
                         AgentMessage::User(user) => match &user.content {
                             pa_types::ai::UserContent::Text(text) => text.clone(),
-                            _ => panic!("fixture rows are plain text"),
+                            pa_types::ai::UserContent::Blocks(_) =>
+                                panic!("fixture rows are plain text"),
                         },
                         _ => panic!("fixture rows are user messages"),
                     })

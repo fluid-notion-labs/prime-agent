@@ -129,10 +129,7 @@ fn attach_transitions(transitions: &[Value], order: &mut [StateOut], problems: &
             .unwrap_or_default()
             .to_string();
         if let Some(when) = transition.get("when").filter(|when| !when.is_null()) {
-            let from = transition
-                .get("from")
-                .map(Value::to_string)
-                .unwrap_or_default();
+            let from = transition.get("from").map_or_default(Value::to_string);
             problems.push(format!(
                 "the guarded transition {from} -> {to} (when {when}) has no machine.toml form: switch on an enum output with route, or compute the choice in a python state"
             ));
@@ -225,8 +222,7 @@ fn convert_state(
     let inputs: Vec<&Value> = state
         .get("inputs")
         .and_then(Value::as_array)
-        .map(|items| items.iter().collect())
-        .unwrap_or_default();
+        .map_or_default(|items| items.iter().collect());
     let input_names: Vec<&str> = inputs
         .iter()
         .filter_map(|input| input.get("name").and_then(Value::as_str))
@@ -387,15 +383,14 @@ fn dag_to_machine(spec: &Value) -> Result<Value, Vec<String>> {
         let sources = state
             .get("inputs")
             .and_then(Value::as_array)
-            .map(|inputs| {
+            .map_or_default(|inputs| {
                 inputs
                     .iter()
                     .filter_map(|input| input.get("from").and_then(Value::as_str))
                     .filter_map(|from| from.split_once('.'))
                     .map(|(node, _)| Value::String(node.to_string()))
                     .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+            });
         for dep in declared.iter().chain(&sources).filter_map(Value::as_str) {
             if !deps.iter().any(|seen| seen == dep) {
                 deps.push(dep.to_string());

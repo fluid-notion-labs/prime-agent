@@ -3,18 +3,18 @@
 //! in `pa-types` (`DaemonCommandEnvelope`, `DaemonResponse`).
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{anyhow, Context, Result};
 use pa_types::daemon::{
-    DAEMON_PROTOCOL_NAME, DAEMON_PROTOCOL_VERSION, DaemonCommand, DaemonCommandEnvelope,
-    DaemonCommandFrameType, DaemonProtocolInfo, DaemonResponse, PromptMode, StreamingBehavior,
+    DaemonCommand, DaemonCommandEnvelope, DaemonCommandFrameType, DaemonProtocolInfo,
+    DaemonResponse, PromptMode, StreamingBehavior, DAEMON_PROTOCOL_NAME, DAEMON_PROTOCOL_VERSION,
 };
 use serde_json::{Map, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::sync::{Mutex, mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, Mutex};
 
 pub const DEFAULT_REQUEST_TIMEOUT_MS: u64 = 30_000;
 const CONNECT_TIMEOUT_MS: u64 = 3_000;
@@ -68,7 +68,7 @@ impl Shared {
     async fn fail_all(&self, error: &str) {
         let mut pending = self.pending.lock().await;
         for (_, reply) in pending.drain() {
-            let _ = reply.send(Err(anyhow!("{}", error)));
+            let _ = reply.send(Err(anyhow!("{error}")));
         }
     }
 }
@@ -301,10 +301,12 @@ impl DaemonClient {
         ))
     }
 
+    #[must_use]
     pub fn protocol(&self) -> &DaemonProtocolInfo {
         &self.protocol
     }
 
+    #[must_use]
     pub fn socket_path(&self) -> &Path {
         &self.socket_path
     }
@@ -512,11 +514,9 @@ impl DaemonClient {
             })
             .await?;
         if !response.success {
-            return Err(anyhow!(
-                response
-                    .error
-                    .unwrap_or_else(|| "The daemon rejected create.".to_owned())
-            ));
+            return Err(anyhow!(response
+                .error
+                .unwrap_or_else(|| "The daemon rejected create.".to_owned())));
         }
         response
             .data
@@ -604,11 +604,9 @@ impl DaemonClient {
         if response.success {
             Ok(response.data.unwrap_or(Value::Null))
         } else {
-            Err(anyhow!(
-                response
-                    .error
-                    .unwrap_or_else(|| format!("The daemon rejected {name}."))
-            ))
+            Err(anyhow!(response
+                .error
+                .unwrap_or_else(|| format!("The daemon rejected {name}."))))
         }
     }
 

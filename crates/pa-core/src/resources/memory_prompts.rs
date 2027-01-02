@@ -1,5 +1,5 @@
 //! Memory-backed prompt slots: `system/*` memories stand in for a missing
-//! SYSTEM.md, `user/*` memories for a missing APPEND_SYSTEM.md. Memories
+//! SYSTEM.md, `user/*` memories for a missing `APPEND_SYSTEM.md`. Memories
 //! tagged `context` (in `metadata.tags`) load from anywhere. Files win per
 //! slot, so nothing changes until the user moves them away.
 
@@ -122,7 +122,7 @@ mod tests {
     use super::*;
     use crate::refinement::empty_harness_state;
 
-    fn memory(id: &str, content: &str, metadata: serde_json::Value) -> HarnessEntry {
+    fn memory(id: &str, content: &str, metadata: &serde_json::Value) -> HarnessEntry {
         HarnessEntry {
             id: id.to_string(),
             kind: RefinementKind::Memory,
@@ -151,7 +151,7 @@ mod tests {
 
     #[test]
     fn no_reserved_memories_renders_nothing() {
-        let state = state_with(vec![memory("other/a", "x", serde_json::json!({}))]);
+        let state = state_with(vec![memory("other/a", "x", &serde_json::json!({}))]);
         assert_eq!(
             render_memory_prompts(&state),
             RenderedMemoryPrompts::default()
@@ -162,12 +162,12 @@ mod tests {
     fn seeded_system_and_user_memories_render_sorted_with_context_extras() {
         let long = "y".repeat(700);
         let state = state_with(vec![
-            memory("system/rlm", "seed", serde_json::json!({"seeded": true})),
-            memory("system/rlm/api-a", "api", serde_json::json!({})),
-            memory("system/zeta", "zeta", serde_json::json!({})),
-            memory("user/prefs", "prefs", serde_json::json!({})),
-            memory("infra/x", &long, serde_json::json!({"tags": ["context"]})),
-            memory("infra/untagged", "no", serde_json::json!({"tags": ["a"]})),
+            memory("system/rlm", "seed", &serde_json::json!({"seeded": true})),
+            memory("system/rlm/api-a", "api", &serde_json::json!({})),
+            memory("system/zeta", "zeta", &serde_json::json!({})),
+            memory("user/prefs", "prefs", &serde_json::json!({})),
+            memory("infra/x", &long, &serde_json::json!({"tags": ["context"]})),
+            memory("infra/untagged", "no", &serde_json::json!({"tags": ["a"]})),
         ]);
         let cut = "y".repeat(600);
         assert_eq!(
@@ -186,7 +186,7 @@ mod tests {
 
     #[test]
     fn unseeded_system_memories_warn_and_are_not_used() {
-        let state = state_with(vec![memory("system/store", "s", serde_json::json!({}))]);
+        let state = state_with(vec![memory("system/store", "s", &serde_json::json!({}))]);
         assert_eq!(
             render_memory_prompts(&state),
             RenderedMemoryPrompts {

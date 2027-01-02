@@ -107,6 +107,7 @@ pub const DEMOS: &[DemoDef] = &[
 ];
 
 impl DemoId {
+    #[must_use]
     pub fn def(self) -> &'static DemoDef {
         DEMOS
             .iter()
@@ -120,6 +121,7 @@ impl DemoId {
 
     /// Whether the demo is a `Graph3dView` with its scene picker.
     #[cfg(feature = "bevy-3d")]
+    #[must_use]
     pub fn is_graph_3d_scene(self) -> bool {
         match self {
             Self::Graph3d | Self::PlantGraph => true,
@@ -224,6 +226,7 @@ fn build_others(_file: &TreeFile, cx: &mut App) -> DemoView {
 /// Text and tree demos: the sample document at the root, plus the big array as
 /// one more child. The sample's links are pointers from the sample's own root,
 /// so the sample must sit at the tree root for them to resolve.
+#[must_use]
 pub fn demo_2d() -> Value {
     let mut root = demo_sample();
     if let Value::Object(m) = &mut root {
@@ -233,6 +236,7 @@ pub fn demo_2d() -> Value {
 }
 
 /// Others demo: further demos (git branches/worktrees, if in a repo).
+#[must_use]
 pub fn demo_others() -> Value {
     let mut root = serde_json::Map::new();
     match demo_git() {
@@ -241,6 +245,7 @@ pub fn demo_others() -> Value {
     };
     Value::Object(root)
 }
+#[must_use]
 pub fn demo_sample() -> Value {
     serde_json::from_str(include_str!("../fixtures/tree/sample.json")).unwrap_or(Value::Null)
 }

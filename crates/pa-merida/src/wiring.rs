@@ -89,6 +89,7 @@ impl MessageSink for DaemonSink {
 
 /// Start the wiring on the tokio runtime. Returns the sink the composer
 /// sends through and the channel the UI pump drains into `AppState`.
+#[must_use]
 pub fn launch(
     runtime: &tokio::runtime::Handle,
     socket_path: std::path::PathBuf,
@@ -244,7 +245,7 @@ async fn report_model(client: &DaemonClient, scope: &SessionScope, ui: &Unbounde
     match client.get_state(&scope.session).await {
         Ok(data) => {
             if let Some(model) = CurrentModel::from_state(&data) {
-                scope.send(&ui, UiUpdate::Model(model));
+                scope.send(ui, UiUpdate::Model(model));
             }
         }
         Err(error) => warn!("get_state: {error:#}"),
@@ -289,19 +290,18 @@ async fn discover_session(
         }
     };
     let listed = session_id_from_list(&data, std::env::var("PA_MERIDA_SESSION").ok().as_deref());
-    let session = match listed {
-        Some(session) => session,
-        None => {
-            let cwd = std::env::current_dir().unwrap_or_default();
-            match client.create(&cwd.display().to_string()).await {
-                Ok(session) => session,
-                Err(error) => {
-                    warn!("create session: {error:#}");
-                    let _ = ui.send(UiUpdate::Error(format!(
-                        "Could not create a session: {error}"
-                    )));
-                    return None;
-                }
+    let session = if let Some(session) = listed {
+        session
+    } else {
+        let cwd = std::env::current_dir().unwrap_or_default();
+        match client.create(&cwd.display().to_string()).await {
+            Ok(session) => session,
+            Err(error) => {
+                warn!("create session: {error:#}");
+                let _ = ui.send(UiUpdate::Error(format!(
+                    "Could not create a session: {error}"
+                )));
+                return None;
             }
         }
     };
@@ -562,11 +562,9 @@ fn wire_update(model: &mut TranscriptModel, event: &DaemonEvent) -> Vec<UiUpdate
             match event.get("type").and_then(Value::as_str) {
                 Some("agent_start") => updates.push(UiUpdate::Busy(true)),
                 Some("agent_end") => updates.push(UiUpdate::Busy(false)),
-                Some("turn_end") => {
-                    if event.get("error").and_then(Value::as_str).is_some() {
-                        updates.push(UiUpdate::Error("Error".to_owned()));
-                        updates.push(UiUpdate::Busy(false));
-                    }
+                Some("turn_end") if event.get("error").and_then(Value::as_str).is_some() => {
+                    updates.push(UiUpdate::Error("Error".to_owned()));
+                    updates.push(UiUpdate::Busy(false));
                 }
                 _ => {}
             }

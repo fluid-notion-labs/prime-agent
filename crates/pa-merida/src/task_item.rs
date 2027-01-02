@@ -88,8 +88,7 @@ impl TaskItem {
         let status = v
             .get("status")
             .and_then(Value::as_str)
-            .map(TaskStatus::from_str)
-            .unwrap_or(TaskStatus::Unknown);
+            .map_or(TaskStatus::Unknown, TaskStatus::from_str);
         let duration_ms = v.get("durationMs").and_then(Value::as_u64).unwrap_or(0);
         let answer_preview = v
             .get("answerPreview")
@@ -117,8 +116,7 @@ impl TaskItem {
     pub fn from_children_response(data: &Value) -> Vec<Self> {
         data.get("children")
             .and_then(Value::as_array)
-            .map(|arr| arr.iter().filter_map(TaskItem::from_value).collect())
-            .unwrap_or_default()
+            .map_or_default(|arr| arr.iter().filter_map(TaskItem::from_value).collect())
     }
 }
 

@@ -17,17 +17,17 @@ use bevy::{
     camera::RenderTarget,
     prelude::*,
     render::{
-        RenderPlugin,
         pipelined_rendering::PipelinedRenderingPlugin,
         render_resource::{PollType, TextureFormat},
         renderer::RenderDevice,
         view::screenshot::{Screenshot, ScreenshotCaptured},
+        RenderPlugin,
     },
     window::{ExitCondition, WindowPlugin},
 };
 
 use crate::graph_3d::{
-    CameraMode, CameraState, DEFAULT_EDGE_RADIUS, FlyMove, NodeShape, NodeStyle, Scene3d,
+    CameraMode, CameraState, FlyMove, NodeShape, NodeStyle, Scene3d, DEFAULT_EDGE_RADIUS,
 };
 use crate::view_surface::{Bitmap, Renderer, Slot, ViewKey, ViewSurface};
 
@@ -492,27 +492,26 @@ fn spawn_scene(
                 .node_materials
                 .get(&style.color)
                 .cloned();
-            let node_material = match cached_material {
-                Some(material) => material,
-                None => {
-                    let material =
-                        world
-                            .resource_mut::<Assets<StandardMaterial>>()
-                            .add(StandardMaterial {
-                                base_color: Color::srgb_u8(
-                                    style.color[0],
-                                    style.color[1],
-                                    style.color[2],
-                                ),
-                                perceptual_roughness: 0.5,
-                                ..default()
-                            });
+            let node_material = if let Some(material) = cached_material {
+                material
+            } else {
+                let material =
                     world
-                        .resource_mut::<GraphAssets>()
-                        .node_materials
-                        .insert(style.color, material.clone());
-                    material
-                }
+                        .resource_mut::<Assets<StandardMaterial>>()
+                        .add(StandardMaterial {
+                            base_color: Color::srgb_u8(
+                                style.color[0],
+                                style.color[1],
+                                style.color[2],
+                            ),
+                            perceptual_roughness: 0.5,
+                            ..default()
+                        });
+                world
+                    .resource_mut::<GraphAssets>()
+                    .node_materials
+                    .insert(style.color, material.clone());
+                material
             };
             let node_mesh = match style.shape {
                 NodeShape::Sphere => sphere_mesh.clone(),

@@ -7,7 +7,7 @@ const FROZEN: f32 = 0.05;
 const STEPS: usize = 1000;
 const SEED: u64 = 0x5eed_5eed_5eed_5eed;
 
-/// SplitMix64 unit sample in [0, 1).
+/// `SplitMix64` unit sample in [0, 1).
 fn next_unit(state: &mut u64) -> f32 {
     *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
     let mut z = *state;
@@ -26,6 +26,7 @@ fn length(v: [f32; 3]) -> f32 {
 
 /// Settled positions for `node_count` nodes joined by `edges`.
 /// Start points lie on a seeded Fibonacci sphere, so z is never flat.
+#[must_use]
 pub fn spring_layout_3d(node_count: usize, edges: &[(usize, usize)]) -> Vec<[f32; 3]> {
     let mut state = SEED;
     let mut pos: Vec<[f32; 3]> = (0..node_count)

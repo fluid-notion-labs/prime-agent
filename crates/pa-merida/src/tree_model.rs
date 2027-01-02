@@ -75,7 +75,9 @@ pub fn subtree_weight<P: DataProvider>(provider: &P, n: NodeId) -> u64 {
     provider
         .children(n, 0..count)
         .into_iter()
-        .fold(0u64, |sum, child| sum.saturating_add(subtree_weight(provider, child)))
+        .fold(0u64, |sum, child| {
+            sum.saturating_add(subtree_weight(provider, child))
+        })
 }
 
 /// Points at a node; handed to the composer on Enter.
@@ -128,7 +130,11 @@ pub struct TreeModel<P: DataProvider> {
 
 impl<P: DataProvider> TreeModel<P> {
     pub fn new(provider: P) -> Self {
-        Self { provider, open_root: None, selection: Vec::new() }
+        Self {
+            provider,
+            open_root: None,
+            selection: Vec::new(),
+        }
     }
 
     pub fn provider(&self) -> &P {
@@ -141,8 +147,13 @@ impl<P: DataProvider> TreeModel<P> {
     }
 
     pub fn reference(&self) -> Reference {
-        let id = self.node_at(&self.selection).unwrap_or_else(|| self.provider.root());
-        Reference { id, path: self.provider.path(id) }
+        let id = self
+            .node_at(&self.selection)
+            .unwrap_or_else(|| self.provider.root());
+        Reference {
+            id,
+            path: self.provider.path(id),
+        }
     }
 
     fn node_at(&self, path: &[usize]) -> Option<NodeId> {
@@ -215,7 +226,9 @@ impl<P: DataProvider> TreeModel<P> {
                     }
                 }
             }
-            let Some(&c) = self.provider.children(n, i..i + 1).first() else { break };
+            let Some(&c) = self.provider.children(n, i..i + 1).first() else {
+                break;
+            };
             n = c;
             open = open.and_then(|o| o.kids.get(&i));
         }
@@ -224,7 +237,10 @@ impl<P: DataProvider> TreeModel<P> {
 
     /// Visible row count. Cost is the size of the expanded set, not the data.
     pub fn row_count(&self) -> usize {
-        1 + self.open_root.as_ref().map_or(0, |o| self.visible_below(o, self.provider.root()))
+        1 + self
+            .open_root
+            .as_ref()
+            .map_or(0, |o| self.visible_below(o, self.provider.root()))
     }
 
     /// Visible rows in `range` (clamped). Fetches only what the range needs.
@@ -233,7 +249,14 @@ impl<P: DataProvider> TreeModel<P> {
         let mut left = range.end.saturating_sub(range.start);
         let mut out = Vec::new();
         let root = self.provider.root();
-        self.walk(root, &mut Vec::new(), self.open_root.as_ref(), &mut skip, &mut left, &mut out);
+        self.walk(
+            root,
+            &mut Vec::new(),
+            self.open_root.as_ref(),
+            &mut skip,
+            &mut left,
+            &mut out,
+        );
         out
     }
 
@@ -273,14 +296,25 @@ impl<P: DataProvider> TreeModel<P> {
         let Some(open) = open else { return };
         let count = self.provider.child_count(n);
         let mut cursor = 0;
-        let emit_plain = |this: &Self, from: usize, to: usize, path: &mut Vec<usize>, skip: &mut usize, left: &mut usize, out: &mut Vec<Row>| {
+        let emit_plain = |this: &Self,
+                          from: usize,
+                          to: usize,
+                          path: &mut Vec<usize>,
+                          skip: &mut usize,
+                          left: &mut usize,
+                          out: &mut Vec<Row>| {
             let gap = to - from;
             let s = (*skip).min(gap);
             *skip -= s;
             let take = (gap - s).min(*left);
             if take > 0 {
                 let a = from + s;
-                for (k, c) in this.provider.children(n, a..a + take).into_iter().enumerate() {
+                for (k, c) in this
+                    .provider
+                    .children(n, a..a + take)
+                    .into_iter()
+                    .enumerate()
+                {
                     path.push(a + k);
                     out.push(this.row(c, path, false));
                     path.pop();
@@ -310,7 +344,8 @@ impl<P: DataProvider> TreeModel<P> {
     }
 
     fn count_at(&self, path: &[usize]) -> usize {
-        self.node_at(path).map_or(0, |n| self.provider.child_count(n))
+        self.node_at(path)
+            .map_or(0, |n| self.provider.child_count(n))
     }
 
     fn last_visible(&self, mut path: Vec<usize>) -> Vec<usize> {
@@ -356,7 +391,9 @@ impl<P: DataProvider> TreeModel<P> {
                 }
             }
             Key::Right => {
-                let has = self.node_at(&sel).is_some_and(|n| self.provider.node(n).has_children);
+                let has = self
+                    .node_at(&sel)
+                    .is_some_and(|n| self.provider.node(n).has_children);
                 if has {
                     if self.is_expanded(&sel) {
                         self.selection.push(0);
@@ -373,7 +410,10 @@ impl<P: DataProvider> TreeModel<P> {
                 }
             }
             Key::Enter => {
-                if let Some(link) = self.node_at(&sel).and_then(|n| self.provider.links(n).into_iter().next()) {
+                if let Some(link) = self
+                    .node_at(&sel)
+                    .and_then(|n| self.provider.links(n).into_iter().next())
+                {
                     self.jump(link.to);
                 }
             }
@@ -383,7 +423,9 @@ impl<P: DataProvider> TreeModel<P> {
 
     /// Select `target`, expanding its ancestors. Returns false if unknown.
     pub fn jump(&mut self, target: NodeId) -> bool {
-        let Some(path) = self.provider.locate(target) else { return false };
+        let Some(path) = self.provider.locate(target) else {
+            return false;
+        };
         for k in 0..path.len() {
             self.expand(&path[..k]);
         }
@@ -408,6 +450,7 @@ pub struct JsonProvider {
 }
 
 impl JsonProvider {
+    #[must_use]
     pub fn new(value: Value) -> Self {
         let p = Self {
             root: Arc::new(value),
@@ -419,8 +462,12 @@ impl JsonProvider {
     }
 
     /// Like [`JsonProvider::new`], but a leaf number is its own weight (0 allowed).
+    #[must_use]
     pub fn with_number_weights(value: Value) -> Self {
-        Self { number_weights: true, ..Self::new(value) }
+        Self {
+            number_weights: true,
+            ..Self::new(value)
+        }
     }
 
     fn intern(&self, index_path: Vec<usize>, pointer: String) -> NodeId {
@@ -430,7 +477,10 @@ impl JsonProvider {
         }
         let id = t.0.len() as u64;
         t.1.insert(index_path.clone(), id);
-        t.0.push(Entry { index_path, pointer });
+        t.0.push(Entry {
+            index_path,
+            pointer,
+        });
         NodeId(id)
     }
 
@@ -546,26 +596,44 @@ impl DataProvider for JsonProvider {
             Value::Bool(_) => NodeKind::Boolean,
             Value::Null => NodeKind::Null,
         };
-        NodeView { label, has_children: self.child_count(n) > 0, kind }
+        NodeView {
+            label,
+            has_children: self.child_count(n) > 0,
+            kind,
+        }
     }
 
     fn links(&self, n: NodeId) -> Vec<Link> {
         match self.value(n) {
-            Value::String(s) if s.starts_with("#/") => self
-                .resolve_pointer(&s[1..])
-                .map(|to| vec![Link { from: n, to, label: format!("-> {}", &s[1..]) }])
-                .unwrap_or_default(),
+            Value::String(s) if s.starts_with("#/") => {
+                self.resolve_pointer(&s[1..]).map_or_default(|to| {
+                    vec![Link {
+                        from: n,
+                        to,
+                        label: format!("-> {}", &s[1..]),
+                    }]
+                })
+            }
             _ => Vec::new(),
         }
     }
 
     fn locate(&self, n: NodeId) -> Option<Vec<usize>> {
-        self.table.lock().unwrap().0.get(n.0 as usize).map(|e| e.index_path.clone())
+        self.table
+            .lock()
+            .unwrap()
+            .0
+            .get(n.0 as usize)
+            .map(|e| e.index_path.clone())
     }
 
     fn path(&self, n: NodeId) -> String {
         let (_, p) = self.entry(n);
-        if p.is_empty() { "/".into() } else { p }
+        if p.is_empty() {
+            "/".into()
+        } else {
+            p
+        }
     }
 
     fn version(&self) -> u64 {
@@ -574,9 +642,9 @@ impl DataProvider for JsonProvider {
 
     fn leaf_weight(&self, n: NodeId) -> u64 {
         match self.value(n) {
-            Value::Number(num) if self.number_weights => {
-                num.as_u64().unwrap_or_else(|| num.as_f64().map_or(0, |f| f.max(0.0) as u64))
-            }
+            Value::Number(num) if self.number_weights => num
+                .as_u64()
+                .unwrap_or_else(|| num.as_f64().map_or(0, |f| f.max(0.0) as u64)),
             _ => 1,
         }
     }
@@ -589,22 +657,49 @@ mod tests {
     use std::cell::Cell;
     use std::time::Instant;
 
-    fn row(depth: usize, label: &str, has_children: bool, expanded: bool, path: &[usize]) -> (usize, String, bool, bool, Vec<usize>) {
-        (depth, label.to_string(), has_children, expanded, path.to_vec())
+    fn row(
+        depth: usize,
+        label: &str,
+        has_children: bool,
+        expanded: bool,
+        path: &[usize],
+    ) -> (usize, String, bool, bool, Vec<usize>) {
+        (
+            depth,
+            label.to_string(),
+            has_children,
+            expanded,
+            path.to_vec(),
+        )
     }
 
     fn shape(rows: &[Row]) -> Vec<(usize, String, bool, bool, Vec<usize>)> {
-        rows.iter().map(|r| (r.depth, r.label.clone(), r.has_children, r.expanded, r.index_path.clone())).collect()
+        rows.iter()
+            .map(|r| {
+                (
+                    r.depth,
+                    r.label.clone(),
+                    r.has_children,
+                    r.expanded,
+                    r.index_path.clone(),
+                )
+            })
+            .collect()
     }
 
     fn small() -> TreeModel<JsonProvider> {
-        TreeModel::new(JsonProvider::new(json!({"a": {"b": 1, "c": [2, 3]}, "d": "x"})))
+        TreeModel::new(JsonProvider::new(
+            json!({"a": {"b": 1, "c": [2, 3]}, "d": "x"}),
+        ))
     }
 
     #[test]
     fn flatten_exact_rows() {
         let mut m = small();
-        assert_eq!(shape(&m.flatten(0..99)), vec![row(0, "$", true, false, &[])]);
+        assert_eq!(
+            shape(&m.flatten(0..99)),
+            vec![row(0, "$", true, false, &[])]
+        );
         m.expand(&[]);
         m.expand(&[0]);
         m.expand(&[0, 1]);
@@ -634,8 +729,16 @@ mod tests {
     }
     const N: usize = 1_000_000;
     impl DataProvider for Huge {
-        fn root(&self) -> NodeId { NodeId(0) }
-        fn child_count(&self, n: NodeId) -> usize { if n.0 == 0 { N } else { 0 } }
+        fn root(&self) -> NodeId {
+            NodeId(0)
+        }
+        fn child_count(&self, n: NodeId) -> usize {
+            if n.0 == 0 {
+                N
+            } else {
+                0
+            }
+        }
         fn children(&self, _n: NodeId, r: Range<usize>) -> Vec<NodeId> {
             self.calls.set(self.calls.get() + 1);
             let r = r.start..r.end.min(N);
@@ -646,18 +749,37 @@ mod tests {
             NodeView {
                 label: format!("n{}", n.0),
                 has_children: n.0 == 0,
-                kind: if n.0 == 0 { NodeKind::Object } else { NodeKind::Number },
+                kind: if n.0 == 0 {
+                    NodeKind::Object
+                } else {
+                    NodeKind::Number
+                },
             }
         }
-        fn links(&self, _: NodeId) -> Vec<Link> { Vec::new() }
-        fn locate(&self, n: NodeId) -> Option<Vec<usize>> { Some(if n.0 == 0 { vec![] } else { vec![n.0 as usize - 1] }) }
-        fn path(&self, n: NodeId) -> String { format!("/{}", n.0) }
-        fn version(&self) -> u64 { 0 }
+        fn links(&self, _: NodeId) -> Vec<Link> {
+            Vec::new()
+        }
+        fn locate(&self, n: NodeId) -> Option<Vec<usize>> {
+            Some(if n.0 == 0 {
+                vec![]
+            } else {
+                vec![n.0 as usize - 1]
+            })
+        }
+        fn path(&self, n: NodeId) -> String {
+            format!("/{}", n.0)
+        }
+        fn version(&self) -> u64 {
+            0
+        }
     }
 
     #[test]
     fn huge_children_stay_paged() {
-        let mut m = TreeModel::new(Huge { calls: Cell::new(0), fetched: Cell::new(0) });
+        let mut m = TreeModel::new(Huge {
+            calls: Cell::new(0),
+            fetched: Cell::new(0),
+        });
         m.expand(&[]);
         let t = Instant::now();
         assert_eq!(m.row_count(), N + 1);
@@ -675,7 +797,9 @@ mod tests {
 
     #[test]
     fn huge_json_array_is_lazy() {
-        let mut m = TreeModel::new(JsonProvider::new(Value::Array((0..N as u64).map(Value::from).collect())));
+        let mut m = TreeModel::new(JsonProvider::new(Value::Array(
+            (0..N as u64).map(Value::from).collect(),
+        )));
         m.expand(&[]);
         let t = Instant::now();
         let rows = m.flatten(999_990..1_000_001);
@@ -707,7 +831,9 @@ mod tests {
 
     #[test]
     fn link_shows_as_text_and_jumps() {
-        let mut m = TreeModel::new(JsonProvider::new(json!({"a": {"b": [10, 20]}, "ref": "#/a/b/1"})));
+        let mut m = TreeModel::new(JsonProvider::new(
+            json!({"a": {"b": [10, 20]}, "ref": "#/a/b/1"}),
+        ));
         m.expand(&[]);
         let rows = m.flatten(0..9);
         let r = rows.iter().find(|r| r.label.starts_with("ref")).unwrap();
