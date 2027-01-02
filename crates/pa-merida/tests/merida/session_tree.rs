@@ -7,8 +7,6 @@ use std::time::{Duration, Instant};
 use gpui::{AppContext, Entity, TestAppContext, VisualTestContext};
 use pa_merida::app_state::{AppMode, AppState, ConnectionStatus, TranscriptRow, UiUpdate};
 use pa_merida::dev_relay::{RelayAction, RelayActionKind, relay_action_to_request};
-use pa_merida::devforge::dead_seam;
-use pa_merida::devforge_panel::DevforgePanel;
 use pa_merida::merida_app::MeridaApp;
 use pa_merida::sidebar::SidebarView;
 use serde_json::Value;
@@ -77,9 +75,7 @@ fn open_with_stub<'a>(
         .enable_all()
         .build()
         .expect("runtime");
-    let (devforge_seam, _notices, _commands) = dead_seam();
-    let devforge_handle = devforge_seam.handle.clone();
-    let (sink, mut ui) = pa_merida::wiring::launch(runtime.handle(), socket, devforge_seam);
+    let (sink, mut ui) = pa_merida::wiring::launch(runtime.handle(), socket);
     let (update_tx, update_rx) = std::sync::mpsc::channel();
     runtime.spawn(async move {
         while let Some(update) = ui.recv().await {
@@ -97,9 +93,8 @@ fn open_with_stub<'a>(
     let window = cx.add_window({
         let state = state.clone();
         move |window, cx| {
-            let devforge = cx.new(|_| DevforgePanel::new(devforge_handle.clone()));
             let sidebar = cx.new(|cx| SidebarView::from_forest(&[], cx));
-            MeridaApp::new(state, devforge, sidebar, Box::new(sink), window, cx)
+            MeridaApp::new(state, sidebar, Box::new(sink), window, cx)
         }
     });
     let cx = VisualTestContext::from_window(*window, cx).into_mut();

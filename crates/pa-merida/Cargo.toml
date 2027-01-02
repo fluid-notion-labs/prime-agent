@@ -40,7 +40,6 @@ gpui_platform = { package = "gpui-platform-gpui-unofficial", git = "https://gith
 # gpui-kit (same rev as pa-gpui-good)
 gpui-kit = { git = "https://github.com/fluid-notion-labs/gpui-kit", rev = "2950f4e9978923bfa484f8700b5d2d9e45db7ba7" }
 chronicle-tree = { workspace = true }
-devforge-core = { workspace = true, default-features = false }
 bevy = { version = "0.20", optional = true, default-features = false, features = ["3d_bevy_render", "default_app", "multi_threaded"] }
 
 symbios = { version = "1.5", optional = true }

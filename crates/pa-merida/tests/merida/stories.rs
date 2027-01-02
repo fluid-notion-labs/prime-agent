@@ -12,8 +12,6 @@ use std::path::{Path, PathBuf};
 use gpui::{accesskit, AppContext, Entity, TestAppContext, VisualTestContext, WindowHandle};
 use pa_merida::app_state::{AppState, UiUpdate};
 use pa_merida::dev_relay::{relay_action_to_request, RelayAction, RelayActionKind};
-use pa_merida::devforge::dead_seam;
-use pa_merida::devforge_panel::DevforgePanel;
 use pa_merida::merida_app::MeridaApp;
 use pa_merida::sidebar::SidebarView;
 use serde_json::Value;
@@ -482,10 +480,8 @@ fn open_world<'a>(
         .enable_all()
         .build()
         .expect("runtime");
-    let (wiring_seam, _notices, _commands) = dead_seam();
-    let (sink, ui) = pa_merida::wiring::launch(runtime.handle(), socket, wiring_seam);
+    let (sink, ui) = pa_merida::wiring::launch(runtime.handle(), socket);
 
-    let (seam, _notices, _commands) = dead_seam();
     cx.update(|app| {
         gpui_kit::init(app);
         gpui_kit::component::Theme::change(gpui_kit::component::ThemeMode::Dark, None, app);
@@ -498,9 +494,8 @@ fn open_world<'a>(
     let window = cx.add_window({
         let state = state.clone();
         move |window, cx| {
-            let devforge = cx.new(|_| DevforgePanel::new(seam.handle.clone()));
             let sidebar = cx.new(|cx| SidebarView::from_forest(&[], cx));
-            MeridaApp::new(state, devforge, sidebar, sink, window, cx)
+            MeridaApp::new(state, sidebar, sink, window, cx)
         }
     });
     let cx = VisualTestContext::from_window(*window, cx).into_mut();

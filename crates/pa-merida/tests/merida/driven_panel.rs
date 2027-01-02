@@ -6,8 +6,6 @@ use std::time::Duration;
 
 use gpui::{AppContext, TestAppContext, VisualTestContext};
 use pa_merida::app_state::{AppState, NoopSink, UiUpdate};
-use pa_merida::devforge::dead_seam;
-use pa_merida::devforge_panel::DevforgePanel;
 use pa_merida::driven_panel::DrivenPanel;
 use pa_merida::merida_app::MeridaApp;
 use pa_merida::sidebar::SidebarView;
@@ -118,7 +116,6 @@ fn invalid_json_shows_a_notice_and_a_valid_rewrite_recovers(cx: &mut TestAppCont
 
 #[gpui::test]
 fn ctrl_alt_j_opens_the_driven_panel_and_escape_returns_to_chat(cx: &mut TestAppContext) {
-    let (seam, _notices, _commands) = dead_seam();
     cx.update(|app| {
         gpui_kit::init(app);
         gpui_kit::component::Theme::change(gpui_kit::component::ThemeMode::Dark, None, app);
@@ -130,9 +127,8 @@ fn ctrl_alt_j_opens_the_driven_panel_and_escape_returns_to_chat(cx: &mut TestApp
     let window = cx.add_window({
         let state = state.clone();
         move |window, cx| {
-            let devforge = cx.new(|_| DevforgePanel::new(seam.handle.clone()));
             let sidebar = cx.new(|cx| SidebarView::from_forest(&[], cx));
-            MeridaApp::new(state, devforge, sidebar, Box::new(NoopSink), window, cx)
+            MeridaApp::new(state, sidebar, Box::new(NoopSink), window, cx)
         }
     });
     let cx = VisualTestContext::from_window(*window, cx).into_mut();

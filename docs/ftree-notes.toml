@@ -40,9 +40,6 @@ desc = "shift letters in chooser and view picker"
 [branches."feat/merida-demo-reorg"]
 desc = "demo reorg, drop ctrl-alt-b bar focus"
 
-[branches."feat/merida-devforge-a11y"]
-desc = "devforge panel lifecycle a11y tests"
-
 [branches."feat/merida-diagram-view"]
 desc = "2D diagram view module"
 

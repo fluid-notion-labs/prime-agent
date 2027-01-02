@@ -15,8 +15,6 @@ use std::time::{Duration, Instant};
 
 use gpui::{AppContext, Entity, Keystroke, TestAppContext, VisualTestContext, WindowHandle};
 use pa_merida::app_state::{AppState, MessageSink, TranscriptRow, UiUpdate};
-use pa_merida::devforge::dead_seam;
-use pa_merida::devforge_panel::DevforgePanel;
 use pa_merida::merida_app::MeridaApp;
 use pa_merida::sidebar::SidebarView;
 
@@ -31,7 +29,6 @@ pub fn open_headless(
     cx: &mut TestAppContext,
     sink: Box<dyn MessageSink>,
 ) -> (HeadlessApp, &mut VisualTestContext) {
-    let (seam, _notices, _commands) = dead_seam();
     cx.update(|app| {
         gpui_kit::init(app);
         gpui_kit::component::Theme::change(gpui_kit::component::ThemeMode::Dark, None, app);
@@ -43,9 +40,8 @@ pub fn open_headless(
     let window = cx.add_window({
         let state = state.clone();
         move |window, cx| {
-            let devforge = cx.new(|_| DevforgePanel::new(seam.handle.clone()));
             let sidebar = cx.new(|cx| SidebarView::from_forest(&[], cx));
-            MeridaApp::new(state, devforge, sidebar, sink, window, cx)
+            MeridaApp::new(state, sidebar, sink, window, cx)
         }
     });
     let cx = VisualTestContext::from_window(*window, cx).into_mut();

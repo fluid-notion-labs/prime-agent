@@ -14,7 +14,6 @@ use tracing::{debug, warn};
 use crate::app_state::{ConnectionStatus, MessageSink, TranscriptRow, UiUpdate};
 use crate::current_model::CurrentModel;
 use crate::daemon_client::{DaemonClient, DaemonEvent};
-use crate::devforge::{parse_directive, DevforgeCmd, DevforgeSeam};
 use crate::model_chooser::ModelEntry;
 use crate::rolling_model::RollingModel;
 use crate::session_tree_model::{SessionListRequest, SessionTreeModel};
@@ -89,18 +88,14 @@ impl MessageSink for DaemonSink {
 }
 
 /// Start the wiring on the tokio runtime. Returns the sink the composer
-/// sends through and the channel the UI pump drains into `AppState`. The
-/// devforge seam's notices are forwarded into the session as `[devforge]`
-/// prompts, and `devforge …` lines in assistant replies are parsed back
-/// into daemon commands.
+/// sends through and the channel the UI pump drains into `AppState`.
 pub fn launch(
     runtime: &tokio::runtime::Handle,
     socket_path: std::path::PathBuf,
-    devforge: DevforgeSeam,
 ) -> (DaemonSink, UnboundedReceiver<UiUpdate>) {
     let (outbox, outbox_rx) = mpsc::unbounded_channel();
     let (ui, ui_rx) = mpsc::unbounded_channel();
-    runtime.spawn(run(socket_path, ui, outbox_rx, devforge));
+    runtime.spawn(run(socket_path, ui, outbox_rx));
     (DaemonSink { outbox }, ui_rx)
 }
 
@@ -110,7 +105,6 @@ async fn run(
     socket_path: std::path::PathBuf,
     ui: UnboundedSender<UiUpdate>,
     outbox: UnboundedReceiver<Outgoing>,
-    devforge: DevforgeSeam,
 ) {
     let _ = ui.send(UiUpdate::Status(ConnectionStatus::Connecting));
     let Some((client, events)) = connect_with_retries(&socket_path, &ui, CONNECT_ATTEMPTS).await
@@ -138,7 +132,7 @@ async fn run(
     }));
     spawn_startup_model(&client, scope.clone(), &ui);
     spawn_list_models(&client, scope.clone(), &ui);
-    pump(client, events, scope, ui, outbox, devforge).await;
+    pump(client, events, scope, ui, outbox).await;
 }
 
 /// Split `provider/model-id` at the first `/` (model ids may hold more).
@@ -382,17 +376,12 @@ async fn pump(
     mut scope: SessionScope,
     ui: UnboundedSender<UiUpdate>,
     mut outbox: UnboundedReceiver<Outgoing>,
-    mut devforge: DevforgeSeam,
 ) {
     let mut model = TranscriptModel::default();
     let tasks = session_tasks(&client, &scope.session).await;
     scope.send(&ui, UiUpdate::Tasks(tasks));
     // Signal that the initial data is loaded (drains any queued early-input mode).
     let _ = ui.send(UiUpdate::Ready);
-    // Directives already steered from a given assistant message id: a
-    // message replays as both `message` and `message_delta` frames.
-    let mut steered: std::collections::HashSet<(String, DevforgeCmd)> =
-        std::collections::HashSet::new();
     loop {
         tokio::select! {
             event = events.recv() => match event {
@@ -411,15 +400,6 @@ async fn pump(
                     if event_session.is_some_and(|session| session != &scope.session) {
                         continue;
                     }
-                    if let DaemonEvent::SessionEvent { event, .. } = &event {
-                        if let Some((id, text)) = assistant_text(event) {
-                            if let Some(cmd) = parse_directive(&text) {
-                                if steered.insert((id, cmd.clone())) {
-                                    devforge.handle.send(cmd);
-                                }
-                            }
-                        }
-                    }
                     let wire_started = std::time::Instant::now();
                     let updates = wire_update(&mut model, &event);
                     let update_count = updates.len();
@@ -435,27 +415,6 @@ async fn pump(
                         elapsed_us = wire_started.elapsed().as_micros() as u64,
                         "wire_update"
                     );
-                }
-            },
-            notice = devforge.notices.recv() => {
-                if let Some(notice) = notice {
-                    let sender = client.clone();
-                    let scope = scope.clone();
-                    let ui = ui.clone();
-                    tokio::spawn(async move {
-                        if let Err(error) = sender
-                            .send_prompt(
-                                &scope.session,
-                                &format!("[devforge] {notice}"),
-                                true,
-                                PromptMode::Chat,
-                            )
-                            .await
-                        {
-                            warn!("devforge notice send failed: {error:#}");
-                            scope.send(&ui, UiUpdate::Error(format!("send failed: {error:#}")));
-                        }
-                    });
                 }
             },
             request = outbox.recv() => match request {
@@ -501,7 +460,6 @@ async fn pump(
                         generation: scope.generation + 1,
                     };
                     model = TranscriptModel::default();
-                    steered.clear();
                     let _ = ui.send(UiUpdate::SessionOpened {
                         session: scope.session.clone(),
                         generation: scope.generation,
@@ -583,31 +541,6 @@ fn event_kind(event: &DaemonEvent) -> &str {
         DaemonEvent::DaemonClosing { .. } => "daemon_closing",
         DaemonEvent::Other(_) => "other",
     }
-}
-
-/// Assistant text and message id out of a session event payload, when the
-/// event carries a complete assistant message.
-fn assistant_text(event: &Value) -> Option<(String, String)> {
-    let message = event.get("message")?;
-    if message.get("role")?.as_str()? != "assistant" {
-        return None;
-    }
-    let id = message
-        .get("id")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned();
-    let mut text = String::new();
-    if let Some(blocks) = message.get("content").and_then(Value::as_array) {
-        for block in blocks {
-            if block.get("type").and_then(Value::as_str) == Some("text") {
-                if let Some(chunk) = block.get("text").and_then(Value::as_str) {
-                    text.push_str(chunk);
-                }
-            }
-        }
-    }
-    (!text.is_empty()).then_some((id, text))
 }
 
 /// Demux one wire event into UI updates; empty when nothing the UI
@@ -828,9 +761,8 @@ mod tests {
             serve_scripted(dir.path(), json!({ "sessions": [] }), vec![], false).await;
         let (_outbox, outbox_rx) = mpsc::unbounded_channel();
         let (ui, mut ui_rx) = mpsc::unbounded_channel();
-        let (seam, _notices, _cmds) = crate::devforge::dead_seam();
 
-        tokio::spawn(run(socket_path, ui, outbox_rx, seam));
+        tokio::spawn(run(socket_path, ui, outbox_rx));
 
         let mut statuses = Vec::new();
         while let Ok(Some(update)) =
@@ -885,9 +817,8 @@ mod tests {
         .await;
         let (outbox, outbox_rx) = mpsc::unbounded_channel();
         let (ui, mut ui_rx) = mpsc::unbounded_channel();
-        let (seam, _notices, _cmds) = crate::devforge::dead_seam();
 
-        tokio::spawn(run(socket_path, ui, outbox_rx, seam));
+        tokio::spawn(run(socket_path, ui, outbox_rx));
 
         let mut statuses = Vec::new();
         let mut rows = Vec::new();
@@ -942,8 +873,7 @@ mod tests {
         let socket_path = dir.path().join("nothing-here.sock");
         let (outbox, outbox_rx) = mpsc::unbounded_channel();
         let (ui, mut ui_rx) = mpsc::unbounded_channel();
-        let (seam, _notices, _cmds) = crate::devforge::dead_seam();
-        tokio::spawn(run(socket_path, ui, outbox_rx, seam));
+        tokio::spawn(run(socket_path, ui, outbox_rx));
 
         let mut statuses = Vec::new();
         while let Ok(update) = tokio::time::timeout(Duration::from_secs(5), ui_rx.recv()).await {
@@ -1007,49 +937,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn devforge_notices_reach_the_session_as_prompts() {
-        let dir = tempfile::tempdir().unwrap();
-        let (socket_path, mut prompts) = serve_scripted(
-            dir.path(),
-            json!({ "sessions": [{ "id": "s1", "activeSessionId": "abc" }] }),
-            vec![],
-            true,
-        )
-        .await;
-        let (outbox, outbox_rx) = mpsc::unbounded_channel();
-        let (ui, _ui_rx) = mpsc::unbounded_channel();
-        let (seam, notices, _cmds) = crate::devforge::dead_seam();
-        tokio::spawn(run(socket_path, ui, outbox_rx, seam));
-
-        notices.send("build: idle -> compiling".to_owned()).unwrap();
-        let envelope = loop {
-            let envelope = tokio::time::timeout(Duration::from_secs(2), prompts.recv())
-                .await
-                .unwrap()
-                .unwrap();
-            if envelope.pointer("/command/type").and_then(Value::as_str) == Some("prompt") {
-                break envelope;
-            }
-        };
-        assert_eq!(
-            envelope.pointer("/command/message").and_then(Value::as_str),
-            Some("[devforge] build: idle -> compiling")
-        );
-        assert_eq!(
-            envelope
-                .pointer("/command/queueIfBusy")
-                .and_then(Value::as_bool),
-            Some(true)
-        );
-        assert_eq!(
-            envelope
-                .pointer("/command/streamingBehavior")
-                .and_then(Value::as_str),
-            Some("followUp")
-        );
-    }
-
-    #[tokio::test]
     async fn send_prompt_carries_idea_mode_and_leaves_chat_wire_unchanged() {
         let dir = tempfile::tempdir().unwrap();
         let (socket_path, mut prompts) = serve_scripted(dir.path(), json!({}), vec![], true).await;
@@ -1069,36 +956,5 @@ mod tests {
             }
         }
         assert_eq!(modes, vec![Some(json!("idea")), None]);
-    }
-
-    #[tokio::test]
-    async fn assistant_replies_with_devforge_lines_steer_the_daemon() {
-        let dir = tempfile::tempdir().unwrap();
-        let event = json!({
-            "type": "session_event",
-            "activeSessionId": "abc",
-            "event": { "type": "message", "message": { "id": "m1", "role": "assistant",
-                "content": [{ "type": "text", "text": "starting the build\ndevforge start build" }] } }
-        });
-        let (socket_path, _prompts) = serve_scripted(
-            dir.path(),
-            json!({ "sessions": [{ "id": "s1", "activeSessionId": "abc" }] }),
-            vec![event],
-            true,
-        )
-        .await;
-        let (_outbox, outbox_rx) = mpsc::unbounded_channel();
-        let (ui, _ui_rx) = mpsc::unbounded_channel();
-        let (seam, _notices, mut cmds) = crate::devforge::dead_seam();
-        tokio::spawn(run(socket_path, ui, outbox_rx, seam));
-
-        let cmd = tokio::time::timeout(Duration::from_secs(2), cmds.recv())
-            .await
-            .unwrap()
-            .expect("directive steers the daemon");
-        assert_eq!(
-            cmd,
-            crate::devforge::DevforgeCmd::StartService("build".into())
-        );
     }
 }
