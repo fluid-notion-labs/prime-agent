@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     AnyWindowHandle, AppContext, Focusable, HeadlessAppContext, Keystroke, Modifiers, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, ScrollDelta, ScrollWheelEvent,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, ScrollDelta, ScrollEvent,
     WindowHandle, point, px, size,
 };
 use pa_merida::demo_screen::DemoScreen;
@@ -29,7 +29,8 @@ fn paint(
     })
     .expect("refresh 3D window");
     cx.run_until_parked();
-    cx.simulate_frame(handle).expect("draw 3D frame");
+    cx.update_window(handle, |_, window, app| window.draw(app).clear(app))
+        .expect("draw 3D frame");
     cx.capture_screenshot(handle).unwrap_or_else(|error| {
         panic!("GPU error during 3D headless frame {frame_index}: {error:#}")
     });
@@ -126,7 +127,7 @@ fn zoom(cx: &mut HeadlessAppContext, window: &WindowHandle<DemoScreen>, delta_y:
     input(
         cx,
         window,
-        PlatformInput::ScrollWheel(ScrollWheelEvent {
+        PlatformInput::ScrollWheel(ScrollEvent {
             position: point(px(470.0), px(250.0)),
             delta: ScrollDelta::Pixels(point(px(0.0), px(delta_y))),
             ..Default::default()
@@ -145,7 +146,7 @@ fn resize(cx: &mut HeadlessAppContext, window: &WindowHandle<DemoScreen>, width:
 
 #[test]
 fn graph_3d_survives_camera_scene_and_resize_frames() {
-    if gpui_platform::current_headless_renderer().is_none() {
+    if gpui_platform::current_headless_renderer().ok().flatten().is_none() {
         eprintln!("SKIPPED: no GPU adapter for the headless renderer");
         return;
     }

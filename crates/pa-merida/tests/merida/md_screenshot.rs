@@ -12,7 +12,11 @@ const SAMPLE: &str = "# Heading one\n\nA paragraph with **bold**, *italic*, `cod
 
 #[test]
 fn renders_a_non_blank_frame() {
-    if gpui_platform::current_headless_renderer().is_none() {
+    if gpui_platform::current_headless_renderer()
+        .ok()
+        .flatten()
+        .is_none()
+    {
         eprintln!("skipped: no GPU adapter for the headless renderer");
         return;
     }

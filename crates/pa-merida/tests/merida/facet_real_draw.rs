@@ -22,7 +22,11 @@ fn millis(duration: Duration) -> f64 {
 
 #[test]
 fn facet_switches_draw_every_frame_on_the_gpu() {
-    if gpui_platform::current_headless_renderer().is_none() {
+    if gpui_platform::current_headless_renderer()
+        .ok()
+        .flatten()
+        .is_none()
+    {
         eprintln!("skipped: no GPU adapter for the headless renderer");
         return;
     }
@@ -51,12 +55,13 @@ fn facet_switches_draw_every_frame_on_the_gpu() {
     let handle = window.into();
     cx.run_until_parked();
 
-    let mut draw_frame = |cx: &mut HeadlessAppContext| {
+    let draw_frame = |cx: &mut HeadlessAppContext| {
         let start = Instant::now();
         cx.update_window(handle, |_, window, _| window.refresh())
             .expect("refresh");
         cx.run_until_parked();
-        cx.simulate_frame(handle).expect("draw");
+        cx.update_window(handle, |_, window, app| window.draw(app).clear(app))
+            .expect("draw");
         cx.capture_screenshot(handle).expect("read back");
         start.elapsed()
     };
@@ -72,7 +77,8 @@ fn facet_switches_draw_every_frame_on_the_gpu() {
         })
         .expect("dispatch");
         cx.run_until_parked();
-        cx.simulate_frame(handle).expect("draw");
+        cx.update_window(handle, |_, window, app| window.draw(app).clear(app))
+            .expect("draw");
         cx.capture_screenshot(handle).expect("read back");
         switches.push(start.elapsed());
     }

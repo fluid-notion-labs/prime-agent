@@ -40,7 +40,7 @@ fn sh(program: &str, args: &[&str]) -> String {
 impl Capture {
     /// None when this machine has no GPU adapter (the test then skips).
     fn open(scenario: &str) -> Option<Self> {
-        gpui_platform::current_headless_renderer()?;
+        gpui_platform::current_headless_renderer().ok().flatten()?;
         let text_system = gpui_platform::current_platform(true).text_system();
         let mut cx = HeadlessAppContext::with_platform(
             text_system,
@@ -125,7 +125,9 @@ impl Capture {
         self.cx
             .update_window(self.handle(), |_, window, _| window.refresh())
             .expect("refresh");
-        self.cx.simulate_frame(self.handle()).expect("frame");
+        self.cx
+            .update_window(self.handle(), |_, window, app| window.draw(app).clear(app))
+            .expect("frame");
         self.cx.run_until_parked();
         self.cx
             .update_window(self.handle(), |_, window, _| {

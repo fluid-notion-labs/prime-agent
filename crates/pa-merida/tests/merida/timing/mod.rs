@@ -82,7 +82,11 @@ pub fn timed_frame(cx: &mut VisualTestContext) -> Duration {
 }
 
 /// Wall time of one keystroke plus the frame it triggers.
-pub fn timed_keystroke(cx: &mut VisualTestContext, app: &HeadlessApp, key: &str) -> Duration {
+pub fn timed_keystroke(
+    cx: &mut VisualTestContext,
+    app: &HeadlessApp,
+    key: &'static str,
+) -> Duration {
     let keystroke = Keystroke::parse(key).expect("keystroke parses");
     let start = Instant::now();
     cx.dispatch_keystroke(app.window.into(), keystroke);

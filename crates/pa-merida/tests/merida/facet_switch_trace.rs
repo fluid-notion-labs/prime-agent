@@ -54,7 +54,7 @@ fn mode(app: &HeadlessApp, cx: &mut VisualTestContext) -> AppMode {
 fn press(
     cx: &mut VisualTestContext,
     app: &HeadlessApp,
-    key: &str,
+    key: &'static str,
 ) -> (Duration, Option<SwitchReport>) {
     let _ = facet_trace::take_last_report();
     let wall = timing::timed_keystroke(cx, app, key);

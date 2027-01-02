@@ -1247,7 +1247,7 @@ fn graph_3d_scene_picker_opens_selects_and_closes_without_a_gpu(cx: &mut TestApp
 #[cfg(feature = "bevy-3d")]
 #[gpui::test]
 fn graph_3d_mouse_drag_and_wheel_change_camera_without_changing_nodes(cx: &mut TestAppContext) {
-    use gpui::{point, px, Modifiers, MouseButton, ScrollDelta, ScrollWheelEvent};
+    use gpui::{point, px, Modifiers, MouseButton, ScrollDelta, ScrollEvent};
 
     let (app, cx) = open(cx);
     cx.simulate_keystrokes("ctrl-alt-d");
@@ -1275,7 +1275,7 @@ fn graph_3d_mouse_drag_and_wheel_change_camera_without_changing_nodes(cx: &mut T
     assert!(dragged.description.contains("pitch 0.36"), "{dragged:?}");
     assert!(dragged.description.contains("distance 3.30"), "{dragged:?}");
 
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: drag_end,
         delta: ScrollDelta::Pixels(point(px(0.0), px(100.0))),
         ..Default::default()
