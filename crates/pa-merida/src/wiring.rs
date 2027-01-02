@@ -393,6 +393,7 @@ async fn pump(
     // message replays as both `message` and `message_delta` frames.
     let mut steered: std::collections::HashSet<(String, DevforgeCmd)> =
         std::collections::HashSet::new();
+    let mut notices_open = true;
     loop {
         tokio::select! {
             event = events.recv() => match event {
@@ -437,8 +438,13 @@ async fn pump(
                     );
                 }
             },
-            notice = devforge.notices.recv() => {
-                if let Some(notice) = notice {
+            notice = devforge.notices.recv(), if notices_open => {
+                let Some(notice) = notice else {
+                    // A closed receiver resolves immediately on every poll.
+                    notices_open = false;
+                    continue;
+                };
+                {
                     let sender = client.clone();
                     let scope = scope.clone();
                     let ui = ui.clone();
@@ -1046,6 +1052,58 @@ mod tests {
                 .pointer("/command/streamingBehavior")
                 .and_then(Value::as_str),
             Some("followUp")
+        );
+    }
+
+    #[tokio::test]
+    async fn closed_devforge_notices_do_not_spin_the_loop() {
+        struct CountPolls<F> {
+            inner: std::pin::Pin<Box<F>>,
+            polls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        }
+        impl<F: std::future::Future> std::future::Future for CountPolls<F> {
+            type Output = F::Output;
+            fn poll(
+                mut self: std::pin::Pin<&mut Self>,
+                cx: &mut std::task::Context<'_>,
+            ) -> std::task::Poll<Self::Output> {
+                self.polls
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                self.inner.as_mut().poll(cx)
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let (socket_path, _prompts) = serve_scripted(
+            dir.path(),
+            json!({ "sessions": [{ "id": "s1", "activeSessionId": "abc" }] }),
+            vec![],
+            true,
+        )
+        .await;
+        let (_outbox, outbox_rx) = mpsc::unbounded_channel();
+        let (ui, mut ui_rx) = mpsc::unbounded_channel();
+        let (seam, notices, _cmds) = crate::devforge::dead_seam();
+        drop(notices);
+        let polls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        tokio::spawn(CountPolls {
+            inner: Box::pin(run(socket_path, ui, outbox_rx, seam)),
+            polls: polls.clone(),
+        });
+        while !matches!(
+            tokio::time::timeout(Duration::from_secs(2), ui_rx.recv())
+                .await
+                .unwrap(),
+            Some(UiUpdate::Ready)
+        ) {}
+        // Each yield gives a spinning loop one more poll on this runtime.
+        for _ in 0..200 {
+            tokio::task::yield_now().await;
+        }
+        let polled = polls.load(std::sync::atomic::Ordering::Relaxed);
+        assert!(
+            polled < 50,
+            "loop polled {polled} times after notices closed"
         );
     }
 
